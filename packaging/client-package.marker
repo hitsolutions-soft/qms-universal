@@ -1,0 +1,3 @@
+HitzQMS IBCC Peshawar — CLIENT PACKAGE
+This marker forces Electron CLIENT MODE (no local Express / PostgreSQL).
+Do not include this file in the Main Server installer.

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://example.hitzqms.local/release-manifest/v1",
+  "product": "HitzQMS",
+  "channel": "IBCC-Peshawar",
+  "publishedAt": "2026-11-04T12:00:00.000Z",
+  "installers": [
+    {
+      "fileName": "HitzQMS-IBCC-Peshawar-Setup-v2.0.0-x64.exe",
+      "version": "2.0.0",
+      "architecture": "x64",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+  ],
+  "notes": "Copy to release-manifest.json beside HitzQMS_Workstation_Repair.bat. SHA-256 must match the exact installer bytes on disk under dist-installer-v2."
+}

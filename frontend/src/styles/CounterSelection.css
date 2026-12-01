@@ -1,0 +1,198 @@
+/* ==========================================================================
+   COUNTER SELECTION — Enterprise Healthcare Operator Desk Selection
+   ========================================================================== */
+
+.counter-selection-page {
+  min-height: 100vh;
+  background-color: var(--qms-bg-main, #0b1329);
+  color: var(--qms-text-primary, #f8fafc);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-sans);
+  user-select: none;
+}
+
+/* Header */
+.selection-header-bar {
+  height: 56px;
+  background: var(--qms-bg-surface, #111e38);
+  border-bottom: 1px solid var(--qms-border-color, #203158);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.header-brand-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-text-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.brand-hospital-name {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.2px;
+}
+
+.brand-system-sub {
+  font-size: 0.625rem;
+  color: var(--qms-text-muted, #94a3b8);
+  font-weight: 600;
+}
+
+.header-right-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.session-user-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--qms-bg-card, #162444);
+  border: 1px solid var(--qms-border-color, #203158);
+  border-radius: var(--qms-radius-sm, 6px);
+}
+
+.user-icon-circle {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #0284c7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.user-meta-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.user-name {
+  font-size: var(--text-xs);
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.user-role {
+  font-size: 0.5625rem;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.system-online-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: #34d399;
+}
+
+/* Main Selection Container */
+.selection-main-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 32px 20px;
+  gap: 24px;
+  max-width: 1000px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.selection-title-banner {
+  text-align: center;
+}
+
+.selection-title-banner h1 {
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  margin: 0 0 6px 0;
+  color: #ffffff;
+}
+
+.selection-title-banner p {
+  font-size: var(--text-sm);
+  color: var(--qms-text-muted, #94a3b8);
+  margin: 0;
+}
+
+.counters-selection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+  width: 100%;
+}
+
+.counter-selection-card {
+  background: var(--qms-bg-card, #162444);
+  border: 1px solid var(--qms-border-color, #203158);
+  border-radius: var(--qms-radius-md, 8px);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-decoration: none;
+  color: inherit;
+}
+
+.counter-selection-card:hover {
+  transform: translateY(-2px);
+  border-color: #0284c7;
+  box-shadow: 0 4px 16px rgba(2, 132, 199, 0.25);
+  background: var(--qms-bg-card-hover, #1c2d54);
+}
+
+.counter-card-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--qms-radius-sm, 6px);
+  background: rgba(2, 132, 199, 0.15);
+  color: #38bdf8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.counter-card-number {
+  font-size: var(--text-lg);
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.counter-card-dept {
+  font-size: var(--text-xs);
+  color: var(--qms-text-muted, #94a3b8);
+  font-weight: 600;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .selection-header-bar {
+    padding: 0 12px;
+  }
+  .counters-selection-grid {
+    grid-template-columns: 1fr;
+  }
+}

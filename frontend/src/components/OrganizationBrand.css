@@ -1,0 +1,102 @@
+/* Shared organization branding — logo + name, aspect-ratio safe, theme-readable */
+
+.qms-org-brand {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1vw, 14px);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.qms-org-brand-logo {
+  height: clamp(28px, 4.2vh, 44px);
+  width: auto;
+  max-width: min(18vw, 120px);
+  max-height: clamp(28px, 4.2vh, 44px);
+  object-fit: contain;
+  object-position: left center;
+  flex-shrink: 0;
+  pointer-events: none;
+  border-radius: 4px;
+}
+
+.qms-org-brand-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  gap: 1px;
+}
+
+.qms-org-brand-name {
+  margin: 0;
+  font-size: clamp(0.9rem, 1.35vw, 1.15rem);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+}
+
+.qms-org-brand-subtitle {
+  font-size: clamp(0.65rem, 0.85vw, 0.78rem);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+  color: inherit;
+}
+
+/* Queue Control header variant */
+.qms-org-brand--queue-control {
+  color: var(--text-main, #0f172a);
+}
+
+.qms-org-brand--queue-control .qms-org-brand-logo {
+  height: 32px;
+  max-height: 32px;
+  max-width: 96px;
+}
+
+.qms-org-brand--queue-control .qms-org-brand-name {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.qms-queue-control-root[data-qms-appearance='dark'] .qms-org-brand--queue-control,
+.qms-queue-control-root[data-qms-appearance='navy'] .qms-org-brand--queue-control,
+.qms-queue-control-root[data-qms-appearance='teal'] .qms-org-brand--queue-control {
+  color: var(--text-main, #f1f5f9);
+}
+
+/* Dispenser header variant (dark kiosk bar) */
+.qms-org-brand--dispenser {
+  color: #ffffff;
+}
+
+.qms-org-brand--dispenser .qms-org-brand-logo {
+  height: clamp(32px, 4.5vh, 42px);
+  max-height: clamp(32px, 4.5vh, 42px);
+  max-width: min(16vw, 110px);
+  background: transparent;
+}
+
+.qms-org-brand--dispenser .qms-org-brand-name {
+  font-size: clamp(0.95rem, 1.4vw, 1.25rem);
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: #ffffff;
+}
+
+.qms-org-brand--dispenser .qms-org-brand-subtitle {
+  color: #38bdf8;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  opacity: 1;
+}

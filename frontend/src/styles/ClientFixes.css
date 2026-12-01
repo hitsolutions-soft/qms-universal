@@ -1,0 +1,61 @@
+/*
+  UWAT 75/25 layout + readable queue cards live in UniversalDisplay.css.
+  Keep Branch 2 UWAT label preference here (department labels currently hidden).
+  Do not re-introduce dispenser CSS into UniversalDisplay.css.
+*/
+/* Centre a small department selection. Larger grids scroll inside the viewport. */
+.ticket-dispenser-kiosk-root .dispenser-content-viewport{display:flex!important;flex-direction:column!important;overflow:auto!important;min-height:0!important;min-width:0!important}
+.ticket-dispenser-kiosk-root .dispenser-adaptive-grid{flex:none!important;height:auto!important;min-height:0!important;grid-auto-rows:minmax(180px,auto)!important;align-content:center!important;justify-content:center!important;margin:auto!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),360px))!important}
+.ticket-dispenser-kiosk-root .dept-touch-card{height:auto!important;min-height:180px!important;display:flex!important;flex-direction:column!important;gap:12px!important;overflow:hidden!important;position:relative!important}
+.ticket-dispenser-kiosk-root .card-top-row,.ticket-dispenser-kiosk-root .card-bottom-row{flex:0 0 auto!important;position:static!important;height:auto!important;min-height:0!important}
+.ticket-dispenser-kiosk-root .card-mid-section{flex:1 0 auto!important;position:static!important;min-width:0!important;height:auto!important;display:block!important}
+.ticket-dispenser-kiosk-root .dept-card-name{height:auto!important;max-height:none!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;line-height:1.2!important;-webkit-line-clamp:unset!important;display:block!important}
+.ticket-dispenser-kiosk-root .dept-card-sub,.ticket-dispenser-kiosk-root .dept-action-prompt,.ticket-dispenser-kiosk-root .dept-waiting-badge{white-space:normal!important;overflow-wrap:anywhere!important;min-width:0;max-width:100%}
+.ticket-dispenser-kiosk-root .dispenser-kiosk-header,.ticket-dispenser-kiosk-root .dispenser-kiosk-footer{flex-shrink:0!important}
+@media(max-width:599px){.ticket-dispenser-kiosk-root .dispenser-adaptive-grid{grid-template-columns:minmax(0,360px)!important}}
+
+/* v1.0.22: larger touch targets, preserving wrapping and scrolling. */
+.ticket-dispenser-kiosk-root .dispenser-adaptive-grid{grid-auto-rows:minmax(210px,auto)!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),400px))!important}
+.ticket-dispenser-kiosk-root .dept-touch-card{min-height:210px!important;padding:clamp(20px,2vw,32px)!important;box-sizing:border-box!important}
+@media(max-width:599px){.ticket-dispenser-kiosk-root .dispenser-adaptive-grid{grid-template-columns:minmax(0,400px)!important}}
+/* Hide only the department label in waiting-display queue cards. */
+.universal-card-dept-name{display:none!important}
+.universal-card-counter-badge{font-size:clamp(24px,2.2vw,48px)!important;font-size:clamp(24px,9cqw,48px)!important;line-height:1.15!important;letter-spacing:0!important;white-space:normal!important;overflow-wrap:anywhere!important}
+.universal-queue-section{min-height:0!important;overflow:hidden!important}
+.universal-queue-list{flex:1 1 0%!important;min-height:0!important;min-width:0!important;overscroll-behavior:contain}
+.universal-ticket-card{box-sizing:border-box!important;max-width:100%!important}
+@media(orientation:portrait){
+  /* Prefer readable wrapping over oversized badges in the short 25% strip */
+  .universal-card-counter-badge{font-size:clamp(14px,2.2vw,24px)!important}
+  .universal-ticket-card{max-width:none!important}
+}
+/* Scope to the actual counter pane, leaving NOW SERVING and admin preview alone. */
+.counter-patient-pane--counter .counter-patient-pane-caption{font-size:clamp(30px,min(7vh,5vw),80px)!important;letter-spacing:.04em!important;line-height:1.1!important}
+
+/* Preserve prior counter-patient / queue-control brand sizing (not UWAT). */
+.counter-patient-screen .counter-patient-label,
+.counter-patient-screen .counter-patient-ticket {
+  font-size: clamp(72px, 30vh, 480px);
+  line-height: 1.02;
+}
+
+.qc-org-brand .qms-org-brand-name {
+  font-size: clamp(16px, 1.25vw, 22px) !important;
+  line-height: 1.15 !important;
+}
+
+.qc-org-brand .qms-org-brand-logo {
+  width: 40px !important;
+  height: 40px !important;
+  max-height: 40px !important;
+}
+
+.qc-org-brand {
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.qc-table-container,.qc-queue-body{overflow:auto!important;min-height:0;}
+
+.qc-table-scroll { max-height: 65vh; overflow: auto; }

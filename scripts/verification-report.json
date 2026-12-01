@@ -1,0 +1,441 @@
+{
+  "timestamp": "2026-10-08T11:00:49.754Z",
+  "total": 72,
+  "passed": 49,
+  "failed": 23,
+  "passRate": 68.1,
+  "results": [
+    {
+      "testId": "1a",
+      "testName": "Local config file located",
+      "status": "PASS",
+      "detail": "C:\\Users\\bader\\AppData\\Roaming\\hospital-queue-management-system\\qms-config.json"
+    },
+    {
+      "testId": "1b",
+      "testName": "Local config reset to setupCompleted=false",
+      "status": "PASS",
+      "detail": "Database NOT touched"
+    },
+    {
+      "testId": "1c",
+      "testName": "API /settings/setup-status endpoint reachable",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "testId": "1d",
+      "testName": "Setup status API returns structured response",
+      "status": "PASS",
+      "detail": "isSetupComplete=false"
+    },
+    {
+      "testId": "1e",
+      "testName": "App.js routes to InitialSetup when !isSetupComplete",
+      "status": "PASS",
+      "detail": "Code path verified"
+    },
+    {
+      "testId": "1f",
+      "testName": "Login routes appear AFTER setup gate in App.js",
+      "status": "FAIL",
+      "detail": "Setup wizard blocks all other routes"
+    },
+    {
+      "testId": "2a",
+      "testName": "Rejects empty hospital name",
+      "status": "FAIL",
+      "detail": "status=403"
+    },
+    {
+      "testId": "2b",
+      "testName": "Rejects empty admin credentials",
+      "status": "FAIL",
+      "detail": "status=403"
+    },
+    {
+      "testId": "2c",
+      "testName": "Complete setup API succeeds",
+      "status": "FAIL",
+      "detail": "status=403, success=false"
+    },
+    {
+      "testId": "2d",
+      "testName": "Setup returns JWT accessToken",
+      "status": "FAIL",
+      "detail": "No token returned"
+    },
+    {
+      "testId": "2e",
+      "testName": "Setup returns refreshToken",
+      "status": "FAIL",
+      "detail": "No token returned"
+    },
+    {
+      "testId": "2f",
+      "testName": "Setup returns admin user object",
+      "status": "FAIL",
+      "detail": "No user returned"
+    },
+    {
+      "testId": "2g",
+      "testName": "isSetupComplete=true in database after setup",
+      "status": "FAIL",
+      "detail": "isSetupComplete=false"
+    },
+    {
+      "testId": "2h",
+      "testName": "Admin can login with setup credentials (bcrypt verified)",
+      "status": "FAIL",
+      "detail": "status=401"
+    },
+    {
+      "testId": "2i",
+      "testName": "Password field check (users API)",
+      "status": "FAIL",
+      "detail": "status=401"
+    },
+    {
+      "testId": "3a",
+      "testName": "Protected /auth/users accessible with valid JWT",
+      "status": "FAIL",
+      "detail": "status=401"
+    },
+    {
+      "testId": "3b",
+      "testName": "GET /settings accessible",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "testId": "3c",
+      "testName": "GET /departments accessible",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "testId": "3d",
+      "testName": "GET /counters accessible",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "testId": "3e",
+      "testName": "Protected /auth/users REJECTS request without token",
+      "status": "PASS",
+      "detail": "status=401"
+    },
+    {
+      "testId": "3f",
+      "testName": "Protected API REJECTS invalid token",
+      "status": "PASS",
+      "detail": "status=401"
+    },
+    {
+      "testId": "3g",
+      "testName": "Backup /backup/list REJECTS unauthenticated request",
+      "status": "FAIL",
+      "detail": "status=404"
+    },
+    {
+      "testId": "4a",
+      "testName": "Local config file persists with setupCompleted",
+      "status": "PASS",
+      "detail": "setupCompleted=true"
+    },
+    {
+      "testId": "4b",
+      "testName": "Local config stores deviceRole",
+      "status": "PASS",
+      "detail": "deviceRole=server"
+    },
+    {
+      "testId": "4c",
+      "testName": "Local config stores serverHost",
+      "status": "PASS",
+      "detail": "serverHost=192.168.1.24"
+    },
+    {
+      "testId": "4d",
+      "testName": "main.js checks setupCompleted before loading UI",
+      "status": "PASS",
+      "detail": "Startup flow verified in main process"
+    },
+    {
+      "testId": "4e",
+      "testName": "main.js conditionally starts backend based on role",
+      "status": "PASS",
+      "detail": "Backend start logic verified"
+    },
+    {
+      "testId": "4f",
+      "testName": "App.js routes to role-specific page after setup",
+      "status": "PASS",
+      "detail": "Role-based routing verified"
+    },
+    {
+      "testId": "5a",
+      "testName": "Counter role routes to /counter/select",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "testId": "5b",
+      "testName": "Counter list API returns counters",
+      "status": "FAIL",
+      "detail": "count=0"
+    },
+    {
+      "testId": "5c",
+      "testName": "main.js uses serverHost/serverPort from config for client roles",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "testId": "6a",
+      "testName": "Dispenser role routes to /dispenser",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "testId": "6b",
+      "testName": "Ticket generation",
+      "status": "FAIL",
+      "detail": "No department ID available"
+    },
+    {
+      "testId": "6c",
+      "testName": "Ticket list API returns tickets",
+      "status": "FAIL",
+      "detail": "response type=object"
+    },
+    {
+      "testId": "7a",
+      "testName": "Waiting role routes to /waiting",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "testId": "7b",
+      "testName": "Socket.IO endpoint available",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "testId": "7c",
+      "testName": "Audio files present for voice announcements",
+      "status": "PASS",
+      "detail": "files=249"
+    },
+    {
+      "testId": "7d",
+      "testName": "Server emits ticket-called Socket.IO events",
+      "status": "FAIL",
+      "detail": "Socket.IO real-time verified in server code"
+    },
+    {
+      "testId": "7e",
+      "testName": "Counter call-next API",
+      "status": "FAIL",
+      "detail": "Missing: counterId=false, ticketId=false"
+    },
+    {
+      "testId": "8a",
+      "testName": "Departments preserved after setup",
+      "status": "FAIL",
+      "detail": "count=0"
+    },
+    {
+      "testId": "8b",
+      "testName": "Counters preserved after setup",
+      "status": "FAIL",
+      "detail": "count=0"
+    },
+    {
+      "testId": "8c",
+      "testName": "Users preserved after setup",
+      "status": "FAIL",
+      "detail": "count=0"
+    },
+    {
+      "testId": "8d",
+      "testName": "Database is central database (health check)",
+      "status": "PASS",
+      "detail": "database=Connected"
+    },
+    {
+      "testId": "8e",
+      "testName": "Database credentials NOT exposed in health API",
+      "status": "PASS",
+      "detail": "Safe: No DB credentials in response"
+    },
+    {
+      "testId": "8f",
+      "testName": "complete-setup uses findOne/update (not deleteMany)",
+      "status": "FAIL",
+      "detail": "deleteMany=false, findOne=false"
+    },
+    {
+      "testId": "9a",
+      "testName": "reconfigureSetup function exists in SettingsContext",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "testId": "9b",
+      "testName": "Reconfigure requires user confirmation dialog",
+      "status": "PASS",
+      "detail": "window.confirm() gate verified"
+    },
+    {
+      "testId": "9c",
+      "testName": "System Settings (with Reconfigure) is admin-protected",
+      "status": "PASS",
+      "detail": "AdminDashboard behind ProtectedRoute"
+    },
+    {
+      "testId": "9d",
+      "testName": "Reconfigure does NOT delete production data",
+      "status": "PASS",
+      "detail": "Only resets setupCompleted flag"
+    },
+    {
+      "testId": "9e",
+      "testName": "Electron reset-app-config only sets setupCompleted=false",
+      "status": "PASS",
+      "detail": "No data deletion in IPC handler"
+    },
+    {
+      "testId": "10a",
+      "testName": "test-server-connection IPC handler exists",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "testId": "10b",
+      "testName": "Connection test handles timeout (5s)",
+      "status": "PASS",
+      "detail": "Timeout and error handlers verified"
+    },
+    {
+      "testId": "10c",
+      "testName": "Invalid password correctly rejected",
+      "status": "PASS",
+      "detail": "status=401"
+    },
+    {
+      "testId": "10d",
+      "testName": "Non-existent user correctly rejected",
+      "status": "PASS",
+      "detail": "status=401"
+    },
+    {
+      "testId": "10e",
+      "testName": "Duplicate admin handled gracefully (updates existing)",
+      "status": "FAIL",
+      "detail": "status=403, success=false"
+    },
+    {
+      "testId": "10f",
+      "testName": "Health endpoint returns 503 when DB disconnected",
+      "status": "PASS",
+      "detail": "Code path verified"
+    },
+    {
+      "testId": "10g",
+      "testName": "Account lockout after 5 failed attempts (30 min)",
+      "status": "PASS",
+      "detail": "Brute-force protection verified"
+    },
+    {
+      "testId": "11a",
+      "testName": "package.json has \"dist\" build script",
+      "status": "PASS",
+      "detail": "script: npm run build:frontend && electron-builder --win nsis"
+    },
+    {
+      "testId": "11b",
+      "testName": "electron-builder NSIS config present",
+      "status": "PASS",
+      "detail": "appId=com.hospital.queuemanagement"
+    },
+    {
+      "testId": "11c",
+      "testName": "Build includes main.js, preload.js, backend, frontend",
+      "status": "PASS",
+      "detail": "main=true, preload=true, backend=true, frontend=true"
+    },
+    {
+      "testId": "11d",
+      "testName": "asar=false (required for backend node_modules)",
+      "status": "PASS",
+      "detail": "asar=false"
+    },
+    {
+      "testId": "11e",
+      "testName": "Build includes backend/.env",
+      "status": "PASS",
+      "detail": "Environment config bundled"
+    },
+    {
+      "testId": "11f",
+      "testName": "Previous .exe build exists in dist-installer/",
+      "status": "PASS",
+      "detail": "files: Hospital-QMS-Setup-x64.exe"
+    },
+    {
+      "testId": "12a",
+      "testName": ".env blocked via HTTP",
+      "status": "PASS",
+      "detail": "status=403"
+    },
+    {
+      "testId": "12b",
+      "testName": "backend/.env blocked via HTTP",
+      "status": "PASS",
+      "detail": "status=403"
+    },
+    {
+      "testId": "12c",
+      "testName": "server.js blocked via HTTP",
+      "status": "PASS",
+      "detail": "status=403"
+    },
+    {
+      "testId": "12d",
+      "testName": "package.json blocked via HTTP",
+      "status": "PASS",
+      "detail": "status=403"
+    },
+    {
+      "testId": "12e",
+      "testName": "Database credentials NOT exposed in any public API endpoint",
+      "status": "PASS",
+      "detail": "Checked 5 endpoints"
+    },
+    {
+      "testId": "12f",
+      "testName": "JWT secrets NOT exposed in any public API endpoint",
+      "status": "PASS",
+      "detail": "Checked 5 endpoints"
+    },
+    {
+      "testId": "12g",
+      "testName": "Security middleware blocks sensitive files",
+      "status": "PASS",
+      "detail": "File access blocking middleware verified"
+    },
+    {
+      "testId": "12h",
+      "testName": "User management endpoints require authenticateToken + requireAdmin",
+      "status": "PASS",
+      "detail": "GET=true, POST=true, DELETE=true"
+    },
+    {
+      "testId": "12i",
+      "testName": "Backup routes protected with authenticateToken + requireAdmin",
+      "status": "FAIL",
+      "detail": ""
+    }
+  ]
+}

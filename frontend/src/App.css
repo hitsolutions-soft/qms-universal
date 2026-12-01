@@ -1,0 +1,250 @@
+/* ==========================================================================
+   APP-LEVEL STYLES — QMS Enterprise Healthcare
+   Container, legacy utility classes, animations
+   ========================================================================== */
+
+.App {
+  min-height: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.qms-session-reconnect {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10000;
+  padding: 8px 16px;
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: #0f172a;
+  background: #fde68a;
+  border-bottom: 2px solid #b45309;
+}
+
+/* ==========================================================================
+   LEGACY BUTTON CLASSES (referenced across components)
+   ========================================================================== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 16px;
+  height: var(--btn-height, 36px);
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  cursor: pointer;
+  font-size: var(--text-sm, 0.8125rem);
+  font-weight: 600;
+  font-family: inherit;
+  transition: var(--transition-fast, all 0.15s ease);
+  text-decoration: none;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.btn-primary {
+  background: var(--primary, #0284c7);
+  color: white;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover, #0369a1);
+}
+
+.btn-secondary {
+  background: var(--secondary, #334155);
+  color: white;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--secondary-hover, #1e293b);
+}
+
+.btn-success {
+  background: var(--status-active, #10b981);
+  color: white;
+}
+
+.btn-success:hover:not(:disabled) {
+  background: #059669;
+}
+
+.btn-warning {
+  background: var(--status-warning, #f59e0b);
+  color: white;
+}
+
+.btn-warning:hover:not(:disabled) {
+  background: #d97706;
+}
+
+.btn-danger {
+  background: var(--status-danger, #ef4444);
+  color: white;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #dc2626;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-small {
+  height: var(--btn-height-sm, 32px);
+  padding: 0 12px;
+  font-size: var(--text-xs, 0.75rem);
+}
+
+/* ==========================================================================
+   LEGACY FORM STYLES
+   ========================================================================== */
+.form-group {
+  margin-bottom: 16px;
+}
+
+.form-group label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+  color: var(--text-main, #0f172a);
+  font-size: var(--text-sm, 0.8125rem);
+}
+
+.form-group input,
+.form-group select,
+.form-group textarea {
+  width: 100%;
+  padding: 0 12px;
+  height: var(--input-height, 36px);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-sm, 6px);
+  font-size: var(--text-sm, 0.8125rem);
+  font-family: inherit;
+  color: var(--text-main, #0f172a);
+  background: var(--bg-input, #ffffff);
+  transition: var(--transition-fast, all 0.15s ease);
+  outline: none;
+}
+
+.form-group textarea {
+  height: auto;
+  min-height: 80px;
+  padding: 8px 12px;
+}
+
+.form-group input:focus,
+.form-group select:focus,
+.form-group textarea:focus {
+  border-color: var(--primary, #0284c7);
+  box-shadow: 0 0 0 3px var(--primary-glow, rgba(2, 132, 199, 0.15));
+}
+
+/* ==========================================================================
+   LOADING SPINNER (Legacy)
+   ========================================================================== */
+.loading-spinner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  color: var(--text-muted, #64748b);
+}
+
+.loading-spinner i {
+  font-size: 1.5rem;
+  margin-bottom: 12px;
+  color: var(--primary, #0284c7);
+}
+
+/* ==========================================================================
+   LEGACY CARD
+   ========================================================================== */
+.card {
+  background: var(--bg-card, #ffffff);
+  border-radius: var(--radius-md, 8px);
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--border-color, #e2e8f0);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+/* ==========================================================================
+   GRID LAYOUTS
+   ========================================================================== */
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 16px;
+}
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+@media (max-width: 768px) {
+  .grid-2,
+  .grid-3,
+  .grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   ANIMATIONS
+   ========================================================================== */
+.fade-in {
+  animation: fadeIn 0.3s ease-in;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.slide-in {
+  animation: slideIn 0.25s ease-out;
+}
+
+@keyframes slideIn {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
+/* ==========================================================================
+   UTILITIES
+   ========================================================================== */
+.text-center { text-align: center; }
+.text-left { text-align: left; }
+.text-right { text-align: right; }
+
+.mt-1 { margin-top: 8px; }
+.mt-2 { margin-top: 16px; }
+.mt-3 { margin-top: 24px; }
+
+.mb-1 { margin-bottom: 8px; }
+.mb-2 { margin-bottom: 16px; }
+.mb-3 { margin-bottom: 24px; }
+
+.p-1 { padding: 8px; }
+.p-2 { padding: 16px; }
+.p-3 { padding: 24px; }
+
+.hidden { display: none; }

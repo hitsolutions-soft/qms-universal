@@ -1,0 +1,22 @@
+HitzQMS — FFmpeg / FFprobe Corresponding Source Offer
+=====================================================
+
+Product: HitzQMS (IBCC Peshawar)
+Bundled binaries: ffmpeg.exe, ffprobe.exe (+ shared DLLs)
+Build identity: N-128293-gb034eb5e7e-20261102 (BtbN win64-gpl-shared, 2026-11-02)
+
+These binaries are distributed under GPLv3. Recipients who receive the object code
+are entitled to the corresponding source code for the FFmpeg software as required by
+the GNU General Public License.
+
+How to obtain corresponding source:
+  1. FFmpeg official source: https://ffmpeg.org/download.html#get-sources
+     Git: https://git.ffmpeg.org/ffmpeg.git
+     Commit referenced by this build: b034eb5e7e (see version string N-128293-gb034eb5e7e)
+  2. BtbN build scripts / release artifacts used to produce the Windows GPL shared
+     builds: https://github.com/BtbN/FFmpeg-Builds
+
+The GPLv3 license text is included as LICENSE.txt next to these binaries.
+
+Contact for compliance questions related to this HitzQMS packaging:
+  Product support for HitzQMS / IBCC Peshawar deployment.

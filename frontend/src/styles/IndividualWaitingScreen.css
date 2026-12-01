@@ -1,0 +1,477 @@
+/* Applicant counter monitor — compact identity header + equal panels. Silent. */
+
+.counter-patient-screen {
+  --cp-bg: #2a62d6;
+  --cp-org-text: #ffffff;
+  --cp-panel-bg: #2a62d6;
+  --cp-panel-border: rgba(255, 255, 255, 0.78);
+  --cp-caption: #ffffff;
+  --cp-label: #ffffff;
+  --cp-ticket: #ffffff;
+  --cp-ticket-blink: #fff4b8;
+  --cp-btn-bg: rgba(8, 28, 74, 0.35);
+  --cp-btn-text: #ffffff;
+  --cp-btn-border: rgba(255, 255, 255, 0.55);
+  --cp-btn-hover: rgba(8, 28, 74, 0.62);
+  --cp-focus: #ffffff;
+  --cp-retry-bg: rgba(8, 28, 74, 0.45);
+  --cp-retry-text: #ffffff;
+  --cp-retry-border: rgba(255, 255, 255, 0.55);
+  --cp-retry-hover: rgba(8, 28, 74, 0.7);
+  --cp-muted: rgba(255, 255, 255, 0.82);
+  color-scheme: dark;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: stretch;
+  background: var(--cp-bg);
+  color: var(--cp-ticket);
+  overflow: hidden;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.counter-patient-screen *,
+.counter-patient-screen *::before,
+.counter-patient-screen *::after {
+  box-sizing: border-box;
+}
+
+.counter-patient-org {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: clamp(74px, 10vh, 110px);
+  max-height: 20vh;
+  padding: clamp(8px, 1.2vh, 16px) clamp(110px, 14vw, 200px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cp-bg);
+  overflow: hidden;
+}
+
+.counter-patient-org-logo {
+  position: absolute;
+  left: clamp(12px, 1.5vw, 24px);
+  top: 50%;
+  transform: translateY(-50%);
+  height: clamp(44px, 7.5vh, 76px);
+  width: auto;
+  max-width: min(20vw, 160px);
+  max-height: calc(100% - 14px);
+  object-fit: contain;
+  object-position: left center;
+  pointer-events: none;
+  border-radius: 4px;
+}
+
+.counter-patient-org-copy {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 3px;
+}
+
+.counter-patient-org-name {
+  font-size: clamp(1.25rem, min(3.2vw, 4.4vh), 2.85rem);
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1.12;
+  color: var(--cp-org-text);
+  width: 100%;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.counter-patient-org-location {
+  font-size: clamp(0.75rem, min(1.6vw, 2.2vh), 1.2rem);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  color: var(--cp-org-text);
+  width: 100%;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.counter-patient-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(10px, 1.8vw, 28px);
+  padding: clamp(8px, 1.6vh, 22px) clamp(12px, 1.8vw, 32px) clamp(12px, 2vh, 28px);
+  overflow: hidden;
+}
+
+.counter-patient-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 2.4vh, 28px);
+  padding: clamp(10px, 2vh, 24px) clamp(8px, 1.4vw, 20px);
+  background: var(--cp-panel-bg);
+  border: 3px solid var(--cp-panel-border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.counter-patient-pane-caption {
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-size: clamp(1.05rem, min(5.2vh, 3vw), 2.75rem);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cp-caption);
+  line-height: 1.05;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.counter-patient-label,
+.counter-patient-ticket {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  font-size: clamp(4.5rem, 22vh, 13rem);
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: visible;
+}
+
+.counter-patient-label {
+  color: var(--cp-label);
+  letter-spacing: 0;
+}
+
+.counter-patient-ticket {
+  color: var(--cp-ticket);
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.2s ease, opacity 0.2s ease, text-shadow 0.2s ease;
+}
+
+/* Brief blink/pulse on call and recall (~5s). Silent — visual only. */
+.counter-patient-ticket.is-attention {
+  animation: counter-ticket-attention 1.25s ease-in-out 4;
+}
+
+@keyframes counter-ticket-attention {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+    text-shadow: 0 0 0 transparent;
+    color: var(--cp-ticket);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(1.04);
+    text-shadow: 0 0 32px rgba(255, 255, 255, 0.45);
+    color: var(--cp-ticket-blink);
+  }
+}
+
+.counter-patient-ticket.is-attention-static {
+  animation: none;
+  color: #fef9c3;
+  text-shadow: 0 0 18px rgba(250, 204, 21, 0.35);
+  outline: 3px solid rgba(250, 204, 21, 0.85);
+  outline-offset: 8px;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .counter-patient-ticket.is-attention {
+    animation: none;
+    color: #fef9c3;
+    text-shadow: 0 0 18px rgba(250, 204, 21, 0.35);
+    outline: 3px solid rgba(250, 204, 21, 0.85);
+    outline-offset: 8px;
+    border-radius: 8px;
+  }
+}
+
+.counter-patient-fit-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid var(--cp-btn-border);
+  border-radius: 6px;
+  background: var(--cp-btn-bg);
+  color: var(--cp-btn-text);
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.2s ease, background 0.2s ease;
+}
+
+.counter-patient-fit-btn span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.counter-patient-fit-btn:hover,
+.counter-patient-fit-btn:focus-visible {
+  opacity: 1;
+  background: var(--cp-btn-hover);
+  outline: 2px solid var(--cp-focus);
+  outline-offset: 2px;
+}
+
+.counter-patient-fit-notice {
+  position: absolute;
+  top: auto;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  max-width: min(360px, 80vw);
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(127, 29, 29, 0.92);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.counter-patient-reconnect {
+  position: absolute;
+  top: 52px;
+  right: 10px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.92);
+  color: #111827;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  z-index: 10;
+}
+
+.counter-patient-loading,
+.counter-patient-error {
+  text-align: center;
+  color: var(--cp-muted);
+  margin: auto;
+}
+
+.counter-patient-error-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--cp-ticket);
+  margin-bottom: 8px;
+}
+
+.counter-patient-error-detail {
+  font-size: 0.95rem;
+  color: var(--cp-muted);
+  margin-bottom: 16px;
+}
+
+.counter-patient-retry {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 20px;
+  border: 1px solid var(--cp-retry-border);
+  background: var(--cp-retry-bg);
+  color: var(--cp-retry-text);
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.counter-patient-retry:focus-visible {
+  outline: 2px solid var(--cp-focus);
+  outline-offset: 2px;
+}
+
+.counter-patient-retry:hover {
+  background: var(--cp-retry-hover);
+}
+
+.counter-patient-fit-btn:active,
+.counter-patient-retry:active {
+  filter: brightness(0.92);
+}
+
+/* Color themes change palette only. Layout, blink timing, and silence stay as written above. */
+.counter-patient-screen[data-qms-appearance='green'] {
+  color-scheme: dark;
+  --cp-bg: #0f7a45;
+  --cp-org-text: #ffffff;
+  --cp-panel-bg: #0f7a45;
+  --cp-panel-border: rgba(255, 255, 255, 0.78);
+  --cp-caption: #ffffff;
+  --cp-label: #ffffff;
+  --cp-ticket: #ffffff;
+  --cp-ticket-blink: #fff4b8;
+  --cp-btn-bg: rgba(4, 40, 22, 0.35);
+  --cp-btn-text: #ffffff;
+  --cp-btn-border: rgba(255, 255, 255, 0.55);
+  --cp-btn-hover: rgba(4, 40, 22, 0.62);
+  --cp-focus: #ffffff;
+  --cp-retry-bg: rgba(4, 40, 22, 0.45);
+  --cp-retry-text: #ffffff;
+  --cp-retry-border: rgba(255, 255, 255, 0.55);
+  --cp-retry-hover: rgba(4, 40, 22, 0.7);
+  --cp-muted: rgba(255, 255, 255, 0.82);
+}
+
+.counter-patient-screen[data-qms-appearance='dark'] {
+  color-scheme: dark;
+  --cp-bg: #000000;
+  --cp-org-text: #ffffff;
+  --cp-panel-bg: #000000;
+  --cp-panel-border: rgba(255, 255, 255, 0.55);
+  --cp-caption: #ffffff;
+  --cp-label: #ffffff;
+  --cp-ticket: #ffffff;
+  --cp-ticket-blink: #fefce8;
+  --cp-btn-bg: rgba(17, 24, 39, 0.72);
+  --cp-btn-text: #f3f4f6;
+  --cp-btn-border: rgba(255, 255, 255, 0.28);
+  --cp-btn-hover: rgba(31, 41, 55, 0.92);
+  --cp-focus: #93c5fd;
+  --cp-retry-bg: #111827;
+  --cp-retry-text: #ffffff;
+  --cp-retry-border: #4b5563;
+  --cp-retry-hover: #1f2937;
+  --cp-muted: #9ca3af;
+}
+
+.counter-patient-screen[data-qms-appearance='light'] {
+  color-scheme: light;
+  --cp-bg: #f8fafc;
+  --cp-org-text: #0f172a;
+  --cp-panel-bg: #ffffff;
+  --cp-panel-border: #64748b;
+  --cp-caption: #0f172a;
+  --cp-label: #0f172a;
+  --cp-ticket: #0f172a;
+  --cp-ticket-blink: #0369a1;
+  --cp-btn-bg: #0369a1;
+  --cp-btn-text: #ffffff;
+  --cp-btn-border: #075985;
+  --cp-btn-hover: #075985;
+  --cp-focus: #0369a1;
+  --cp-retry-bg: #0369a1;
+  --cp-retry-text: #ffffff;
+  --cp-retry-border: #075985;
+  --cp-retry-hover: #075985;
+  --cp-muted: #334155;
+}
+
+.counter-patient-screen[data-qms-appearance='navy'] {
+  color-scheme: dark;
+  --cp-bg: #071525;
+  --cp-org-text: #f8fafc;
+  --cp-panel-bg: #0c2340;
+  --cp-panel-border: rgba(191, 219, 254, 0.8);
+  --cp-caption: #f8fafc;
+  --cp-label: #f8fafc;
+  --cp-ticket: #ffffff;
+  --cp-ticket-blink: #7dd3fc;
+  --cp-btn-bg: #1d4ed8;
+  --cp-btn-text: #ffffff;
+  --cp-btn-border: #1e3a8a;
+  --cp-btn-hover: #1e40af;
+  --cp-focus: #7dd3fc;
+  --cp-retry-bg: #1d4ed8;
+  --cp-retry-text: #ffffff;
+  --cp-retry-border: #1e3a8a;
+  --cp-retry-hover: #1e40af;
+  --cp-muted: #bfdbfe;
+}
+
+.counter-patient-screen[data-qms-appearance='teal'] {
+  color-scheme: dark;
+  --cp-bg: #042f2e;
+  --cp-org-text: #f0fdfa;
+  --cp-panel-bg: #0f3d3b;
+  --cp-panel-border: rgba(153, 246, 228, 0.8);
+  --cp-caption: #f0fdfa;
+  --cp-label: #f0fdfa;
+  --cp-ticket: #ffffff;
+  --cp-ticket-blink: #ccfbf1;
+  --cp-btn-bg: #0f766e;
+  --cp-btn-text: #f0fdfa;
+  --cp-btn-border: #115e59;
+  --cp-btn-hover: #115e59;
+  --cp-focus: #5eead4;
+  --cp-retry-bg: #0f766e;
+  --cp-retry-text: #f0fdfa;
+  --cp-retry-border: #134e4a;
+  --cp-retry-hover: #115e59;
+  --cp-muted: #99f6e4;
+}
+
+.theme-container.dark-blue-theme,
+.individual-waiting-panel {
+  background: #000;
+  height: 100dvh;
+  width: 100vw;
+  overflow: hidden;
+}
+
+@media (max-width: 768px) {
+  .counter-patient-org {
+    min-height: clamp(60px, 9vh, 80px);
+    max-height: 22vh;
+    padding: clamp(6px, 1vh, 10px) clamp(54px, 11vw, 90px);
+  }
+
+  .counter-patient-org-logo {
+    left: clamp(8px, 1.5vw, 16px);
+    height: clamp(36px, 6vh, 52px);
+    max-width: min(20vw, 110px);
+  }
+
+  .counter-patient-org-name {
+    font-size: clamp(1rem, min(3.8vw, 3.2vh), 1.6rem);
+  }
+
+  .counter-patient-org-location {
+    font-size: clamp(0.65rem, min(2vw, 1.8vh), 0.95rem);
+  }
+}
+

@@ -1,0 +1,91 @@
+/* ==========================================================================
+   DISPLAY SCREEN — Enterprise Healthcare Digital Screen View
+   ========================================================================== */
+
+.display-screen {
+  min-height: 100vh;
+  height: 100vh;
+  background: radial-gradient(circle at center, #0e1e38 0%, #081220 60%, #050a12 100%);
+  font-family: var(--font-sans);
+  color: #ffffff;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Header Styles */
+.display-header {
+  background: #0b192c;
+  padding: 16px 28px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.hospital-logo {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.hospital-logo i {
+  font-size: 1.8rem;
+  color: var(--primary);
+}
+
+.hospital-logo h1 {
+  font-size: var(--text-lg);
+  font-weight: 800;
+  margin: 0;
+  color: #ffffff;
+}
+
+/* Display Body */
+.display-main-content {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 20px;
+  padding: 20px 28px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.now-calling-card {
+  background: #0f1c30;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+.now-calling-token {
+  font-size: clamp(4rem, 8vw, 8rem);
+  font-weight: 900;
+  color: #34d399;
+  font-family: var(--font-mono);
+  line-height: 1;
+  text-shadow: 0 0 40px rgba(52, 211, 153, 0.3);
+}
+
+.now-calling-counter {
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  color: #38bdf8;
+  margin-top: 12px;
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+  .display-main-content {
+    grid-template-columns: 1fr;
+  }
+}

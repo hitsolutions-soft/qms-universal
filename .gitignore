@@ -1,0 +1,97 @@
+# ==============================================================================
+# QMS Universal — .gitignore
+# ==============================================================================
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment files, credentials, secrets, and local keys (preserve *.example)
+.env
+.env.*
+!.env.example
+!**/*.env.example
+*.SECRET_BACKUP_LOCAL_ONLY
+credentials.json
+pg-credentials.json
+supabase.env
+supabase.env.*
+!supabase.env.example
+!**/*supabase.env.example
+vault.key
+*.pem
+*.key
+*.p12
+*.pfx
+setup-token*
+
+# Local isolated development runtimes, local databases, and runtime data/uploads
+.lahore-dev/
+.peshawar-dev/
+.peshawar-dev.COPIED_FROM_BRANCH2_DO_NOT_USE/
+.qms-dev/
+backend/data/
+backend/uploads/
+backend/manual_tickets/
+**/pgdata/
+
+# Local Supabase CLI metadata
+supabase/.temp/
+
+# Local connection instructions, encoded dumps, and stray root artifacts
+SUPABASE_PESHAWAR_CONNECT.txt
+_collect_b64.txt
+_fix_b64.txt
+/qc
+/query
+
+# Build outputs and packaged installers (regenerated via build/dist scripts)
+frontend/build/
+frontend/electron-dist/
+dist-installer/
+dist-installer-client/
+dist-installer-client-fresh/
+dist-installer-v2/
+dist-installer-*/
+deploy_*/
+backend/hospital-queue-system.exe
+
+# Bundled third-party runtime binaries (preserved locally for installer packaging)
+# Installer scripts, licenses, and notices remain tracked in Git.
+installer/postgresql/pgsql/
+installer/video-tools/*.exe
+installer/video-tools/*.dll
+backend/dist/puppeteer/
+backend/SumatraPDF-settings.txt
+
+# Backup audio directories (active audio assets remain tracked)
+backend/audio/ur/*_backup_*/
+backend/audio/ur/composed_backup_*/
+backend/audio/ur/segments_backup_*/
+backend/audio/**/*_hold/
+
+# Backup scripts, temporary test artifacts, logs, and browser snapshots
+*.backup
+*.bak
+*.tmp
+*.log
+.playwright-mcp/
+verification-results/
+uwat-verify-screenshots/
+scratch/
+backend/tests/does_not_exist_*/
+backend/tests/mock_audio/
+backend/tests/mock_audio_dir/
+
+# Branch-specific reference packages and archives
+BRANCH1_UWAT_STYLE_REFERENCE_v1.0.21/
+BRANCH1_UWAT_STYLE_REFERENCE_v1.0.21.zip
+
+# Local IDE, agent tooling, local git history backups, and OS metadata
+.git-history-backup*/
+.vscode/
+.agents/
+.specify/
+.DS_Store
+Thumbs.db
+Desktop.ini

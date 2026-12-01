@@ -1,0 +1,753 @@
+/* ============================================================================
+   UNIVERSAL DISPLAY MODE (75% ADVERTISEMENT / 25% LIVE QUEUE PANEL)
+   Optimized for 1366x768, 1920x1080 & 4K Landscape Organization Displays
+   Portrait: same 75/25 share stacked vertically
+   ============================================================================ */
+
+.universal-display-root {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+  gap: 0;
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  --wa-bg: #090d16;
+  --wa-text: #ffffff;
+  --wa-header-bg: rgba(15, 23, 42, 0.95);
+  --wa-header-border: #1e293b;
+  --wa-title: #f8fafc;
+  --wa-subtitle: #cbd5e1;
+  --wa-card-bg: linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%);
+  --wa-card-border: rgba(56, 189, 248, 0.25);
+  --wa-token: #ffffff;
+  --wa-accent: #38bdf8;
+  --wa-muted: #94a3b8;
+  --wa-btn-bg: rgba(15, 23, 42, 0.75);
+  --wa-btn-text: #ffffff;
+  --wa-btn-border: rgba(255, 255, 255, 0.15);
+  --wa-btn-hover: rgba(30, 41, 59, 0.95);
+  --wa-focus: #7dd3fc;
+  --wa-queue-bg: linear-gradient(180deg, #0b132b 0%, #0d1b2a 100%);
+  color-scheme: dark;
+  background-color: var(--wa-bg);
+  color: var(--wa-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+/* ============================================================================
+   LEFT PANEL: 75% ADVERTISEMENT VIDEO PLAYER
+   ============================================================================ */
+
+.universal-video-section {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: 100%;
+  min-height: 0;
+  position: relative;
+  background: #000000;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+  border-right: 2px solid #1e293b;
+}
+
+.universal-video-element {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000000;
+  display: block;
+}
+
+/* Compact professional header — logo + org name | fullscreen (clock/live live in queue panel) */
+.universal-video-top-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  min-height: clamp(64px, 7.5vh, 88px);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: clamp(10px, 1.2vw, 20px);
+  padding: clamp(8px, 1vh, 14px) clamp(12px, 1.2vw, 22px);
+  background: linear-gradient(180deg, rgba(9, 13, 22, 0.92) 0%, rgba(9, 13, 22, 0.55) 70%, rgba(9, 13, 22, 0) 100%);
+  pointer-events: none;
+  z-index: 20;
+  box-sizing: border-box;
+}
+
+.universal-video-branding {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: clamp(10px, 1.1vw, 18px);
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: calc(100% - 64px);
+  min-height: clamp(48px, 6vh, 72px);
+  background: transparent;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+.universal-video-logo,
+.universal-video-logo-fallback {
+  height: clamp(48px, 5.8vh, 72px);
+  width: auto;
+  max-width: clamp(100px, 14vw, 200px);
+  object-fit: contain;
+  object-position: left center;
+  border-radius: 4px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.universal-video-logo-fallback {
+  color: #38bdf8;
+  width: clamp(48px, 5.8vh, 72px);
+  max-width: none;
+}
+
+.universal-display-root .universal-video-hospital-name {
+  margin: 0;
+  --uw-title-max: 26px;
+  --uw-title-min: 13px;
+  font-size: clamp(18px, 1.05vw + 0.55rem, 26px);
+  font-weight: 800 !important;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+  color: #ffffff;
+  text-transform: uppercase;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-overflow: clip;
+  word-break: keep-all;
+  overflow-wrap: normal;
+  hyphens: none;
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.universal-video-controls {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 0.8vw, 12px);
+  flex-shrink: 0;
+  align-self: center;
+  pointer-events: auto;
+}
+
+.universal-header-clock {
+  font-size: clamp(12px, 1.1cqw, 15px);
+  font-weight: 700;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-feature-settings: "tnum";
+}
+
+/* Resolution tuning for Universal WAT branding */
+@media (min-width: 2560px), (min-width: 3840px) {
+  .universal-video-top-bar {
+    min-height: clamp(80px, 6.5vh, 110px);
+  }
+  .universal-video-logo,
+  .universal-video-logo-fallback {
+    height: clamp(64px, 5.5vh, 96px);
+  }
+  .universal-display-root .universal-video-hospital-name {
+    --uw-title-max: 34px;
+    font-size: clamp(24px, 0.85vw + 0.65rem, 34px);
+  }
+}
+
+@media (max-width: 1366px) {
+  .universal-video-branding {
+    max-width: calc(100% - 56px);
+    min-height: clamp(42px, 7vh, 58px);
+  }
+  .universal-video-logo,
+  .universal-video-logo-fallback {
+    height: clamp(40px, 6.5vh, 56px);
+  }
+  .universal-display-root .universal-video-hospital-name {
+    --uw-title-max: 20px;
+    --uw-title-min: 12px;
+    font-size: clamp(14px, 1.2vw + 0.35rem, 20px);
+  }
+}
+
+.universal-audio-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  backdrop-filter: blur(8px);
+}
+
+.universal-audio-indicator.is-ducked {
+  background: rgba(234, 179, 8, 0.85);
+  color: #000000;
+  animation: pulse-yellow 1.5s infinite;
+}
+
+.universal-audio-indicator.is-muted {
+  background: rgba(30, 41, 59, 0.8);
+  color: #94a3b8;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.universal-audio-indicator.is-active {
+  background: rgba(16, 185, 129, 0.85);
+  color: #ffffff;
+}
+
+.universal-fullscreen-toggle {
+  background: var(--wa-btn-bg);
+  border: 1px solid var(--wa-btn-border);
+  color: var(--wa-btn-text);
+  padding: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+}
+
+.universal-fullscreen-toggle:hover,
+.universal-fullscreen-toggle:focus-visible {
+  background: var(--wa-btn-hover);
+  border-color: var(--wa-focus);
+  outline: 2px solid var(--wa-focus);
+  outline-offset: 2px;
+}
+
+/* Video Placeholder when no video is assigned */
+.universal-video-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+  text-align: center;
+  padding: 40px;
+  box-sizing: border-box;
+}
+
+.universal-placeholder-icon-wrap {
+  width: 90px;
+  height: 90px;
+  border-radius: 50%;
+  background: rgba(2, 132, 199, 0.15);
+  border: 2px solid rgba(2, 132, 199, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 24px;
+  color: #38bdf8;
+}
+
+.universal-placeholder-title {
+  font-size: 26px;
+  font-weight: 700;
+  color: #f8fafc;
+  margin: 0 0 10px 0;
+  letter-spacing: 0.5px;
+}
+
+.universal-placeholder-subtitle {
+  font-size: 16px;
+  color: #94a3b8;
+  max-width: 520px;
+  margin: 0 0 20px 0;
+  line-height: 1.5;
+}
+
+.universal-placeholder-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Video error banner */
+.universal-video-error-banner {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  right: 20px;
+  background: rgba(220, 38, 38, 0.9);
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 30;
+}
+
+/* ============================================================================
+   RIGHT PANEL: 25% LIVE QUEUE PANEL
+   ============================================================================ */
+
+.universal-queue-section {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--wa-queue-bg);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  box-sizing: border-box;
+  position: relative;
+  container-type: inline-size;
+}
+
+/* Queue Panel Header — LIVE QUEUE + clock, then NOW SERVING */
+.universal-queue-header {
+  padding: 14px 12px 10px;
+  background: var(--wa-header-bg);
+  border-bottom: 2px solid var(--wa-header-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.universal-queue-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.universal-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+
+.universal-live-badge.is-connected {
+  background: rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+.universal-live-badge.is-offline {
+  background: rgba(100, 116, 139, 0.25);
+  color: #94a3b8;
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+.universal-live-badge.is-offline .universal-live-dot {
+  background: #94a3b8;
+  box-shadow: none;
+  animation: none;
+}
+
+.universal-live-dot {
+  width: 7px;
+  height: 7px;
+  background: #ef4444;
+  border-radius: 50%;
+  box-shadow: 0 0 6px #ef4444;
+  animation: pulse-red 1.5s infinite;
+}
+
+.universal-panel-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.universal-panel-title {
+  font-size: clamp(15px, 6cqw, 22px);
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: var(--wa-title);
+  text-transform: uppercase;
+  margin: 0;
+}
+
+.universal-pagination-indicator {
+  font-size: 11px;
+  font-weight: 600;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  padding: 2px 7px;
+  border-radius: 6px;
+  margin-left: auto;
+}
+
+/* Serving Queue Cards List */
+.universal-queue-list {
+  flex: 1 1 0%;
+  padding: 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Individual Serving Ticket Card */
+.universal-ticket-card {
+  background: var(--wa-card-bg);
+  border: 1px solid var(--wa-card-border);
+  border-radius: 10px;
+  padding: clamp(12px, 1.1vw, 24px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: all 0.3s ease;
+  position: relative;
+  overflow: visible;
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.universal-ticket-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 4px;
+  background: #0284c7;
+}
+
+/* Highlight / Flash Pulse on incoming call */
+.universal-ticket-card.is-new-call {
+  border-color: #38bdf8;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.6);
+  animation: new-call-glow 2s infinite ease-in-out;
+}
+
+.universal-ticket-card.is-new-call::before {
+  background: #38bdf8;
+}
+
+.universal-card-dept-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.universal-card-dept-name {
+  font-size: clamp(18px, 7cqw, 40px);
+  font-weight: 700;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+  max-width: 100%;
+}
+
+.universal-card-counter-badge {
+  align-self: flex-start;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: clamp(17px, 6.5cqw, 34px);
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  letter-spacing: 0.3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  line-height: 1.15;
+}
+
+.universal-card-ticket-number {
+  font-size: clamp(36px, 20cqw, 124px);
+  font-weight: 900;
+  color: var(--wa-token);
+  letter-spacing: 0;
+  line-height: 1.05;
+  font-family: 'Inter', -apple-system, sans-serif;
+  margin: 2px 0 0 0;
+  overflow-wrap: anywhere;
+}
+
+.universal-card-footer-alert {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #38bdf8;
+  margin-top: 2px;
+}
+
+/* Empty Queue State */
+.universal-empty-queue-card {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px;
+  color: #64748b;
+  gap: 12px;
+}
+
+.universal-empty-icon-wrap {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #475569;
+}
+
+.universal-empty-title {
+  font-size: clamp(14px, 5.5cqw, 18px);
+  font-weight: 700;
+  color: #94a3b8;
+  margin: 0;
+}
+
+.universal-empty-desc {
+  font-size: clamp(11px, 4cqw, 13px);
+  color: #64748b;
+  margin: 0;
+  line-height: 1.4;
+  max-width: 18em;
+}
+
+/* Footer: upcoming tickets only (Branch 1 UWAT reference) */
+.universal-side-sections {
+  background: #080d1a;
+  border-top: 1px solid #1e293b;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.universal-side-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 0;
+}
+
+.universal-bottom-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.universal-upcoming-pills-row {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  min-height: 22px;
+  align-items: center;
+}
+
+.universal-upcoming-pill {
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #38bdf8;
+  white-space: nowrap;
+}
+
+.universal-empty-inline {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.universal-audio-banner {
+  background: #d97706;
+  color: #000000;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+/* ============================================================================
+   ANIMATIONS & KEYFRAMES
+   ============================================================================ */
+
+@keyframes pulse-red {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.9); }
+}
+
+@keyframes pulse-yellow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+@keyframes new-call-glow {
+  0%, 100% {
+    box-shadow: 0 0 14px rgba(56, 189, 248, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(56, 189, 248, 0.95);
+  }
+}
+
+/* ============================================================================
+   RESPONSIVENESS (1366x768 vs 1920x1080)
+   ============================================================================ */
+
+@media (min-width: 1600px) {
+  .universal-panel-title {
+    font-size: 17px;
+  }
+  .universal-ticket-card {
+    gap: 7px;
+  }
+}
+
+@media (max-width: 1366px) {
+  .universal-queue-header {
+    padding: 10px 10px 8px 10px;
+  }
+}
+
+/* Portrait: stack advertisement (75%) above queue (25%), cards scroll horizontally */
+@media (orientation: portrait) {
+  .universal-display-root {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 3fr) minmax(0, 1fr);
+  }
+
+  .universal-video-section,
+  .universal-queue-section {
+    width: auto;
+    height: auto;
+    min-height: 0;
+    max-width: 100%;
+  }
+
+  .universal-video-section {
+    border-right: none;
+    border-bottom: 2px solid #1e293b;
+  }
+
+  .universal-side-sections {
+    max-height: 34%;
+    padding: 6px 10px 8px;
+  }
+
+  .universal-queue-header {
+    padding: 8px 10px 6px;
+  }
+
+  .universal-queue-list {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    overflow-x: auto;
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .universal-ticket-card {
+    flex: 1 0 min(280px, 70vw);
+    max-width: none;
+    height: auto;
+    min-height: 100%;
+    box-sizing: border-box;
+    justify-content: center;
+    overflow: visible;
+    gap: 6px;
+    padding: clamp(8px, 1.5vw, 14px);
+  }
+
+  .universal-empty-queue-card {
+    flex: 1 1 auto;
+    min-width: 220px;
+  }
+
+  .universal-card-ticket-number {
+    font-size: clamp(32px, 6vw, 72px);
+  }
+
+  .universal-card-dept-name,
+  .universal-card-counter-badge {
+    font-size: clamp(14px, 2.2vw, 24px);
+  }
+}
+

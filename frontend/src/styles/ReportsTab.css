@@ -1,0 +1,1476 @@
+/* ==========================================================================
+   REPORTS & ANALYTICS — Enterprise Clinical Healthcare Design System
+   Scoped under .ra- namespace
+   Approved Admin Design System:
+   - Canvas: var(--bg-app)
+   - Cards: var(--bg-card), border: 1px solid var(--border-color), border-radius: 10px
+   - Primary Accent: var(--primary) (hover: var(--primary-hover))
+   - Font: Segoe UI, -apple-system, BlinkMacSystemFont, Roboto, sans-serif
+   - Min Clickable Touch Targets: 40x40px
+   ========================================================================== */
+
+.ra-root {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+  color: var(--text-main);
+  background-color: transparent;
+  padding: 0 0 32px 0;
+}
+
+/* ==========================================================================
+   1. PAGE HEADER & QUICK ACTIONS
+   ========================================================================== */
+.ra-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ra-header-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ra-title {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-main);
+  margin: 0;
+  line-height: 1.2;
+}
+
+.ra-subtitle {
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin: 0;
+  line-height: 1.4;
+  font-weight: 400;
+}
+
+.ra-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ra-btn-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-family: inherit;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.ra-btn-action:hover {
+  background: var(--bg-muted);
+  border-color: var(--border-dark);
+  color: var(--text-main);
+}
+
+.ra-btn-action:active {
+  background: var(--bg-hover);
+  transform: translateY(1px);
+}
+
+.ra-btn-action.copied {
+  background: var(--status-active-bg);
+  border-color: var(--status-active-border);
+  color: var(--status-active);
+}
+
+/* ==========================================================================
+   2. FILTER PANEL
+   ========================================================================== */
+.ra-filter-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 16px 20px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  position: relative;
+}
+
+.ra-filter-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ra-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+}
+
+.ra-filter-group.date-group {
+  flex: 1.35 1 240px;
+  min-width: 225px;
+}
+
+.ra-filter-group.dept-group,
+.ra-filter-group.counter-group {
+  flex: 1 1 180px;
+  min-width: 160px;
+}
+
+.ra-filter-group.agg-group {
+  flex: 1 1 170px;
+  min-width: 155px;
+}
+
+.ra-filter-group.action-group {
+  flex: 0 0 auto;
+  min-width: 120px;
+}
+
+.ra-filter-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ra-select-wrapper,
+.ra-picker-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--text-main);
+  transition: all 0.15s ease;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ra-select-wrapper:focus-within,
+.ra-picker-btn:focus,
+.ra-picker-btn.open {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+  outline: none;
+}
+
+.ra-picker-btn {
+  cursor: pointer;
+  justify-content: space-between;
+  font-family: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+
+.ra-picker-btn-inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ra-icon-prefix {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.ra-icon-chevron {
+  color: var(--text-light);
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.ra-picker-btn.open .ra-icon-chevron {
+  transform: rotate(180deg);
+}
+
+.ra-native-select {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--text-main);
+  font-weight: 500;
+  outline: none;
+  cursor: pointer;
+  width: 100%;
+  padding-right: 4px;
+}
+
+.ra-btn-run {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 22px;
+  background: var(--primary);
+  color: var(--text-white);
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  min-width: 120px;
+  box-shadow: 0 1px 2px rgba(2, 132, 199, 0.2);
+}
+
+.ra-btn-run:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+.ra-btn-run:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.ra-btn-run:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.ra-filter-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bg-hover);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ra-filter-meta-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.ra-filter-separator {
+  color: var(--border-dark);
+}
+
+.ra-timezone-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+/* Date Popover */
+.ra-date-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 1000;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.15), 0 8px 10px -6px rgba(15, 23, 42, 0.1);
+  padding: 16px;
+  width: 320px;
+  max-width: calc(100vw - 40px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ra-preset-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ra-preset-chip {
+  background: var(--bg-hover);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.12s ease;
+  font-family: inherit;
+}
+
+.ra-preset-chip:hover {
+  background: var(--border-color);
+  color: var(--text-main);
+}
+
+.ra-preset-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--text-white);
+}
+
+.ra-date-custom-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bg-hover);
+}
+
+.ra-custom-date-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ra-custom-date-field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ra-custom-date-field input {
+  height: 38px;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border-dark);
+  border-radius: 6px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--text-main);
+  font-family: inherit;
+  outline: none;
+}
+
+.ra-custom-date-field input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+}
+
+.ra-popover-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.ra-btn-sm {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 12px;
+  border-radius: 6px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.ra-btn-sm.cancel {
+  background: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+
+.ra-btn-sm.cancel:hover {
+  background: var(--bg-muted);
+  color: var(--text-main);
+}
+
+.ra-btn-sm.apply {
+  background: var(--primary);
+  border: 1px solid var(--primary);
+  color: var(--text-white);
+}
+
+.ra-btn-sm.apply:hover {
+  background: var(--primary-hover);
+}
+
+/* ==========================================================================
+   3. SIX KPI METRIC CARDS (3x2 GRID)
+   ========================================================================== */
+.ra-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.ra-kpi-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  min-height: 94px;
+  box-sizing: border-box;
+}
+
+.ra-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+.ra-kpi-icon-box {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ra-kpi-icon-box.blue {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+.ra-kpi-icon-box.green {
+  background: #DCFCE7;
+  color: #16A34A;
+}
+
+.ra-kpi-icon-box.amber {
+  background: #FEF3C7;
+  color: #D97706;
+}
+
+.ra-kpi-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.ra-kpi-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ra-kpi-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.ra-kpi-subtext {
+  font-size: 12px;
+  color: var(--text-light);
+  font-weight: 400;
+  margin-top: 2px;
+  line-height: 1.2;
+}
+
+/* ==========================================================================
+   4. SUB-NAVIGATION TABS (ALL 5 TABS)
+   ========================================================================== */
+.ra-nav-strip {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ra-nav-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.ra-tab-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 12px 2px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ra-tab-btn:hover {
+  color: var(--text-main);
+}
+
+.ra-tab-btn.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+}
+
+.ra-tab-badge {
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 10px;
+}
+
+.ra-tab-btn.active .ra-tab-badge {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+/* ==========================================================================
+   5. VIEW CONTAINERS & CARDS
+   ========================================================================== */
+.ra-tab-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ra-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 20px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  box-sizing: border-box;
+}
+
+.ra-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  gap: 12px;
+}
+
+.ra-card-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ra-card-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-main);
+  margin: 0;
+  line-height: 1.3;
+}
+
+.ra-card-subtitle {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+  font-weight: 400;
+}
+
+/* ==========================================================================
+   6. VIEW 1: OVERVIEW & FLOW
+   ========================================================================== */
+.ra-overview-grid {
+  display: grid;
+  grid-template-columns: 1.8fr 1.2fr;
+  gap: 16px;
+}
+
+/* Hourly Ticket Arrivals Chart */
+.ra-chart-area {
+  position: relative;
+  width: 100%;
+  height: 240px;
+  display: flex;
+  flex-direction: column;
+}
+
+.ra-chart-grid-bg {
+  position: absolute;
+  top: 10px;
+  left: 45px;
+  right: 15px;
+  bottom: 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.ra-grid-line-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.ra-grid-line {
+  flex: 1;
+  height: 1px;
+  background-color: var(--bg-hover);
+}
+
+.ra-y-axis-label {
+  position: absolute;
+  left: 0;
+  width: 38px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--text-light);
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-50%);
+}
+
+.ra-y-axis-title {
+  position: absolute;
+  left: -20px;
+  top: 50%;
+  transform: rotate(-90deg) translate(-50%, -50%);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-light);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.ra-x-axis-row {
+  position: absolute;
+  left: 45px;
+  right: 15px;
+  bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.ra-x-axis-tick {
+  font-size: 11px;
+  color: var(--text-light);
+  font-variant-numeric: tabular-nums;
+}
+
+.ra-bars-container {
+  position: absolute;
+  top: 10px;
+  left: 45px;
+  right: 15px;
+  bottom: 30px;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  padding-right: 4px;
+}
+
+.ra-bar-col {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  position: relative;
+  cursor: pointer;
+}
+
+.ra-bar-fill {
+  background: var(--primary);
+  border-radius: 3px 3px 0 0;
+  width: 100%;
+  transition: background 0.15s ease, height 0.3s ease;
+  min-height: 2px;
+}
+
+.ra-bar-col:hover .ra-bar-fill {
+  background: var(--primary-hover);
+}
+
+.ra-bar-col.peak .ra-bar-fill {
+  background: #2563EB;
+}
+
+.ra-bar-tooltip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--text-main);
+  color: var(--text-white);
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  white-space: nowrap;
+  z-index: 10;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
+  pointer-events: none;
+}
+
+.ra-bar-tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 4px solid transparent;
+  border-top-color: var(--text-main);
+}
+
+/* Empty Chart State */
+.ra-empty-chart-overlay {
+  position: absolute;
+  top: 0;
+  left: 45px;
+  right: 15px;
+  bottom: 30px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  z-index: 2;
+}
+
+.ra-empty-icon {
+  color: var(--text-light);
+  margin-bottom: 2px;
+}
+
+.ra-empty-primary-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ra-empty-secondary-text {
+  font-size: 12px;
+  color: var(--text-light);
+}
+
+/* Priority Breakdown Card */
+.ra-priority-content {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 240px;
+}
+
+.ra-empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-light);
+}
+
+.ra-empty-box span {
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.ra-priority-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.ra-priority-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ra-priority-item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+}
+
+.ra-priority-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.ra-priority-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.ra-priority-count-badge {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.ra-progress-track {
+  width: 100%;
+  height: 8px;
+  background: var(--bg-hover);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.ra-progress-bar {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.3s ease;
+}
+
+.ra-wait-telemetry-block {
+  margin-top: 10px;
+}
+
+.ra-wait-telemetry-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+  margin: 0 0 14px 0;
+}
+
+.ra-wait-telemetry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ra-wait-dept-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ra-wait-dept-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.ra-wait-dept-name {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.ra-wait-dept-value {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.ra-wait-dept-value.is-empty {
+  color: var(--text-light);
+}
+
+.ra-progress-bar.is-ok {
+  background-color: var(--primary);
+}
+
+.ra-progress-bar.is-warn {
+  background-color: var(--status-warning);
+}
+
+.ra-progress-bar.is-empty {
+  background-color: var(--border-color);
+}
+
+/* Department Summary Table */
+.ra-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--bg-hover);
+  border-radius: 8px;
+}
+
+.ra-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.ra-table th {
+  background: var(--bg-muted);
+  padding: 12px 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--border-color);
+  white-space: nowrap;
+}
+
+.ra-table td {
+  padding: 14px 18px;
+  font-size: 14px;
+  color: var(--text-main);
+  border-bottom: 1px solid var(--bg-hover);
+  vertical-align: middle;
+}
+
+.ra-table tr:hover td {
+  background: var(--bg-muted);
+}
+
+.ra-table tr:last-child td {
+  border-bottom: none;
+}
+
+.ra-dept-name-cell {
+  font-weight: 600;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ra-null-metric {
+  color: var(--text-light);
+  font-weight: 500;
+}
+
+/* ==========================================================================
+   7. VIEWS 2–5: TABLES & DETAIL CARDS
+   ========================================================================== */
+.ra-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.ra-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-dark);
+  border-radius: 8px;
+  padding: 0 12px;
+  width: 280px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.ra-search-box:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+}
+
+.ra-search-input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 13px;
+  color: var(--text-main);
+  width: 100%;
+  font-family: inherit;
+}
+
+.ra-badge-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+  padding: 4px 10px;
+  border-radius: 12px;
+}
+
+/* Status Badges */
+.ra-status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.ra-status-tag.active,
+.ra-status-tag.serving,
+.ra-status-tag.completed {
+  background: #DCFCE7;
+  color: #166534;
+}
+
+.ra-status-tag.available,
+.ra-status-tag.waiting {
+  background: var(--primary-light);
+  color: var(--primary-hover);
+}
+
+.ra-status-tag.busy {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.ra-status-tag.offline,
+.ra-status-tag.disabled {
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+
+.ra-status-tag.skipped {
+  background: #FFE4E6;
+  color: #BE123C;
+}
+
+/* SLA Status Tag */
+.ra-sla-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.ra-sla-tag.pass {
+  background: var(--status-active-bg);
+  color: var(--status-active);
+}
+
+.ra-sla-tag.warn {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+}
+
+.ra-sla-tag.none {
+  background: var(--bg-muted);
+  color: var(--text-light);
+}
+
+/* Waiting & Service Times Cards */
+.ra-duration-comparison-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.ra-duration-box {
+  background: var(--bg-muted);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 18px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ra-duration-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ra-duration-icon.blue {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+.ra-duration-icon.indigo {
+  background: #EDE9FE;
+  color: #6366F1;
+}
+
+.ra-duration-num {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.ra-duration-lbl {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ra-duration-sub {
+  font-size: 12px;
+  color: var(--text-light);
+}
+
+/* Ticket Statistics Grid */
+.ra-ticket-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.ra-ticket-stat-box {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ra-ticket-stat-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ra-ticket-stat-num {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.1;
+}
+
+.ra-ticket-stat-sub {
+  font-size: 12px;
+  color: var(--text-light);
+}
+
+/* Loading & Error States */
+.ra-loading-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 20px;
+  gap: 12px;
+  color: var(--text-secondary);
+}
+
+.ra-spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--border-color);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: raSpin 0.8s linear infinite;
+}
+
+@keyframes raSpin {
+  to { transform: rotate(360deg); }
+}
+
+.ra-error-banner {
+  background: #FEF2F2;
+  border: 1px solid #FCA5A5;
+  border-radius: 8px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #B91C1C;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ra-btn-retry {
+  background: var(--bg-card);
+  border: 1px solid #F87171;
+  color: #B91C1C;
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ra-btn-retry:hover {
+  background: #FEE2E2;
+}
+
+/* ==========================================================================
+   8. RESPONSIVE LAYOUT BREAKPOINTS
+   ========================================================================== */
+@media (max-width: 1200px) {
+  .ra-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .ra-overview-grid {
+    grid-template-columns: 1fr;
+  }
+  .ra-ticket-stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .ra-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ra-filter-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ra-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .ra-duration-comparison-grid {
+    grid-template-columns: 1fr;
+  }
+  .ra-ticket-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Screen: only active tab panel visible; print: all panels */
+.ra-view-panel {
+  display: none;
+}
+
+.ra-view-panel.active {
+  display: block;
+}
+
+/* Pagination */
+.ra-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-color);
+  flex-wrap: wrap;
+}
+
+.ra-pagination-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.ra-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ra-page-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+.ra-page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ra-page-indicator {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  min-width: 72px;
+  text-align: center;
+}
+
+.ra-warn-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning-border);
+  color: var(--status-warning);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ra-spin {
+  animation: raSpin 0.8s linear infinite;
+}
+
+.ra-print-header {
+  display: none;
+}
+
+/* Print / PDF-preview layout */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .ra-root,
+  .ra-root * {
+    visibility: visible !important;
+  }
+
+  .ra-root {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #fff !important;
+    color: #0F172A !important;
+    padding: 0 !important;
+  }
+
+  .ra-no-print,
+  .ra-header-actions,
+  .ra-filter-card,
+  .ra-nav-strip,
+  .ra-pagination,
+  .ra-table-toolbar,
+  .ra-error-banner,
+  .ra-warn-banner,
+  .ra-btn-run,
+  .ra-date-popover {
+    display: none !important;
+  }
+
+  .ra-print-header {
+    display: flex !important;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    border-bottom: 2px solid #0F172A;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+
+  .ra-print-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .ra-print-logo {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+  }
+
+  .ra-print-org {
+    font-size: 16px;
+    font-weight: 800;
+  }
+
+  .ra-print-title {
+    font-size: 13px;
+    color: #0284C7;
+    font-weight: 700;
+  }
+
+  .ra-print-meta {
+    font-size: 10px;
+    color: #334155;
+    text-align: right;
+    line-height: 1.45;
+  }
+
+  .ra-view-panel {
+    display: block !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 16px;
+  }
+
+  .ra-tab-content > * {
+    display: block !important;
+  }
+
+  .ra-kpi-grid {
+    grid-template-columns: repeat(3, 1fr) !important;
+  }
+
+  .ra-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 10px !important;
+  }
+
+  .ra-table th,
+  .ra-table td {
+    border: 1px solid #CBD5E1 !important;
+    padding: 4px 6px !important;
+    word-break: break-word;
+  }
+
+  .ra-table thead {
+    display: table-header-group !important;
+  }
+
+  .ra-table thead th {
+    background: #0F172A !important;
+    color: #FFFFFF !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .ra-card {
+    box-shadow: none !important;
+    border: 1px solid #E2E8F0 !important;
+  }
+
+  .ra-chart-area {
+    min-height: 160px !important;
+  }
+}

@@ -1,0 +1,316 @@
+/* ==========================================================================
+   UNIVERSAL LOGIN — Enterprise Healthcare Single Sign-On Interface
+   ========================================================================== */
+
+.theme-container.dark-blue-theme {
+  min-height: 100vh;
+  background: #0b1329;
+  background: radial-gradient(circle at 50% 15%, #162444 0%, #0b1329 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-sans);
+  color: #0f172a;
+  padding: 24px 16px;
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.content-wrapper {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  z-index: 10;
+}
+
+/* Header bar */
+.login-header-theme {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(17, 30, 56, 0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  color: #ffffff;
+}
+
+.hospital-brand-theme {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hospital-logo-theme {
+  height: 32px;
+  width: auto;
+  max-width: 110px;
+  object-fit: contain;
+}
+
+.hospital-logo-theme-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: #0284c7;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.hospital-info-theme {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hospital-name-theme {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: 0.2px;
+}
+
+.header-status-theme {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.status-indicator-theme {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  color: #34d399;
+}
+
+.status-dot-emerald {
+  color: #34d399;
+  font-size: 8px;
+}
+
+.current-time-theme {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+/* Main Login Card Container */
+.login-card-container-theme {
+  width: 100%;
+}
+
+.login-card-theme {
+  background: #ffffff;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-color);
+  padding: 28px 24px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.login-card-header-theme {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.login-icon-circle-theme {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-md);
+  background: #f0f9ff;
+  border: 1.5px solid #bae6fd;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.login-title-theme {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.2px;
+}
+
+.login-subtitle-theme {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: #64748b;
+}
+
+/* Error message banner */
+.login-error-message-theme {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+/* Form Styles */
+.login-form-theme {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.login-form-group-theme {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login-field-label {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: #334155;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.login-input-container-theme {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.login-input-icon-theme {
+  position: absolute;
+  left: 12px;
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.login-input-theme {
+  width: 100%;
+  height: 42px;
+  padding: 0 38px 0 36px;
+  border: 1px solid #cbd5e1;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: var(--text-sm);
+  font-family: inherit;
+  outline: none;
+  transition: all 0.15s ease;
+  box-sizing: border-box;
+}
+
+.login-input-theme:focus {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+}
+
+.btn-toggle-password {
+  position: absolute;
+  right: 8px;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-xs);
+}
+
+.btn-toggle-password:hover {
+  color: #334155;
+}
+
+/* Submit Button */
+.login-submit-btn-theme {
+  width: 100%;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  background: #0284c7;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: var(--text-sm);
+  border: none;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  box-shadow: 0 2px 6px rgba(2, 132, 199, 0.3);
+}
+
+.login-submit-btn-theme:hover:not(:disabled) {
+  background: #0369a1;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.4);
+}
+
+.login-submit-btn-theme:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.login-spinner-theme {
+  animation: qmsSpin 0.8s linear infinite;
+}
+
+/* Footer info */
+.login-footer-theme {
+  background: rgba(17, 30, 56, 0.6);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.footer-content-theme {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.system-info-theme {
+  font-size: 0.6875rem;
+  color: #94a3b8;
+}
+
+.login-component-badge-theme {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.6875rem;
+  color: #cbd5e1;
+}
+
+.login-component-badge-theme strong {
+  color: #38bdf8;
+}

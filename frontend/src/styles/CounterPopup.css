@@ -1,0 +1,119 @@
+/* ==========================================================================
+   COUNTER POPUP — Enterprise Healthcare Modal Dialog
+   ========================================================================== */
+
+.counter-popup-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  animation: qmsOverlayFade 0.15s ease-out;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.counter-popup {
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-xl);
+  max-width: 480px;
+  width: 100%;
+  max-height: calc(100vh - 32px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: qmsModalSlide 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.popup-header {
+  background: var(--bg-card);
+  padding: 16px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.popup-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--text-main);
+  margin: 0;
+}
+
+.popup-close-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: var(--radius-xs);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.popup-close-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.popup-body {
+  padding: 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.popup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-muted);
+}
+
+.counter-popup-preview-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #0369A1;
+  background: #E0F2FE;
+  border: 1px solid #BAE6FD;
+}
+
+.counter-popup .close-btn,
+.counter-popup .popup-close-btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+.counter-popup .btn {
+  min-height: 40px;
+  padding: 8px 14px;
+}
+
+@media (max-width: 520px) {
+  .counter-popup {
+    max-width: 100%;
+  }
+  .popup-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}

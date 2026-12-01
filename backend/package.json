@@ -1,0 +1,92 @@
+{
+  "name": "hospital-queue-backend",
+  "version": "1.0.10",
+  "description": "HitzQMS Backend",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js",
+    "build-frontend": "cd ../frontend && npm run build",
+    "heroku-postbuild": "cd ../frontend && npm install && npm run build",
+    "package": "node package-silent.js",
+    "build-exe": "npm run build-frontend && npm run package",
+    "dist": "npm run build-exe && node create-dist.js",
+    "prepare-dist": "node prepare-dist.js",
+    "dist-complete": "npm run prepare-dist && npm run dist",
+    "download-sumatra": "node download-sumatra.js",
+    "download-chromium": "node download-chromium.js",
+    "install-deps": "npm install && cd ../frontend && npm install"
+  },
+  "dependencies": {
+    "archiver": "^5.3.2",
+    "ascii": "^1.0.0",
+    "bcryptjs": "^2.4.3",
+    "binding": "^3.0.3",
+    "body-parser": "^1.20.3",
+    "cors": "^2.8.5",
+    "dayjs": "^1.11.23",
+    "dotenv": "^16.6.1",
+    "escpos": "^3.0.0-alpha.6",
+    "escpos-usb": "^3.0.0-alpha.4",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.2",
+    "fast-csv": "^4.3.6",
+    "fs-extra": "^11.1.1",
+    "jsonwebtoken": "^9.0.2",
+    "jszip": "^3.10.2",
+    "moment": "^2.29.4",
+    "multer": "^2.0.2",
+    "open": "^10.2.0",
+    "path": "^0.12.7",
+    "pdf-to-printer": "^5.6.1",
+    "pdfkit": "^0.17.2",
+    "pg": "^8.23.0",
+    "puppeteer": "^24.32.1",
+    "qrcode": "^1.5.4",
+    "readable-stream": "^3.6.2",
+    "saxes": "^5.0.1",
+    "setimmediate": "^1.0.5",
+    "socket.io": "^4.8.1",
+    "tmp": "^0.2.7",
+    "unzipper": "^0.10.14",
+    "usb": "^2.16.0",
+    "uuid": "^8.3.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1",
+    "pkg": "^5.8.1"
+  },
+  "pkg": {
+    "assets": [
+      "../frontend/build/**/*",
+      "uploads/**/*",
+      "audio/**/*",
+      "routes/**/*",
+      "config/**/*",
+      "services/**/*",
+      "*.js",
+      "scripts/**/*.js"
+    ],
+    "scripts": [
+      "routes/**/*.js",
+      "config/**/*.js",
+      "services/**/*.js",
+      "scripts/**/*.js"
+    ]
+  },
+  "keywords": [
+    "hospital",
+    "queue",
+    "management",
+    "ticket",
+    "system",
+    "urdu",
+    "voice",
+    "mp3"
+  ],
+  "author": "Razi Hospital",
+  "license": "MIT",
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}

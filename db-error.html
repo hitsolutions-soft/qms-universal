@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HitzQMS Connection</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #09151e 0%, #122530 50%, #1a3848 100%);
+      color: #e0e0e0;
+      padding: 20px;
+    }
+    .container {
+      text-align: center;
+      width: 100%;
+      max-width: 640px;
+      padding: 40px 36px;
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+      animation: fadeIn 0.5s ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+
+    .icon-container {
+      width: 72px; height: 72px;
+      margin: 0 auto 20px;
+      border-radius: 50%;
+      background: rgba(231, 76, 60, 0.16);
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.3s ease;
+    }
+    .icon-container.connecting { background: rgba(243, 156, 18, 0.16); }
+    .icon-container.connected { background: rgba(46, 204, 113, 0.16); }
+    .icon-container svg { width: 36px; height: 36px; }
+
+    h1 {
+      font-size: 22px;
+      font-weight: 600;
+      color: #ffffff;
+      margin-bottom: 10px;
+    }
+    .subtitle {
+      font-size: 13.5px;
+      color: #a0b4c0;
+      margin-bottom: 24px;
+      line-height: 1.6;
+    }
+
+    .status-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 20px;
+      text-align: left;
+    }
+    .status-item {
+      background: rgba(0, 0, 0, 0.25);
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .status-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #7a8f9e;
+      margin-bottom: 4px;
+    }
+    .status-value {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #fff;
+    }
+    .status-value.error { color: #e74c3c; }
+    .status-value.ok { color: #2ecc71; }
+    .status-value.warn { color: #f39c12; }
+
+    .error-detail {
+      background: rgba(231, 76, 60, 0.12);
+      border: 1px solid rgba(231, 76, 60, 0.3);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 22px;
+      text-align: left;
+      font-size: 12.5px;
+      color: #ff9999;
+      line-height: 1.5;
+    }
+    .error-detail strong { color: #ff6b6b; }
+    .hint-box {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed rgba(231, 76, 60, 0.25);
+      color: #cbd5e1;
+      font-size: 12px;
+    }
+
+    .button-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+      margin-bottom: 18px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 24px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #fff;
+      background: linear-gradient(135deg, #0284c7, #0369a1);
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-decoration: none;
+    }
+    .btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 16px rgba(2, 132, 199, 0.4);
+    }
+    .btn:active { transform: translateY(0); }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; box-shadow: none; }
+    .btn.primary-success {
+      background: linear-gradient(135deg, #10b981, #059669);
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);
+      font-size: 14px;
+      padding: 13px 28px;
+    }
+    .btn.primary-success:hover {
+      box-shadow: 0 6px 20px rgba(16, 185, 129, 0.5);
+    }
+    .btn.secondary {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #e2e8f0;
+    }
+    .btn.secondary:hover {
+      background: rgba(255, 255, 255, 0.14);
+      box-shadow: none;
+    }
+
+    .config-card {
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      margin-top: 14px;
+      padding: 16px;
+      text-align: left;
+      display: none;
+      animation: fadeIn 0.3s ease;
+    }
+    .config-card.visible { display: block; }
+    .form-group { margin-bottom: 12px; }
+    .form-row { display: grid; grid-template-columns: 1fr 110px; gap: 10px; }
+    .form-label {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #94a3b8;
+      margin-bottom: 5px;
+    }
+    .form-input {
+      width: 100%;
+      padding: 9px 12px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      color: #fff;
+      font-size: 13px;
+      outline: none;
+    }
+    .form-input:focus {
+      border-color: #38bdf8;
+      background: rgba(255, 255, 255, 0.1);
+    }
+    .form-status {
+      font-size: 12px;
+      margin-top: 8px;
+      display: none;
+    }
+    .form-help {
+      font-size: 11.5px;
+      color: #7a8f9e;
+      margin-top: 6px;
+      line-height: 1.45;
+    }
+
+    .spinner {
+      display: inline-block;
+      width: 14px; height: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      border-top-color: #38bdf8;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .auto-retry-text {
+      margin-top: 18px;
+      font-size: 12px;
+      color: #64748b;
+    }
+
+    .client-badge {
+      display: inline-block;
+      margin-bottom: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      background: rgba(56, 189, 248, 0.15);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .discovery-panel { margin-bottom: 14px; }
+    .discovery-list {
+      list-style: none;
+      margin: 10px 0 0;
+      padding: 0;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+    .discovery-list li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      border-radius: 10px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .discovery-list li:hover { background: rgba(56, 189, 248, 0.16); }
+    .discovery-list .meta { font-size: 12px; color: #cbd5e1; line-height: 1.4; }
+    .discovery-list .meta strong { color: #fff; display: block; font-size: 13px; }
+    .discovery-list .tag {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #86efac;
+      white-space: nowrap;
+    }
+    .discovery-empty { font-size: 12px; color: #94a3b8; margin-top: 8px; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="icon-container" id="iconContainer">
+      <svg id="iconError" viewBox="0 0 24 24" fill="none" stroke="#e74c3c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+        <line x1="12" y1="9" x2="12" y2="13"/>
+        <line x1="12" y1="17" x2="12.01" y2="17"/>
+      </svg>
+      <svg id="iconConnecting" style="display:none" viewBox="0 0 24 24" fill="none" stroke="#f39c12" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="23 4 23 10 17 10"/>
+        <path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/>
+      </svg>
+      <svg id="iconConnected" style="display:none" viewBox="0 0 24 24" fill="none" stroke="#2ecc71" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 11.08V12a10 10 0 11-5.93-9.14"/>
+        <polyline points="22 4 12 14.01 9 11.01"/>
+      </svg>
+    </div>
+
+    <div class="client-badge" id="clientBadge" style="display:none">Client Workstation</div>
+    <h1 id="title">Database Connection Required</h1>
+    <p class="subtitle" id="subtitle">
+      The authoritative local PostgreSQL database engine is required for organization queue management.
+    </p>
+
+    <div class="status-grid" id="statusGrid">
+      <div class="status-item">
+        <div class="status-label" id="lblServer">Express Server</div>
+        <div class="status-value" id="serverStatus">Checking...</div>
+      </div>
+      <div class="status-item">
+        <div class="status-label" id="lblDb">Local Database</div>
+        <div class="status-value" id="dbStatus">Checking...</div>
+      </div>
+      <div class="status-item">
+        <div class="status-label" id="lblHost">Database Host</div>
+        <div class="status-value" id="dbHost" style="font-size:12px; word-break:break-all;">—</div>
+      </div>
+      <div class="status-item">
+        <div class="status-label" id="lblExtra">Cloud Sync</div>
+        <div class="status-value" id="dbMode">Checking...</div>
+      </div>
+    </div>
+
+    <div class="error-detail" id="errorDetail" style="display:none">
+      <strong>Connection Error:</strong> <span id="errorText"></span>
+      <div class="hint-box" id="hintBox"></div>
+    </div>
+
+    <div class="button-group" id="serverButtons">
+      <button class="btn" onclick="checkNow()" id="btnRetry">
+        Retry Connection
+      </button>
+    </div>
+
+    <div class="button-group" id="clientButtons" style="display:none">
+      <button class="btn primary-success" onclick="saveAndConnectClient()" id="btnClientConnect">
+        Test &amp; Save Server Connection
+      </button>
+      <button class="btn" onclick="runLanDiscovery()" id="btnDiscover">
+        Search Network
+      </button>
+      <button class="btn" onclick="checkNow()" id="btnClientRetry">
+        Retry
+      </button>
+      <button class="btn secondary" onclick="toggleClientForm(true)" id="btnChangeServer">
+        Change Server Address
+      </button>
+    </div>
+
+    <!-- Packaged SYSTEM backend service unavailable recovery instructions -->
+    <div class="config-card" id="serviceRecoveryCard" style="border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.08);">
+      <div class="form-label" style="color:#fbbf24; margin-bottom:8px;">Administrator Service Recovery Required (NT AUTHORITY\SYSTEM)</div>
+      <div class="form-help" style="color:#e2e8f0; margin-top:0; margin-bottom:10px;">
+        In packaged production mode, the backend runs exclusively under <code>NT AUTHORITY\SYSTEM</code> to protect encrypted branch credentials (DPAPI <code>CurrentUser</code> scope). Interactive user fallback is disabled.
+      </div>
+      <div class="form-help" style="color:#cbd5e1; line-height:1.55;">
+        1. Open an <strong>Administrator PowerShell / Command Prompt</strong>.<br/>
+        2. Verify PostgreSQL service is running: <code>sc query HospitalQMS-IBCC-Lahore-PostgreSQL</code><br/>
+        3. Start the SYSTEM backend task: <code id="recoveryTaskCmd">schtasks /run /tn "HospitalQMS-IBCC-Lahore-Backend"</code><br/>
+        4. Or run <code>HitzQMS_Database_Repair.ps1</code>, then click <strong>Retry Connection</strong> above.
+      </div>
+    </div>
+
+    <!-- Client-mode QMS server connection wizard -->
+    <div class="config-card" id="clientConfigCard">
+      <div class="form-group" style="margin-bottom:14px">
+        <div class="form-label" style="margin-bottom:4px">Primary setup — enter Main Server address</div>
+        <div class="form-help">
+          Install this same Client on any Windows 10/11 x64 workstation. Enter the Main QMS Server LAN IP or hostname and its real HTTP port
+          (example format only: <code>http://192.168.1.100:5000</code> — never assume that IP/port). UDP discovery is optional and not required.
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="cfgServerHost">QMS Server Address (hostname or LAN IPv4)</label>
+        <input type="text" id="cfgServerHost" class="form-input" placeholder="192.168.1.100" autocomplete="off" spellcheck="false" />
+        <div class="form-help">Use the Main Server&apos;s actual LAN address or DNS name. Do not use localhost on a remote client PC.</div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="cfgServerPort">HTTP Port</label>
+          <input type="number" id="cfgServerPort" class="form-input" placeholder="e.g. 5000" min="1" max="65535" />
+          <div class="form-help">Use the Main Server&apos;s actual listening port (any valid custom port).</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">&nbsp;</label>
+          <button class="btn secondary" type="button" onclick="fillFromFullUrl()" style="width:100%">Parse URL</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="cfgFullUrl">Or paste full URL</label>
+        <input type="text" id="cfgFullUrl" class="form-input" placeholder="http://HOST_OR_IP:PORT" autocomplete="off" spellcheck="false" />
+      </div>
+      <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:#94a3b8; margin-bottom:10px; cursor:pointer;">
+        <input type="checkbox" id="cfgAllowSameMachine" />
+        Allow same-machine server (localhost) — only when Main Server runs on this PC
+      </label>
+      <p class="form-help">
+        Test &amp; Save checks HTTP API, database health through that API, and Socket.IO independently.
+        Configuration is saved only after all three pass. This PC never installs Express or PostgreSQL.
+      </p>
+      <span id="clientFormStatus" class="form-status"></span>
+
+      <div class="discovery-panel" id="discoveryPanel" style="margin-top:16px">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div class="form-label" style="margin:0">Optional — Automatic LAN Discovery</div>
+          <button class="btn secondary" type="button" onclick="runLanDiscovery()" id="btnDiscoverInline" style="padding:8px 14px">Search Network</button>
+        </div>
+        <div class="form-help">Convenience only for Ethernet/Wi-Fi on the same LAN/SSID. Guest Wi-Fi isolation, AP client isolation, and separate VLANs usually block UDP discovery — use manual IP/hostname + port instead.</div>
+        <ul class="discovery-list" id="discoveryList" style="display:none"></ul>
+        <div class="discovery-empty" id="discoveryEmpty" style="display:none"></div>
+      </div>
+    </div>
+
+    <p class="auto-retry-text" id="autoRetryText">
+      <span class="spinner"></span> Auto-checking connection every 5 seconds...
+    </p>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const isClientRole = String(params.get('role') || '').toLowerCase() === 'client';
+    let serverUrl = params.get('server') || (isClientRole ? '' : 'http://localhost:5000');
+    let cleanServerUrl = String(serverUrl || '').replace(/\/$/, '');
+    // Never keep a loopback "configured" URL for client workstations unless user opts in later.
+    try {
+      if (isClientRole && cleanServerUrl && isLoopbackHost(new URL(cleanServerUrl).hostname)) {
+        cleanServerUrl = '';
+        serverUrl = '';
+      }
+    } catch (_) {}
+    let healthUrl = cleanServerUrl ? (cleanServerUrl + '/api/health') : '';
+
+    let checkInterval = null;
+    let isRedirecting = false;
+    let currentProjectUrl = '';
+    let discoveredServers = [];
+    let discoveryRunning = false;
+
+    function setIcon(type) {
+      document.getElementById('iconError').style.display = type === 'error' ? '' : 'none';
+      document.getElementById('iconConnecting').style.display = type === 'connecting' ? '' : 'none';
+      document.getElementById('iconConnected').style.display = type === 'connected' ? '' : 'none';
+      const container = document.getElementById('iconContainer');
+      container.className = 'icon-container' + (type !== 'error' ? ' ' + type : '');
+    }
+
+    function isLoopbackHost(host) {
+      const h = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+      return !h || h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '0.0.0.0';
+    }
+
+    function allowSameMachineChecked() {
+      const el = document.getElementById('cfgAllowSameMachine');
+      return Boolean(el && el.checked);
+    }
+
+    function isValidHostnameOrIp(host) {
+      const h = String(host || '').trim();
+      if (!h) return false;
+      if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return true; // IPv4
+      if (/^[a-zA-Z0-9._-]+$/.test(h)) return true; // hostname
+      // IPv6 (already unbracketed)
+      if (h.includes(':') && /^[0-9a-fA-F:]+$/.test(h)) return true;
+      return false;
+    }
+
+    function formatHostForUrl(host) {
+      const h = String(host || '').trim();
+      if (h.includes(':') && !h.startsWith('[')) return '[' + h + ']';
+      return h;
+    }
+
+    function parseServerParts(urlOrHost, portHint) {
+      const raw = String(urlOrHost || '').trim();
+      if (!raw) return { error: 'Enter a QMS server address.' };
+      let host = raw;
+      let port = Number(portHint) || 0;
+      let protocol = 'http:';
+      try {
+        if (/^https?:\/\//i.test(raw)) {
+          const u = new URL(raw);
+          host = u.hostname;
+          protocol = u.protocol;
+          port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
+        } else if (raw.startsWith('[') && raw.includes(']:')) {
+          // [IPv6]:port
+          const end = raw.indexOf(']');
+          host = raw.slice(1, end);
+          port = Number(raw.slice(end + 2)) || port;
+        } else if (raw.includes('/') && !raw.includes('://')) {
+          return { error: 'Invalid URL. Use http://host:port or host + port.' };
+        } else if (raw.includes(':') && raw.indexOf(':') === raw.lastIndexOf(':')) {
+          // host:port (IPv4 / hostname only — IPv6 needs brackets or full URL)
+          const parts = raw.split(':');
+          host = parts[0];
+          port = Number(parts[1]) || port;
+        }
+      } catch (e) {
+        return { error: 'Invalid URL syntax. Example: http://192.168.1.10:5100' };
+      }
+      host = String(host || '').trim().replace(/^\[|\]$/g, '');
+      if (!host) return { error: 'Hostname, IPv4, or IPv6 address is required.' };
+      if (!isValidHostnameOrIp(host)) {
+        return { error: 'Please enter a valid IP address or hostname.' };
+      }
+      if (!port || port < 1 || port > 65535) {
+        return { error: 'HTTP port must be between 1 and 65535 (use the Main Server\'s actual port).' };
+      }
+      if (isLoopbackHost(host) && !allowSameMachineChecked()) {
+        return { error: 'Do not use localhost / 127.0.0.1 on a client PC. Use Search Network, or enter the Main Server LAN IP. Check "Allow same-machine server" only if the Main Server runs on this PC.' };
+      }
+      return {
+        host,
+        port,
+        url: protocol + '//' + formatHostForUrl(host) + ':' + port,
+        allowSameMachine: isLoopbackHost(host) && allowSameMachineChecked()
+      };
+    }
+
+    function applyClientUiDefaults() {
+      document.getElementById('clientBadge').style.display = '';
+      document.getElementById('title').textContent = 'Connect to QMS Server';
+      document.getElementById('subtitle').textContent =
+        'Enter the Main Server LAN IP/hostname and HTTP port, then Test & Save. This workstation does not run Express or PostgreSQL.';
+      document.getElementById('lblServer').textContent = 'QMS API';
+      document.getElementById('lblDb').textContent = 'Server Database';
+      document.getElementById('lblHost').textContent = 'Configured Server';
+      document.getElementById('lblExtra').textContent = 'Socket.IO';
+      document.getElementById('dbHost').textContent = cleanServerUrl || 'Not configured';
+      document.getElementById('hintBox').innerHTML =
+        'Works on Ethernet and Wi-Fi (including mixed: server wired / client wireless and the reverse). Manual server entry always works when TCP is allowed. Optional UDP discovery stays on the same broadcast domain only — guest Wi-Fi, AP isolation, and VLANs commonly block discovery but not necessarily HTTP.';
+      document.getElementById('serverButtons').style.display = 'none';
+      document.getElementById('clientButtons').style.display = 'flex';
+      const recoveryCard = document.getElementById('serviceRecoveryCard');
+      if (recoveryCard) {
+        recoveryCard.classList.remove('visible');
+        recoveryCard.style.display = 'none';
+      }
+      // Always show the manual connection form for technicians — discovery is optional.
+      toggleClientForm(true);
+
+      try {
+        if (cleanServerUrl) {
+          const u = new URL(cleanServerUrl);
+          document.getElementById('cfgServerHost').value = u.hostname || '';
+          document.getElementById('cfgServerPort').value = u.port || '';
+          document.getElementById('cfgFullUrl').value = cleanServerUrl;
+        } else {
+          document.getElementById('cfgServerPort').value = '';
+        }
+      } catch (_) {
+        document.getElementById('cfgServerPort').value = '';
+      }
+
+      if (window.electronAPI && window.electronAPI.getConfig) {
+        window.electronAPI.getConfig().then(function (cfg) {
+          if (!cfg || cfg.success === false || cfg.error) return;
+          if (cfg.serverHost && !isLoopbackHost(cfg.serverHost)) {
+            document.getElementById('cfgServerHost').value = cfg.serverHost;
+          }
+          if (cfg.serverPort) document.getElementById('cfgServerPort').value = String(cfg.serverPort);
+          if (cfg.serverUrl && cfg.serverHost && !isLoopbackHost(cfg.serverHost)) {
+            document.getElementById('cfgFullUrl').value = cfg.serverUrl;
+            document.getElementById('dbHost').textContent = cfg.serverUrl;
+          }
+          if (cfg.allowSameMachine) {
+            document.getElementById('cfgAllowSameMachine').checked = true;
+          }
+        }).catch(function () {});
+      }
+
+      // Optional convenience only — never block manual entry if discovery fails or times out.
+      setTimeout(function () { runLanDiscovery(); }, 400);
+    }
+
+    function renderDiscoveryList(servers, message) {
+      const list = document.getElementById('discoveryList');
+      const empty = document.getElementById('discoveryEmpty');
+      discoveredServers = servers || [];
+      list.innerHTML = '';
+      if (!discoveredServers.length) {
+        list.style.display = 'none';
+        empty.style.display = 'block';
+        empty.textContent = message || 'No servers found via optional UDP discovery. Enter the Main Server IP/hostname and HTTP port manually above, then click Test & Save. Discovery is not required for normal multi-PC deployment.';
+        return;
+      }
+      empty.style.display = 'none';
+      list.style.display = 'block';
+      discoveredServers.forEach(function (server, idx) {
+        const li = document.createElement('li');
+        li.onclick = function () { selectDiscoveredServer(idx); };
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        var mediaBits = [];
+        if (server.ethernetAddresses && server.ethernetAddresses.length) mediaBits.push('Ethernet');
+        if (server.wifiAddresses && server.wifiAddresses.length) mediaBits.push('Wi-Fi');
+        meta.innerHTML = '<strong>' + (server.hostname || server.serverIP || 'HitzQMS Server') + '</strong>' +
+          (server.baseUrl || '') +
+          (mediaBits.length ? '<br>Advertised on: ' + mediaBits.join(' + ') : '') +
+          (server.branchKey ? '<br>Branch: ' + server.branchKey : '') +
+          (server.dbConnected ? '' : '<br>Database: not connected');
+        const tag = document.createElement('div');
+        tag.className = 'tag';
+        tag.textContent = server.dbConnected ? 'Validated' : 'API only';
+        li.appendChild(meta);
+        li.appendChild(tag);
+        list.appendChild(li);
+      });
+    }
+
+    function selectDiscoveredServer(idx) {
+      const server = discoveredServers[idx];
+      if (!server || !server.baseUrl) return;
+      try {
+        const u = new URL(server.baseUrl);
+        document.getElementById('cfgServerHost').value = u.hostname;
+        document.getElementById('cfgServerPort').value = u.port || String(server.confirmedPort || server.advertisedPort || '');
+        document.getElementById('cfgFullUrl').value = server.baseUrl;
+        document.getElementById('clientFormStatus').style.display = 'block';
+        document.getElementById('clientFormStatus').style.color = '#38bdf8';
+        document.getElementById('clientFormStatus').textContent = 'Selected ' + server.baseUrl + '. Click Test & Save to connect.';
+        toggleClientForm(true);
+      } catch (_) {}
+    }
+
+    async function runLanDiscovery() {
+      if (discoveryRunning) return;
+      if (!window.electronAPI || !window.electronAPI.discoverQmsServers) {
+        renderDiscoveryList([], 'Automatic discovery requires the HitzQMS Client Electron app.');
+        return;
+      }
+      discoveryRunning = true;
+      toggleClientForm(true);
+      const btn = document.getElementById('btnDiscover');
+      const btn2 = document.getElementById('btnDiscoverInline');
+      if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Searching...'; }
+      if (btn2) { btn2.disabled = true; btn2.innerHTML = '<span class="spinner"></span> Searching...'; }
+      document.getElementById('discoveryEmpty').style.display = 'block';
+      document.getElementById('discoveryEmpty').textContent = 'Searching LAN for HitzQMS Main Servers...';
+      document.getElementById('discoveryList').style.display = 'none';
+      setIcon('connecting');
+      try {
+        const result = await window.electronAPI.discoverQmsServers({ timeoutMs: 3500, validate: true });
+        const servers = (result && result.servers) || [];
+        if (result && result.error && /Unauthorized IPC/i.test(String(result.error))) {
+          renderDiscoveryList([], 'IPC authorization failed in this Electron window. Update HitzQMS to a build that trusts the connection wizard page, then retry Search Network. Manual IP/port entry can still be used after the update.');
+          setIcon('error');
+        } else {
+          renderDiscoveryList(servers, (result && (result.message || result.error)) || null);
+          if (servers.length === 1 && servers[0].dbConnected) {
+            selectDiscoveredServer(0);
+            document.getElementById('clientFormStatus').style.display = 'block';
+            document.getElementById('clientFormStatus').style.color = '#2ecc71';
+            document.getElementById('clientFormStatus').textContent = 'One Main Server found. Review and click Test & Save, or wait for auto-connect on relaunch.';
+          } else if (!servers.length) {
+            setIcon('error');
+          }
+        }
+      } catch (err) {
+        renderDiscoveryList([], err.message || 'Discovery failed.');
+        setIcon('error');
+      } finally {
+        discoveryRunning = false;
+        if (btn) { btn.disabled = false; btn.textContent = 'Search Network'; }
+        if (btn2) { btn2.disabled = false; btn2.textContent = 'Search Network'; }
+      }
+    }
+
+    function toggleClientForm(forceOpen) {
+      const card = document.getElementById('clientConfigCard');
+      if (forceOpen === true) {
+        card.classList.add('visible');
+        card.style.display = 'block';
+        return;
+      }
+      if (forceOpen === false) {
+        card.classList.remove('visible');
+        card.style.display = 'none';
+        return;
+      }
+      const open = card.style.display !== 'block';
+      card.style.display = open ? 'block' : 'none';
+      if (open) card.classList.add('visible');
+      else card.classList.remove('visible');
+    }
+
+    function fillFromFullUrl() {
+      const full = document.getElementById('cfgFullUrl').value.trim();
+      const parsed = parseServerParts(full, document.getElementById('cfgServerPort').value);
+      const status = document.getElementById('clientFormStatus');
+      status.style.display = 'block';
+      if (parsed.error) {
+        status.style.color = '#e74c3c';
+        status.textContent = parsed.error;
+        return;
+      }
+      document.getElementById('cfgServerHost').value = parsed.host;
+      document.getElementById('cfgServerPort').value = String(parsed.port);
+      document.getElementById('cfgFullUrl').value = parsed.url;
+      status.style.color = '#2ecc71';
+      status.textContent = 'URL accepted: ' + parsed.url;
+    }
+
+    function updateUI(data) {
+      if (data.reachable) {
+        document.getElementById('serverStatus').textContent = 'Reachable';
+        document.getElementById('serverStatus').className = 'status-value ok';
+      } else {
+        document.getElementById('serverStatus').textContent = 'Not Reachable';
+        document.getElementById('serverStatus').className = 'status-value error';
+      }
+
+      if (data.host) {
+        document.getElementById('dbHost').textContent = data.host.replace(/^https?:\/\//, '');
+        if (!isClientRole) currentProjectUrl = data.host;
+      }
+
+      if (data.dbConnected) {
+        document.getElementById('dbStatus').textContent = isClientRole ? 'Connected on Main Server' : 'Connected';
+        document.getElementById('dbStatus').className = 'status-value ok';
+      } else if (data.dbState === 'CONNECTING') {
+        document.getElementById('dbStatus').textContent = 'Connecting...';
+        document.getElementById('dbStatus').className = 'status-value warn';
+      } else if (!data.reachable) {
+        // Express down does not prove PostgreSQL is down — only that API health was not checked
+        document.getElementById('dbStatus').textContent = 'Unknown (API unreachable)';
+        document.getElementById('dbStatus').className = 'status-value';
+      } else {
+        document.getElementById('dbStatus').textContent = 'Disconnected';
+        document.getElementById('dbStatus').className = 'status-value error';
+      }
+
+      if (isClientRole) {
+        if (!data.reachable) {
+          document.getElementById('dbMode').textContent = 'Unavailable';
+          document.getElementById('dbMode').className = 'status-value';
+          if (!data.dbConnected) {
+            document.getElementById('dbStatus').textContent = 'Unknown (API unreachable)';
+            document.getElementById('dbStatus').className = 'status-value';
+          }
+        } else if (data.socketAvailable === true) {
+          document.getElementById('dbMode').textContent = 'Connected';
+          document.getElementById('dbMode').className = 'status-value ok';
+        } else if (data.socketAvailable === false) {
+          document.getElementById('dbMode').textContent = 'Failed';
+          document.getElementById('dbMode').className = 'status-value warn';
+        } else {
+          document.getElementById('dbMode').textContent = 'Not tested';
+          document.getElementById('dbMode').className = 'status-value';
+        }
+      } else if (data.cloudSync) {
+        if (!data.cloudSync.configured) {
+          document.getElementById('dbMode').textContent = 'Unconfigured (Local Only)';
+          document.getElementById('dbMode').className = 'status-value';
+        } else if (data.cloudSync.disabled) {
+          document.getElementById('dbMode').textContent = 'Paused';
+          document.getElementById('dbMode').className = 'status-value warn';
+        } else if (data.cloudSync.online) {
+          document.getElementById('dbMode').textContent = data.cloudSync.syncing ? 'Syncing' : 'Online';
+          document.getElementById('dbMode').className = 'status-value ok';
+        } else {
+          document.getElementById('dbMode').textContent = 'Offline';
+          document.getElementById('dbMode').className = 'status-value warn';
+        }
+      } else {
+        document.getElementById('dbMode').textContent = data.isOfflineMode ? 'Local Only' : 'Cloud Sync Idle';
+        document.getElementById('dbMode').className = 'status-value';
+      }
+
+      if (data.lastError) {
+        document.getElementById('errorDetail').style.display = 'block';
+        document.getElementById('errorText').textContent = data.lastError;
+      } else {
+        document.getElementById('errorDetail').style.display = 'none';
+      }
+    }
+
+    async function checkHealth() {
+      if (isRedirecting) return;
+      if (isClientRole && !healthUrl) {
+        updateUI({
+          reachable: false,
+          dbConnected: false,
+          dbState: 'UNKNOWN',
+          lastError: 'QMS Server Address is not configured yet. Use Search Network or enter the Main Server LAN address.',
+          host: 'Not configured',
+          socketAvailable: null
+        });
+        setIcon('error');
+        document.getElementById('autoRetryText').textContent = 'Searching the LAN or enter the Main Server address below.';
+        return;
+      }
+
+      // Client: prefer Electron IPC so Socket.IO and DB status are independently verified.
+      if (isClientRole && window.electronAPI && window.electronAPI.testServerConnection) {
+        try {
+          const result = await window.electronAPI.testServerConnection(cleanServerUrl);
+          updateUI({
+            reachable: Boolean(result && result.reachable),
+            dbConnected: Boolean(result && result.dbConnected),
+            dbState: (result && result.dbConnected) ? 'CONNECTED' : ((result && result.reachable) ? 'DISCONNECTED' : 'UNKNOWN'),
+            lastError: (result && result.success) ? null : ((result && result.message) || 'Connection check failed.'),
+            host: cleanServerUrl,
+            socketAvailable: (result && typeof result.socketAvailable === 'boolean') ? result.socketAvailable : null
+          });
+          if (result && result.success && result.dbConnected) {
+            isRedirecting = true;
+            setIcon('connected');
+            document.getElementById('title').textContent = 'Connected to QMS Server';
+            document.getElementById('subtitle').textContent = 'Loading Hospital Queue Management System...';
+            document.getElementById('autoRetryText').innerHTML = 'Redirecting to application...';
+            if (checkInterval) clearInterval(checkInterval);
+            setTimeout(function () { window.location.href = cleanServerUrl; }, 1000);
+          } else if (result && result.reachable && !result.dbConnected) {
+            setIcon('connecting');
+            document.getElementById('title').textContent = 'Waiting for Main Server Database...';
+          } else {
+            setIcon('error');
+          }
+        } catch (err) {
+          updateUI({
+            reachable: false,
+            dbConnected: false,
+            dbState: 'UNKNOWN',
+            lastError: 'Cannot reach QMS server at ' + (cleanServerUrl || '(not set)') + '. ' + (err.message || ''),
+            host: cleanServerUrl || 'Not configured',
+            socketAvailable: false
+          });
+          setIcon('error');
+        }
+        return;
+      }
+
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch(healthUrl, { signal: controller.signal });
+        clearTimeout(timeout);
+        const data = await res.json();
+
+        const dbConnected = data.database === 'Connected' || data.database === 'connected' || data.databaseStatus === 'CONNECTED' || Boolean(data.db && data.db.connected) || Boolean(data.localDatabase && data.localDatabase.connected);
+        const dbState = data.db ? data.db.state : (dbConnected ? 'CONNECTED' : 'ERROR');
+        const lastError = (data.localDatabase && data.localDatabase.lastError) || (data.db ? data.db.lastError : null);
+        const isOffline = Boolean(data.db && data.db.isOfflineMode);
+        const host = isClientRole
+          ? cleanServerUrl
+          : (data.db ? (data.db.host || '127.0.0.1') : '127.0.0.1');
+
+        updateUI({
+          reachable: true,
+          dbConnected,
+          dbState,
+          lastError,
+          isOfflineMode: isOffline,
+          host: host,
+          cloudSync: data.cloudSync,
+          socketAvailable: isClientRole ? null : true
+        });
+
+        if (dbConnected) {
+          isRedirecting = true;
+          setIcon('connected');
+          document.getElementById('title').textContent = isClientRole ? 'Connected to QMS Server' : 'Local Database Ready!';
+          document.getElementById('subtitle').textContent = 'Loading Hospital Queue Management System...';
+          document.getElementById('autoRetryText').innerHTML = 'Redirecting to application...';
+          if (checkInterval) clearInterval(checkInterval);
+          setTimeout(() => {
+            window.location.href = cleanServerUrl;
+          }, 1000);
+        } else if (dbState === 'CONNECTING') {
+          setIcon('connecting');
+          document.getElementById('title').textContent = isClientRole ? 'Waiting for Main Server Database...' : 'Connecting to Local Database...';
+        } else {
+          setIcon('error');
+        }
+      } catch (err) {
+        updateUI({
+          reachable: false,
+          dbConnected: false,
+          dbState: 'UNKNOWN',
+          lastError: isClientRole
+            ? ('Cannot reach QMS server at ' + (cleanServerUrl || '(not set)') + '. Check LAN connectivity and that the Main Server is running.')
+            : ('Express server not responding at ' + cleanServerUrl),
+          host: isClientRole ? (cleanServerUrl || 'Not configured') : '127.0.0.1',
+          socketAvailable: false
+        });
+        setIcon('error');
+      }
+    }
+
+    async function saveAndConnectClient() {
+      const btn = document.getElementById('btnClientConnect');
+      const status = document.getElementById('clientFormStatus');
+      status.style.display = 'block';
+
+      const hostInput = document.getElementById('cfgServerHost').value.trim();
+      const portInput = document.getElementById('cfgServerPort').value.trim();
+      const fullInput = document.getElementById('cfgFullUrl').value.trim();
+      const parsed = parseServerParts(fullInput || hostInput, portInput || '');
+      if (parsed.error) {
+        status.style.color = '#e74c3c';
+        status.textContent = parsed.error;
+        toggleClientForm(true);
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Testing connection...';
+      status.style.color = '#38bdf8';
+      status.textContent = 'Checking /api/health, database status, and Socket.IO...';
+      setIcon('connecting');
+
+      try {
+        if (!window.electronAPI || !window.electronAPI.testServerConnection || !window.electronAPI.saveConfig) {
+          throw new Error('Electron connection API is unavailable. Relaunch the HitzQMS Client application.');
+        }
+
+        const result = await window.electronAPI.testServerConnection(parsed.url, {
+          allowSameMachine: Boolean(parsed.allowSameMachine)
+        });
+        const dbOk = Boolean(result && result.dbConnected);
+        const socketOk = Boolean(result && result.socketAvailable);
+        // Save only after independent HTTP + DB-via-API + Socket.IO validation.
+        if (!result || !result.success || !dbOk || !socketOk) {
+          status.style.color = '#e74c3c';
+          const parts = [
+            'HTTP API: ' + (result && result.reachable ? 'OK' : 'FAIL'),
+            'Database (via API): ' + (dbOk ? 'OK' : 'FAIL'),
+            'Socket.IO: ' + (socketOk ? 'OK' : 'FAIL')
+          ];
+          status.textContent = ((result && result.message) || 'Connection test failed.') + ' [' + parts.join(' | ') + ']';
+          updateUI({
+            reachable: Boolean(result && result.reachable),
+            dbConnected: dbOk,
+            socketAvailable: socketOk ? true : (result && result.socketAvailable === false ? false : null),
+            lastError: (result && result.message) || 'Connection test failed.',
+            host: parsed.url
+          });
+          setIcon('error');
+          return;
+        }
+
+        // installationMode=client is transport; preserve functional deviceRole when already chosen.
+        var existingCfg = null;
+        try {
+          if (window.electronAPI.getConfig) existingCfg = await window.electronAPI.getConfig();
+        } catch (_) {}
+        var priorRole = (existingCfg && existingCfg.deviceRole) ? String(existingCfg.deviceRole).toLowerCase() : 'client';
+        var workstationRoles = { counter: 1, dispenser: 1, reception: 1, waiting: 1, department: 1 };
+        var preservedRole = workstationRoles[priorRole] ? priorRole : 'client';
+        var setupCompleted = workstationRoles[preservedRole] ? Boolean(existingCfg && existingCfg.setupCompleted) : false;
+        const saveResult = await window.electronAPI.saveConfig({
+          installationMode: 'client',
+          deviceRole: preservedRole,
+          serverHost: parsed.host,
+          serverPort: parsed.port,
+          serverUrl: parsed.url,
+          setupCompleted: setupCompleted,
+          allowSameMachine: Boolean(parsed.allowSameMachine),
+          connectionValidatedAt: new Date().toISOString(),
+          connectionValidatedHttp: true,
+          connectionValidatedDb: true,
+          connectionValidatedSocket: true
+        });
+        if (!saveResult || !saveResult.success) {
+          throw new Error((saveResult && saveResult.error) || 'Failed to save server configuration.');
+        }
+
+        cleanServerUrl = parsed.url;
+        healthUrl = cleanServerUrl + '/api/health';
+        document.getElementById('cfgFullUrl').value = parsed.url;
+        document.getElementById('dbHost').textContent = parsed.url;
+        status.style.color = '#2ecc71';
+        status.textContent = result.message || 'Connected and saved.';
+        setIcon('connected');
+        updateUI({
+          reachable: true,
+          dbConnected: true,
+          socketAvailable: Boolean(result.socketAvailable),
+          host: parsed.url
+        });
+
+        document.getElementById('autoRetryText').innerHTML = 'Configuration saved. Opening QMS...';
+        if (window.electronAPI.relaunchApp) {
+          setTimeout(function () { window.electronAPI.relaunchApp(); }, 700);
+        } else {
+          isRedirecting = true;
+          setTimeout(function () { window.location.href = parsed.url; }, 700);
+        }
+      } catch (err) {
+        status.style.color = '#e74c3c';
+        status.textContent = err.message || String(err);
+        setIcon('error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = 'Test &amp; Save Server Connection';
+      }
+    }
+
+    async function startOfflineMode() {
+      const btn = document.getElementById('btnOffline');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Connecting Local Database...';
+      try {
+        const res = await fetch(cleanServerUrl + '/api/system/offline-mode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const data = await res.json();
+        if (data.success) {
+          isRedirecting = true;
+          setIcon('connected');
+          document.getElementById('title').textContent = 'Local Database Connected!';
+          document.getElementById('subtitle').textContent = 'Loading Organization QMS with local storage...';
+          document.getElementById('autoRetryText').innerHTML = 'Launching app...';
+          if (checkInterval) clearInterval(checkInterval);
+          setTimeout(() => { window.location.href = cleanServerUrl; }, 1000);
+        } else {
+          alert('Failed to connect local database: ' + (data.error || 'Unknown error'));
+          btn.disabled = false;
+          btn.innerHTML = 'Launch Local / Offline Mode';
+        }
+      } catch (e) {
+        alert('Error communicating with server: ' + e.message);
+        btn.disabled = false;
+        btn.innerHTML = 'Launch Local / Offline Mode';
+      }
+    }
+
+    function checkNow() { checkHealth(); }
+
+    const isServiceUnavailable = params.get('serviceUnavailable') === '1';
+    const recoveryTaskName = params.get('taskName') || 'HospitalQMS-IBCC-Lahore-Backend';
+
+    if (isClientRole) {
+      applyClientUiDefaults();
+      document.getElementById('hintBox').innerHTML =
+        'This client never asks for PostgreSQL or Supabase credentials. Use Search Network or enter only the Main Server HTTP address and port.';
+    } else if (isServiceUnavailable) {
+      document.getElementById('title').textContent = 'Background Backend Service Not Running';
+      document.getElementById('subtitle').textContent =
+        'The HitzQMS Main Server background service running as NT AUTHORITY\\SYSTEM is currently stopped or unreachable.';
+      document.getElementById('serviceRecoveryCard').classList.add('visible');
+      document.getElementById('serviceRecoveryCard').style.display = 'block';
+      document.getElementById('recoveryTaskCmd').textContent = `schtasks /run /tn "${recoveryTaskName}"`;
+      document.getElementById('hintBox').textContent =
+        `Interactive user backend launch is disabled to protect the SYSTEM-owned credential vault. Start ${recoveryTaskName} as Administrator or run HitzQMS_Database_Repair.ps1. Logs: C:\\ProgramData\\HospitalQMS-IBCC-Lahore\\backend-service.log`;
+      document.getElementById('clientConfigCard').style.display = 'none';
+    } else {
+      document.getElementById('hintBox').innerHTML =
+        'Local PostgreSQL is required before the application can run. Offline mode cannot create or repair the local database. Re-run HitzQMS Setup and choose Main Server. Logs: C:\\ProgramData\\HitzQMS\\InstallerLogs and C:\\ProgramData\\HospitalQMS-IBCC-Lahore\\pg-install.log';
+      document.getElementById('clientConfigCard').style.display = 'none';
+    }
+
+    checkHealth();
+    checkInterval = setInterval(checkHealth, 5000);
+  </script>
+</body>
+</html>

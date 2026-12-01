@@ -1,0 +1,291 @@
+/* ==========================================================================
+   RESET SYSTEM — Enterprise Healthcare Destructive Operations
+   Danger zones, confirmation modals, safety verification gates
+   ========================================================================== */
+
+.reset-system-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 0 24px 0;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--font-sans);
+  color: var(--text-main);
+}
+
+/* ==========================================================================
+   1. MISSION CRITICAL SAFETY BANNER & HEADER
+   ========================================================================== */
+.rs-master-card {
+  position: relative;
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  border: 1px solid #fee2e2;
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+}
+
+.rs-hazard-stripe {
+  height: 4px;
+  width: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    #dc2626,
+    #dc2626 10px,
+    #f87171 10px,
+    #f87171 20px
+  );
+}
+
+.rs-header-content {
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.rs-header-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1;
+  min-width: 280px;
+}
+
+.rs-danger-icon-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  background: #fee2e2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.rs-header-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rs-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rs-page-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--text-main);
+}
+
+.rs-header-desc {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+/* ==========================================================================
+   2. SAFETY LEVEL CARDS
+   ========================================================================== */
+.rs-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.rs-action-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  padding: 16px 20px;
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: var(--transition-fast);
+}
+
+.rs-action-card:hover {
+  border-color: var(--border-dark);
+  box-shadow: var(--shadow-sm);
+}
+
+.rs-action-card.danger-tier {
+  border-left: 3px solid var(--status-danger);
+}
+
+.rs-action-card.warning-tier {
+  border-left: 3px solid var(--status-warning);
+}
+
+.rs-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.rs-card-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.rs-action-card.danger-tier .rs-card-icon  { background: #fee2e2; color: #dc2626; }
+.rs-action-card.warning-tier .rs-card-icon { background: var(--status-warning-bg); color: var(--status-warning); }
+
+.rs-card-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.rs-card-desc {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.rs-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.btn-rs-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 16px;
+  height: var(--btn-height);
+  border-radius: var(--radius-sm);
+  background: var(--status-danger);
+  color: white;
+  font-weight: 700;
+  font-size: var(--text-xs);
+  border: none;
+  cursor: pointer;
+  transition: var(--transition-fast);
+  font-family: inherit;
+}
+
+.btn-rs-danger:hover {
+  background: #dc2626;
+}
+
+.btn-rs-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 16px;
+  height: var(--btn-height);
+  border-radius: var(--radius-sm);
+  background: var(--status-warning);
+  color: white;
+  font-weight: 700;
+  font-size: var(--text-xs);
+  border: none;
+  cursor: pointer;
+  transition: var(--transition-fast);
+  font-family: inherit;
+}
+
+.btn-rs-warning:hover {
+  background: #d97706;
+}
+
+/* ==========================================================================
+   3. CONFIRMATION MODAL
+   ========================================================================== */
+.rs-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(4px);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: qmsOverlayFade 0.15s ease-out;
+}
+
+.rs-modal-box {
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xl);
+  width: 100%;
+  max-width: 480px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: qmsModalSlide 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  border: 1px solid #fecaca;
+}
+
+.rs-modal-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 20px;
+  background: var(--status-danger-bg);
+  border-bottom: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.rs-modal-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.rs-modal-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rs-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-muted);
+}
+
+/* ==========================================================================
+   4. RESPONSIVE MEDIA QUERIES
+   ========================================================================== */
+@media (max-width: 768px) {
+  .rs-header-content {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .rs-actions-grid {
+    grid-template-columns: 1fr;
+  }
+}

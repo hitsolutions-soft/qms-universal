@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>HitzQMS Video Check</title>
+<style>body{font:18px system-ui;max-width:900px;margin:20px auto;padding:12px}video{width:100%;max-height:55vh;background:#111}select,button{font:inherit;padding:10px;margin:8px 0;max-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}</style>
+<h1>Video playback check</h1><p>Open this page on the device where playback fails. Select the affected video, play for at least 60 seconds, then save the report. This test does not change your display settings.</p>
+<select id="media"><option>Loading uploaded videos…</option></select> <button id="start">Play selected video</button>
+<video id="video" controls muted playsinline></video><p id="status"></p><button id="save">Save diagnostic report</button><pre id="report"></pre><script src="qms-media-check.js"></script>

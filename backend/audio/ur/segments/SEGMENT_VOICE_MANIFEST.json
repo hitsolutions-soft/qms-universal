@@ -1,0 +1,258 @@
+{
+  "generatedAt": "2026-11-08T10:16:52.100Z",
+  "voice": "new_ur_pack",
+  "locale": "ur-PK",
+  "pronunciationAcceptance": "PENDING_LISTEN",
+  "sourcePack": "backend/audio/new_ur",
+  "syncedAt": "20261108_101651Z",
+  "note": "Promoted from new_ur Letters/Numbers/Phrases into runtime letter_*/digit_*/phrase_* segments. Phrases/Recall.mp3 → phrase_once_again.mp3. Numbers/10.mp3 → digit_10.mp3 (counter ten). Samples are reference-only.",
+  "mappedCount": 41,
+  "segments": [
+    {
+      "filename": "digit_0.mp3",
+      "bytes": 30311,
+      "sha256": "dfc44c467834864b6c1658ed193d647504b061a2f9d0c7ddd2cd3f6442d82d51",
+      "text": null
+    },
+    {
+      "filename": "digit_1.mp3",
+      "bytes": 29057,
+      "sha256": "525a7884a03a1f0da6ad6b0b00d994a9b99eebd9a509fe4557d65d7127df649c",
+      "text": null
+    },
+    {
+      "filename": "digit_10.mp3",
+      "bytes": 31565,
+      "sha256": "41f66e1462ed455f2791de5ae2a10baed91c6fd0769539c6cac50142454bf90e",
+      "text": null
+    },
+    {
+      "filename": "digit_2.mp3",
+      "bytes": 29057,
+      "sha256": "f599a147dcfd181993bb5c77fb3cdc5331cef98119fd9238cb968350e31c9426",
+      "text": null
+    },
+    {
+      "filename": "digit_3.mp3",
+      "bytes": 29057,
+      "sha256": "bb7b6873faaa6a9b6cd64de904de2837265a5a8395e9e351b1ab2ab9a3383690",
+      "text": null
+    },
+    {
+      "filename": "digit_4.mp3",
+      "bytes": 29057,
+      "sha256": "b6e6dc360d64bf22b36a2c8e067b33e15807cfd27cad76ce3c81b04d686dc4ca",
+      "text": null
+    },
+    {
+      "filename": "digit_5.mp3",
+      "bytes": 30311,
+      "sha256": "e67cac8eab7154ff08f7110aac62db68e5bd22ac7e0e4064fd827bc7f66fe26f",
+      "text": null
+    },
+    {
+      "filename": "digit_6.mp3",
+      "bytes": 27803,
+      "sha256": "908802be7b358106228dd5359b7b042d70d226a74956f84b36f0fb3376f5fc0e",
+      "text": null
+    },
+    {
+      "filename": "digit_7.mp3",
+      "bytes": 29057,
+      "sha256": "cc324793d0d8d3e7da47abec3b851e33ebd44a1346ad1690bce8557c7ae867af",
+      "text": null
+    },
+    {
+      "filename": "digit_8.mp3",
+      "bytes": 29057,
+      "sha256": "548e1e4b7abf0d81bcfa9739d669300ae302cae68d80c035e8b0b32498f9c33d",
+      "text": null
+    },
+    {
+      "filename": "digit_9.mp3",
+      "bytes": 31565,
+      "sha256": "1468056a690016ecbf0288dd5fa05da05567bcc174f1087d3cdcbf9a3d2736d9",
+      "text": null
+    },
+    {
+      "filename": "letter_A.mp3",
+      "bytes": 29057,
+      "sha256": "411cb38a333161c0c2d6ede37a63ba4b6e7eb2eb32c0d097a9b733a7e8c6cbba",
+      "text": null
+    },
+    {
+      "filename": "letter_B.mp3",
+      "bytes": 30311,
+      "sha256": "1e1f555d4c452349a7ab385836878c2554337e08ad6c64470615c0510237d261",
+      "text": null
+    },
+    {
+      "filename": "letter_C.mp3",
+      "bytes": 30311,
+      "sha256": "a68f3f8ea86972dd19b9fc35055bd310f3331772a9a0c4a6e4589fe57601ee61",
+      "text": null
+    },
+    {
+      "filename": "letter_D.mp3",
+      "bytes": 30311,
+      "sha256": "bf0b198111366c90c27d21d89d300ba68b110d1f632b2f18433c3c1ba1968094",
+      "text": null
+    },
+    {
+      "filename": "letter_E.mp3",
+      "bytes": 30311,
+      "sha256": "ca80b6e76f471c64051f0c2bbfa28a8337b96f04c3b8b3c957f975c521ee258e",
+      "text": null
+    },
+    {
+      "filename": "letter_F.mp3",
+      "bytes": 30311,
+      "sha256": "d316cfc917d9ad75f3a659b73dde5474c2114f9cc2983a43a7f644a5fab56d0d",
+      "text": null
+    },
+    {
+      "filename": "letter_G.mp3",
+      "bytes": 26550,
+      "sha256": "f66812f709d5d5583c6c070eb27cb2677a93f7b43ecc3ce2bf810da36fd36197",
+      "text": null
+    },
+    {
+      "filename": "letter_H.mp3",
+      "bytes": 30311,
+      "sha256": "963677407c1a1da8290c18fa72b1e8a585f4654b4af0cceba85d0e4b018e55b5",
+      "text": null
+    },
+    {
+      "filename": "letter_I.mp3",
+      "bytes": 27803,
+      "sha256": "20249b9254d6f3c942d5cc53bc18daa64071fba1f128dda81723b78a2e5e9830",
+      "text": null
+    },
+    {
+      "filename": "letter_J.mp3",
+      "bytes": 31565,
+      "sha256": "675ac3ea5c954a081c5735dedb633156a64201b620855647a44cdea49ff6710f",
+      "text": null
+    },
+    {
+      "filename": "letter_K.mp3",
+      "bytes": 26550,
+      "sha256": "ddb025b01c02cb8dde6fac15319aeeb92918ecfc21a4e85f3cafcfedd11d5c49",
+      "text": null
+    },
+    {
+      "filename": "letter_L.mp3",
+      "bytes": 31565,
+      "sha256": "c46e11f34f8dbe55e63f89f969c9a74a282b9b676faa1c0f577e0aa8184f24b2",
+      "text": null
+    },
+    {
+      "filename": "letter_M.mp3",
+      "bytes": 30311,
+      "sha256": "fea7617783e690a0e5c985541073e0bba3399c36b5025fa0f830853943c7d0fd",
+      "text": null
+    },
+    {
+      "filename": "letter_N.mp3",
+      "bytes": 30311,
+      "sha256": "f32cf117955237d299966dd1b9ec80d239084622cce3f64076b4237a790cfa6b",
+      "text": null
+    },
+    {
+      "filename": "letter_O.mp3",
+      "bytes": 29057,
+      "sha256": "9c0004ef0c94f22a2f4f8995a75c291d30574e46a1f342cb700b6f859eae18f5",
+      "text": null
+    },
+    {
+      "filename": "letter_P.mp3",
+      "bytes": 26550,
+      "sha256": "9a3449a7304021d464f68fdfdce736bd18756026476f899aca4923a6ba8d64a5",
+      "text": null
+    },
+    {
+      "filename": "letter_Q.mp3",
+      "bytes": 30311,
+      "sha256": "3d17ab5836a8b777eddd449ff6fd5c43ba5cce5c5e6a922f1f8aec544760b413",
+      "text": null
+    },
+    {
+      "filename": "letter_R.mp3",
+      "bytes": 29057,
+      "sha256": "7cc227a8c06fd72b704fe0827e0ff9375ec3d46cadf3eb9ebb414fa6d9332c05",
+      "text": null
+    },
+    {
+      "filename": "letter_S.mp3",
+      "bytes": 30311,
+      "sha256": "8147b8626878181af24006cf91231ffda6c87e0fac82e36d22bf02c0692ca173",
+      "text": null
+    },
+    {
+      "filename": "letter_T.mp3",
+      "bytes": 30311,
+      "sha256": "fa3f0663221dee0d3fbccb050dea72413afad270eeb4c1f34c0cff5de8d344c4",
+      "text": null
+    },
+    {
+      "filename": "letter_U.mp3",
+      "bytes": 29057,
+      "sha256": "82ff40cd2bee88744fbea9388c73fd3cd8786040d721ff10dd387b705eb1d12b",
+      "text": null
+    },
+    {
+      "filename": "letter_V.mp3",
+      "bytes": 31565,
+      "sha256": "fc383ba4076ca480707b1ceb217c123bb81ef8eae48947bdac34a297990a9fd4",
+      "text": null
+    },
+    {
+      "filename": "letter_W.mp3",
+      "bytes": 31565,
+      "sha256": "bb8242ba9834c7dce1f6bdc300900f3672ad5508b41b717f641364fc0aa07963",
+      "text": null
+    },
+    {
+      "filename": "letter_X.mp3",
+      "bytes": 29057,
+      "sha256": "3f029f5568b3dae14660a0c4845a4d05f5e6efa0ba7cf59568f1f25137e8dc4c",
+      "text": null
+    },
+    {
+      "filename": "letter_Y.mp3",
+      "bytes": 30311,
+      "sha256": "f706881c4f5f42b1103799969d28e5f8c628874945827200fda4d57637977051",
+      "text": null
+    },
+    {
+      "filename": "letter_Z.mp3",
+      "bytes": 31565,
+      "sha256": "5be8577adb1e472af45888a6a0bc8bcdb2ec74ae45d1b805992a6af4c284ee7f",
+      "text": null
+    },
+    {
+      "filename": "phrase_once_again.mp3",
+      "bytes": 43268,
+      "sha256": "0216a56876359b444101e24e1e6eb3ebc35806bb549c245ac87a07b9294949fc",
+      "text": null
+    },
+    {
+      "filename": "phrase_tashreef.mp3",
+      "bytes": 39506,
+      "sha256": "50df095dcc77331cc23b645e22a9b594e98e771d41d82a87566305a4eb998dff",
+      "text": null
+    },
+    {
+      "filename": "phrase_ticket_number.mp3",
+      "bytes": 36581,
+      "sha256": "7c1c2b656997d5f028c7f35929b413fc9d0a63a60a1bf5bcb4afd735d24811b8",
+      "text": null
+    },
+    {
+      "filename": "phrase_to_counter.mp3",
+      "bytes": 48283,
+      "sha256": "f8947fe54384c92b3e7d51cf021e810f232024ca0df2d6ba25c8534809a2b222",
+      "text": null
+    }
+  ]
+}

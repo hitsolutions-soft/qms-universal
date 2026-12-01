@@ -1,0 +1,1073 @@
+/* ==========================================================================
+   ORGANIZATION QMS OPERATIONS DASHBOARD — Enterprise Finishing Pass
+   Light Neutral Canvas var(--bg-app) · 10px Card Radii · 5-Column KPI Row
+   Subtle var(--border-color) Borders · Segoe UI Stack · Natural Scrolling Preserved
+   ========================================================================== */
+
+.qms-dashboard-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 100%;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  color: var(--text-main);
+  box-sizing: border-box;
+}
+
+/* ==========================================================================
+   1. PAGE HEADER (Title: 26px Bold, Subtitle: 13px, No Underline)
+   ========================================================================== */
+.qms-dashboard-root .qms-page-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  border-bottom: none;
+  padding-bottom: 0;
+  margin-bottom: 0;
+  gap: 2px;
+}
+
+.qms-page-heading {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-align: left;
+}
+
+.qms-page-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: left;
+}
+
+/* Connection Alert Banner */
+.qms-error-alert-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--status-danger-bg);
+  border: 1px solid var(--status-danger-border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  box-shadow: 0 1px 2px rgba(239, 68, 68, 0.05);
+}
+
+.qms-error-icon-box {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.qms-error-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.qms-error-heading {
+  font-size: 13px;
+  font-weight: 700;
+  color: #991B1B;
+  display: block;
+}
+
+.qms-error-desc {
+  margin: 1px 0 0 0;
+  font-size: 12px;
+  color: #B91C1C;
+  line-height: 1.3;
+}
+
+.qms-btn-error-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  height: 40px;
+  min-height: 40px;
+  border-radius: 6px;
+  background: var(--status-danger);
+  color: var(--text-white);
+  border: 1px solid var(--status-danger);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.qms-btn-error-retry:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.qms-btn-error-retry:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.3);
+}
+
+.qms-btn-error-retry:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Section-level Partial Error Alert */
+.qms-section-error-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--status-danger-bg);
+  border: 1px solid var(--status-danger-border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 10px 0;
+}
+
+.qms-section-error-icon {
+  color: var(--status-danger);
+  flex-shrink: 0;
+}
+
+.qms-section-error-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.qms-section-error-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #991B1B;
+  display: block;
+}
+
+.qms-section-error-desc {
+  font-size: 12px;
+  color: #B91C1C;
+  margin: 2px 0 0 0;
+  line-height: 1.3;
+}
+
+.qms-btn-section-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  height: 32px;
+  background: var(--status-danger);
+  color: var(--text-white);
+  border: 1px solid var(--status-danger);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+
+.qms-btn-section-retry:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+/* ==========================================================================
+   2. PRIMARY KPI METRIC ROW (5 Columns in 1 Desktop Row)
+   10px Radii · Subtle var(--border-color) Border · White Background
+   Labels: 14px Weight 500 · Numbers: 28px Weight 700 Tabular Nums
+   No Fixed Max-Height · No Overflow Clipping · Static Cursor
+   ========================================================================== */
+.qms-kpi-grid-5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.qms-kpi-card {
+  background: var(--bg-card);
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  padding: 10px 10px;
+  min-height: 84px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
+  box-sizing: border-box;
+  cursor: default;
+  transition: border-color 0.15s ease;
+}
+
+.qms-kpi-card:hover {
+  border-color: var(--border-dark);
+}
+
+.kpi-icon-box {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Soft accent tints for primary icons */
+.icon-blue    { background: var(--status-info-bg); color: var(--primary); }
+.icon-emerald { background: var(--status-active-bg); color: var(--status-active); }
+.icon-sky     { background: var(--status-info-bg); color: var(--primary); }
+.icon-orange  { background: #FFF7ED; color: #EA580C; }
+.icon-indigo  { background: #EEF2FF; color: #4F46E5; }
+
+.kpi-info-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.kpi-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  line-height: 1.15;
+  white-space: normal;
+}
+
+.kpi-value-huge {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--text-main);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-secondary-note {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.2;
+  white-space: normal;
+}
+
+/* ==========================================================================
+   3. SECONDARY SUMMARY ROW (4 Columns)
+   Visually quieter than primary KPIs · Soft neutral icons
+   ========================================================================== */
+.qms-infra-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.qms-infra-card {
+  background: var(--bg-card);
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  padding: 8px 12px;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
+  min-width: 0;
+  box-sizing: border-box;
+  cursor: default;
+  transition: border-color 0.15s ease;
+}
+
+.qms-infra-card:hover {
+  border-color: var(--border-dark);
+}
+
+/* Quiet neutral icon box for secondary summary cards */
+.infra-icon-box {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--bg-muted);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.infra-info-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 0;
+}
+
+.infra-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  line-height: 1.15;
+}
+
+.infra-big-val {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-main);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.infra-sub-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   4. MAIN CONTENT ROW (Balanced 2-Panel Grid)
+   Left: Tickets Issued by Hour chart
+   Right: Live Counter Status with filters
+   Matching 10px corners, subtle borders, aligned section headers
+   ========================================================================== */
+.qms-main-content-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: stretch;
+  width: 100%;
+}
+
+.qms-section-box {
+  background: var(--bg-card);
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  padding: 10px 14px;
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  cursor: default;
+}
+
+.qms-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-color);
+  margin-bottom: 8px;
+}
+
+.section-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.section-title-text-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.section-main-heading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-main);
+  line-height: 1.2;
+}
+
+.section-sub-heading {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 400;
+  margin-top: 1px;
+}
+
+/* ── Left Column: Tickets Issued by Hour Chart ── */
+.chart-section-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+.chart-legend-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-dot-blue {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+.legend-text {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.qms-chart-empty-state {
+  width: 100%;
+  flex: 1;
+  min-height: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-muted);
+  border: 1px dashed var(--border-dark);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  gap: 2px;
+  text-align: center;
+  padding: 12px 10px;
+  box-sizing: border-box;
+}
+
+.empty-chart-icon-wrap {
+  color: var(--text-light);
+  margin-bottom: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.empty-chart-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.empty-chart-subtitle {
+  font-size: 12px;
+  color: var(--text-secondary);
+  max-width: 320px;
+}
+
+.qms-chart-canvas-box {
+  width: 100%;
+  height: 95px;
+  margin: 2px 0;
+}
+
+.qms-patient-flow-vector {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* ── Right Column: Live Counter Status Section ── */
+.counter-controls-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qms-counter-search-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.counter-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-light);
+  pointer-events: none;
+}
+
+.qms-counter-search-input {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  height: 40px;
+  min-height: 40px;
+  width: 150px;
+  padding: 0 24px 0 28px;
+  font-size: 13px;
+  color: var(--text-main);
+  outline: none;
+  font-family: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, width 0.2s ease;
+  box-sizing: border-box;
+}
+
+.qms-counter-search-input:focus,
+.qms-counter-search-input:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
+  width: 175px;
+}
+
+.qms-search-clear-btn {
+  position: absolute;
+  right: 6px;
+  background: none;
+  border: none;
+  color: var(--text-light);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 0 4px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qms-search-clear-btn:hover {
+  color: var(--text-main);
+}
+
+.qms-filter-dropdown-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.qms-filter-select {
+  appearance: none;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  height: 40px;
+  min-height: 40px;
+  min-width: 140px;
+  padding: 0 30px 0 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-main);
+  cursor: pointer;
+  outline: none;
+  font-family: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  box-sizing: border-box;
+}
+
+.qms-filter-select:hover {
+  border-color: var(--border-dark);
+}
+
+.qms-filter-select:focus,
+.qms-filter-select:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
+  outline: none;
+}
+
+.filter-chevron-icon {
+  position: absolute;
+  right: 10px;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.status-filter-pills-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.filter-pill-btn {
+  border: 1px solid var(--border-color);
+  background: var(--bg-input);
+  padding: 0 8px;
+  height: 40px;
+  min-height: 40px;
+  min-width: 40px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.filter-pill-btn:hover {
+  background: var(--bg-muted);
+  color: var(--text-main);
+  border-color: var(--border-dark);
+}
+
+.filter-pill-btn.active {
+  background: var(--primary-light);
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.filter-pill-btn:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25);
+}
+
+/* Compact Counter Cards Grid */
+.counters-fleet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 1px;
+}
+
+.counter-fleet-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.15s ease;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  cursor: default;
+}
+
+.counter-fleet-card:hover {
+  border-color: var(--border-dark);
+}
+
+.card-top-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.counter-title-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.counter-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.dot-available { background: var(--status-active); }
+.dot-serving   { background: var(--primary); }
+.dot-break     { background: var(--status-busy); }
+.dot-offline   { background: var(--text-light); }
+.dot-disabled  { background: var(--status-danger); }
+
+/* Restrained status badges with readable text */
+.status-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 12px;
+  line-height: 1.3;
+  border: 1px solid transparent;
+}
+
+.pill-available { background: var(--status-active-bg); color: var(--status-active); border-color: var(--status-active-border); }
+.pill-serving   { background: var(--primary-light); color: var(--primary); border-color: var(--status-info-border); }
+.pill-break     { background: var(--status-busy-bg); color: var(--status-busy); border-color: var(--status-busy-border); }
+.pill-offline   { background: var(--status-offline-bg); color: var(--status-offline); border-color: var(--status-offline-border); }
+.pill-disabled  { background: var(--status-danger-bg); color: var(--status-danger); border-color: var(--status-danger-border); }
+
+.counter-dept-line {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.counter-ticket-line {
+  font-size: 12px;
+  color: var(--text-main);
+  font-weight: 500;
+  margin-top: 1px;
+}
+
+.patient-inline-note {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+/* Empty State */
+.qms-empty-state-box {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 12px;
+  text-align: center;
+  color: var(--text-secondary);
+  background: var(--bg-muted);
+  border: 1px dashed var(--border-dark);
+  border-radius: 8px;
+}
+
+.empty-state-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bg-hover);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-light);
+  margin-bottom: 4px;
+}
+
+.empty-state-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  margin-bottom: 2px;
+}
+
+.empty-state-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  max-width: 360px;
+}
+
+/* ==========================================================================
+   5. FULL-WIDTH DEPARTMENT QUEUE OVERVIEW SECTION
+   Lightly tinted header · Subtle separators · Consistent column alignment
+   Clean segmented tab switch · Configured-estimate footnote
+   ========================================================================== */
+.dept-matrix-section.full-width-section {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Segmented Control for Departments / Recent Logs */
+.section-tab-switch {
+  display: inline-flex;
+  background: var(--bg-hover);
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  gap: 3px;
+  align-items: center;
+}
+
+.tab-switch-btn {
+  border: none;
+  background: transparent;
+  padding: 0 14px;
+  height: 40px;
+  min-height: 40px;
+  min-width: 40px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.tab-switch-btn:hover:not(.active) {
+  color: var(--text-main);
+}
+
+.tab-switch-btn.active {
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.tab-switch-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25);
+}
+
+.dept-matrix-container {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.dept-matrix-table-wrap {
+  overflow-x: auto;
+  width: 100%;
+}
+
+.qms-clinical-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.qms-clinical-table th {
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--bg-muted);
+  border-bottom: 1px solid var(--border-color);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.qms-clinical-table td {
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--text-main);
+  border-bottom: 1px solid var(--bg-hover);
+  vertical-align: middle;
+}
+
+.table-numeric-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+.qms-clinical-table tbody tr {
+  cursor: default;
+}
+
+.qms-clinical-table tbody tr:hover td {
+  background: var(--bg-muted);
+}
+
+.qms-clinical-table tr:last-child td {
+  border-bottom: none;
+}
+
+.dept-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dept-title-strong {
+  font-weight: 600;
+  color: var(--text-main);
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.queue-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+.table-footer-note {
+  margin: 6px 0 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: left;
+  line-height: 1.3;
+}
+
+.table-empty-cell {
+  text-align: center;
+  padding: 16px 10px !important;
+}
+
+.empty-table-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-secondary);
+}
+
+.empty-table-state span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.empty-table-state small {
+  font-size: 12px;
+  color: var(--text-light);
+}
+
+/* Activity Timeline */
+.recent-activities-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.activity-timeline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: var(--bg-muted);
+  border-radius: 6px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--primary);
+}
+
+.timeline-bullet-point {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--primary);
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+.timeline-content-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.timeline-header-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.timeline-action-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.timeline-time-stamp {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.timeline-desc-text {
+  margin: 1px 0 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   6. SKELETON LOADERS
+   ========================================================================== */
+.qms-dashboard-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.skeleton-grid-5 {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+}
+
+.skeleton-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.skeleton-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.skeleton-kpi-card {
+  height: 84px;
+  background: var(--bg-input);
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+}
+
+.skeleton-card {
+  background: var(--bg-card);
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+}
+
+/* ==========================================================================
+   7. RESPONSIVE LAYOUT
+   Fewer columns ONLY on genuinely narrower screens
+   ========================================================================== */
+@media (max-width: 820px) {
+  .qms-kpi-grid-5 {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+  .qms-infra-grid-4 {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  }
+  .qms-main-content-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .qms-kpi-grid-5 {
+    grid-template-columns: 1fr;
+  }
+  .qms-infra-grid-4 {
+    grid-template-columns: 1fr;
+  }
+  .qms-section-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

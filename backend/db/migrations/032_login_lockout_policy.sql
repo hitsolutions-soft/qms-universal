@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS qms_login_policy (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ max_attempts INTEGER NOT NULL DEFAULT 5 CHECK(max_attempts BETWEEN 3 AND 10),
+ lock_minutes INTEGER NOT NULL DEFAULT 5 CHECK(lock_minutes BETWEEN 1 AND 1440),
+ updated_by UUID,
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO qms_login_policy(id) VALUES(1) ON CONFLICT(id) DO NOTHING;

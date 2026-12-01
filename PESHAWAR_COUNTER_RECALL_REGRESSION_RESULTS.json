@@ -1,0 +1,61 @@
+{
+  "measuredAt": "2026-11-08T08:42:22.949Z",
+  "passed": 12,
+  "failed": 0,
+  "results": [
+    {
+      "name": "Call cooldown active after setCounterCooldown",
+      "ok": true,
+      "detail": "remaining=7999ms"
+    },
+    {
+      "name": "Call-next blocked during 8s cooldown",
+      "ok": true,
+      "detail": "status=429"
+    },
+    {
+      "name": "Recall allowed during Call Next cooldown",
+      "ok": true,
+      "detail": "next=true status=200"
+    },
+    {
+      "name": "isRecallHttpRequest detects recall URL",
+      "ok": true
+    },
+    {
+      "name": "isRecallHttpRequest rejects call-next URL",
+      "ok": true
+    },
+    {
+      "name": "RECALL_COOLDOWN_DURATION_MS is short (< Call cooldown)",
+      "ok": true,
+      "detail": "recall=2000 call=8000"
+    },
+    {
+      "name": "Concurrent recall reservation blocked",
+      "ok": true
+    },
+    {
+      "name": "Identical requestId passes reservation (idempotent)",
+      "ok": true
+    },
+    {
+      "name": "Prefix extraction A/E accurate",
+      "ok": true
+    },
+    {
+      "name": "Snapshots stay counter-isolated",
+      "ok": true
+    },
+    {
+      "name": "Backend health probe",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "Recall endpoint present",
+      "ok": true,
+      "detail": "status=401"
+    }
+  ]
+}

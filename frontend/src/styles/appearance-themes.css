@@ -1,0 +1,775 @@
+/* ==========================================================================
+   QMS Appearance Themes — Light (default) / Dark
+   Applied via data-qms-appearance on SCOPED roots only:
+     - .admin-panel-theme[data-qms-appearance]
+     - .qms-queue-control-root[data-qms-appearance]
+   Applicant displays, dispensers, waiting TVs, and print/@media print are untouched.
+   ========================================================================== */
+
+.admin-panel-theme[data-qms-appearance='light'],
+.qms-queue-control-root[data-qms-appearance='light'] {
+  color-scheme: light;
+}
+
+.admin-panel-theme[data-qms-appearance='dark'],
+.qms-queue-control-root[data-qms-appearance='dark'] {
+  color-scheme: dark;
+
+  --primary: #38bdf8;
+  --primary-hover: #7dd3fc;
+  --primary-light: rgba(56, 189, 248, 0.14);
+  --primary-accent: #38bdf8;
+  --primary-glow: rgba(56, 189, 248, 0.22);
+
+  --secondary: #cbd5e1;
+  --secondary-hover: #e2e8f0;
+  --secondary-light: #1e293b;
+
+  --bg-app: #0b1220;
+  --bg-card: #111827;
+  --bg-header: #0f172a;
+  --bg-sidebar: #0b1220;
+  --bg-sidebar-hover: #1e293b;
+  --bg-sidebar-active: rgba(56, 189, 248, 0.14);
+  --bg-input: #0f172a;
+  --bg-hover: #1e293b;
+  --bg-muted: #0f172a;
+  --bg-stripe: #0b1220;
+
+  --text-main: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #94a3b8;
+  --text-light: #64748b;
+  --text-placeholder: #64748b;
+
+  --border-color: #334155;
+  --border-light: #1e293b;
+  --border-dark: #475569;
+  --border-sidebar: #1e293b;
+  --border-focus: #38bdf8;
+
+  --status-active: #34d399;
+  --status-active-bg: rgba(52, 211, 153, 0.12);
+  --status-active-border: rgba(52, 211, 153, 0.35);
+
+  --status-busy: #fbbf24;
+  --status-busy-bg: rgba(251, 191, 36, 0.12);
+  --status-busy-border: rgba(251, 191, 36, 0.35);
+
+  --status-warning: #fbbf24;
+  --status-warning-bg: rgba(251, 191, 36, 0.12);
+  --status-warning-border: rgba(251, 191, 36, 0.35);
+
+  --status-offline: #94a3b8;
+  --status-offline-bg: rgba(148, 163, 184, 0.12);
+  --status-offline-border: rgba(148, 163, 184, 0.3);
+
+  --status-danger: #f87171;
+  --status-danger-bg: rgba(248, 113, 113, 0.12);
+  --status-danger-border: rgba(248, 113, 113, 0.35);
+
+  --status-info: #38bdf8;
+  --status-info-bg: rgba(56, 189, 248, 0.12);
+  --status-info-border: rgba(56, 189, 248, 0.35);
+
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 8px -1px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 20px -4px rgba(0, 0, 0, 0.5);
+  --shadow-dropdown: 0 12px 28px -6px rgba(0, 0, 0, 0.55);
+
+  --background-3d: var(--bg-app);
+  --surface-3d: var(--bg-card);
+  --text-primary-3d: var(--text-main);
+  --text-secondary-3d: var(--text-secondary);
+}
+
+/* Queue Control dark tokens (scoped — cannot leak to other windows) */
+.qms-queue-control-root[data-qms-appearance='dark'] {
+  --qc-bg: #0b1220;
+  --qc-card: #111827;
+  --qc-text: #f8fafc;
+  --qc-text-secondary: #94a3b8;
+  --qc-border: #334155;
+  --qc-call: #38bdf8;
+  --qc-complete: #34d399;
+  --qc-hold: #fbbf24;
+  --qc-recall: #a5b4fc;
+  --qc-transfer: #2dd4bf;
+  --qc-skip: #94a3b8;
+  background-color: var(--qc-bg);
+  color: var(--qc-text);
+}
+
+.qms-queue-control-root[data-qms-appearance='dark']:not(.embedded-mode) {
+  background-color: var(--qc-bg) !important;
+}
+
+.admin-panel-theme[data-qms-appearance='navy'] {
+  color-scheme: dark;
+  --primary: #0284c7;
+  --primary-hover: #0369a1;
+  --primary-light: rgba(2, 132, 199, 0.16);
+  --primary-accent: #7dd3fc;
+  --primary-glow: rgba(2, 132, 199, 0.28);
+  --secondary: #cbd5e1;
+  --secondary-hover: #e2e8f0;
+  --secondary-light: #16345a;
+  --bg-app: #071525;
+  --bg-card: #0f2744;
+  --bg-header: #0b1c33;
+  --bg-sidebar: #0b1c33;
+  --bg-sidebar-hover: #16345a;
+  --bg-sidebar-active: rgba(56, 189, 248, 0.18);
+  --bg-input: #0b1c33;
+  --bg-hover: #16345a;
+  --bg-muted: #0b1c33;
+  --bg-stripe: #071525;
+  --text-main: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-light: #94a3b8;
+  --text-placeholder: #94a3b8;
+  --border-color: #1e3a5f;
+  --border-light: #16345a;
+  --border-dark: #334155;
+  --border-sidebar: #1e3a5f;
+  --border-focus: #7dd3fc;
+  --status-active: #34d399;
+  --status-active-bg: rgba(52, 211, 153, 0.14);
+  --status-active-border: rgba(52, 211, 153, 0.4);
+  --status-busy: #fbbf24;
+  --status-busy-bg: rgba(251, 191, 36, 0.14);
+  --status-busy-border: rgba(251, 191, 36, 0.4);
+  --status-warning: #fbbf24;
+  --status-warning-bg: rgba(251, 191, 36, 0.14);
+  --status-warning-border: rgba(251, 191, 36, 0.4);
+  --status-offline: #94a3b8;
+  --status-offline-bg: rgba(148, 163, 184, 0.14);
+  --status-offline-border: rgba(148, 163, 184, 0.35);
+  --status-danger: #fca5a5;
+  --status-danger-bg: rgba(248, 113, 113, 0.14);
+  --status-danger-border: rgba(248, 113, 113, 0.4);
+  --status-info: #7dd3fc;
+  --status-info-bg: rgba(56, 189, 248, 0.14);
+  --status-info-border: rgba(56, 189, 248, 0.4);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 8px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 20px rgba(0, 0, 0, 0.5);
+  --shadow-dropdown: 0 12px 28px rgba(0, 0, 0, 0.55);
+
+  --background-3d: var(--bg-app);
+  --surface-3d: var(--bg-card);
+  --text-primary-3d: var(--text-main);
+  --text-secondary-3d: var(--text-secondary);
+}
+
+.admin-panel-theme[data-qms-appearance='teal'] {
+  color-scheme: dark;
+  --primary: #0f766e;
+  --primary-hover: #115e59;
+  --primary-light: rgba(45, 212, 191, 0.16);
+  --primary-accent: #5eead4;
+  --primary-glow: rgba(45, 212, 191, 0.28);
+  --secondary: #ccfbf1;
+  --secondary-hover: #f0fdfa;
+  --secondary-light: #115e59;
+  --bg-app: #042f2e;
+  --bg-card: #134e4a;
+  --bg-header: #0f3d3a;
+  --bg-sidebar: #042f2e;
+  --bg-sidebar-hover: #115e59;
+  --bg-sidebar-active: rgba(45, 212, 191, 0.18);
+  --bg-input: #042f2e;
+  --bg-hover: #115e59;
+  --bg-muted: #0f3d3a;
+  --bg-stripe: #042f2e;
+  --text-main: #f0fdfa;
+  --text-secondary: #99f6e4;
+  --text-muted: #5eead4;
+  --text-light: #5eead4;
+  --text-placeholder: #99f6e4;
+  --border-color: #115e59;
+  --border-light: #134e4a;
+  --border-dark: #0f766e;
+  --border-sidebar: #115e59;
+  --border-focus: #5eead4;
+  --status-active: #6ee7b7;
+  --status-active-bg: rgba(16, 185, 129, 0.16);
+  --status-active-border: rgba(16, 185, 129, 0.4);
+  --status-busy: #fcd34d;
+  --status-busy-bg: rgba(251, 191, 36, 0.16);
+  --status-busy-border: rgba(251, 191, 36, 0.4);
+  --status-warning: #fcd34d;
+  --status-warning-bg: rgba(251, 191, 36, 0.16);
+  --status-warning-border: rgba(251, 191, 36, 0.4);
+  --status-offline: #99f6e4;
+  --status-offline-bg: rgba(153, 246, 228, 0.12);
+  --status-offline-border: rgba(153, 246, 228, 0.3);
+  --status-danger: #fecaca;
+  --status-danger-bg: rgba(248, 113, 113, 0.16);
+  --status-danger-border: rgba(248, 113, 113, 0.4);
+  --status-info: #5eead4;
+  --status-info-bg: rgba(45, 212, 191, 0.16);
+  --status-info-border: rgba(45, 212, 191, 0.4);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 8px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 20px rgba(0, 0, 0, 0.5);
+  --shadow-dropdown: 0 12px 28px rgba(0, 0, 0, 0.55);
+
+  --background-3d: var(--bg-app);
+  --surface-3d: var(--bg-card);
+  --text-primary-3d: var(--text-main);
+  --text-secondary-3d: var(--text-secondary);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) {
+  background: var(--bg-app);
+  color: var(--text-main);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  .admin-header-theme,
+  .admin-sidebar,
+  .settings-section-card,
+  .settings-card,
+  .settings-header-card,
+  .settings-nav-card:not(.active),
+  .settings-root,
+  .setting-item-card,
+  .theme-template-card,
+  .ad-item-row-card,
+  .maint-action-card:not(.warning-tier):not(.danger-tier),
+  .settings-footer,
+  .settings-sticky-footer,
+  .settings-toast-container,
+  .qms-kpi-card,
+  .qms-infra-card,
+  .qms-section-box,
+  .qms-page-header,
+  .dept-toolbar-card,
+  .counter-toolbar-card,
+  .wdisp-toolbar-card,
+  .disp-toolbar-card,
+  .um-toolbar-card,
+  .ra-header-card,
+  .ra-filter-card,
+  .ra-kpi-card,
+  .ra-card,
+  .ra-date-popover,
+  .ra-search-box,
+  .ra-ticket-stat-box,
+  .ra-duration-box,
+  .dept-kpi-card,
+  .dept-table-card,
+  .dept-modal-card,
+  .counter-kpi-card,
+  .counter-table-card,
+  .counter-modal-sheet,
+  .um-summary-card,
+  .um-table-card,
+  .um-modal-box,
+  .wdisp-summary-card,
+  .wdisp-device-card,
+  .wdisp-table-card,
+  .wdisp-modal-card,
+  .disp-summary-card,
+  .disp-device-card,
+  .disp-table-card,
+  .disp-modal-card,
+  .conn-summary-card,
+  .conn-modal-card,
+  .registered-devices-card,
+  .device-grid-card,
+  .skeleton-card,
+  .ho-metric-card,
+  .ho-modal-card,
+  .ho-pairing-box,
+  .ho-code-display-row,
+  .ho-current-destination-box,
+  .dash-metric-card,
+  .dashboard-card,
+  .metric-card,
+  .stat-card,
+  .panel-card,
+  .content-card,
+  .table-card,
+  [class*='-card']
+) {
+  background-color: var(--bg-card);
+  border-color: var(--border-color);
+  color: var(--text-main);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) .admin-main-content {
+  background-color: var(--bg-app);
+  color: var(--text-main);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+  select,
+  textarea,
+  .settings-search-input,
+  .settings-input-text,
+  .settings-input-select,
+  .form-input-text,
+  .form-input-select,
+  .ho-input,
+  .ho-uuid-input,
+  .color-hex-input,
+  .settings-stepper-input,
+  .qms-counter-search-input,
+  .qms-filter-select,
+  .ra-search-box input,
+  .dept-search-input,
+  .counter-search-input,
+  .um-search-input,
+  .wdisp-search-input,
+  .disp-search-input,
+  .conn-search-input,
+  .settings-btn-secondary,
+  .settings-btn-refresh,
+  .btn-header-refresh,
+  .display-subtab-btn,
+  .filter-pill-btn:not(.active),
+  .ra-page-btn,
+  .ho-btn-secondary,
+  .ho-btn-outline-danger,
+  .settings-btn-browse,
+  .settings-btn-discard,
+  .btn-secondary-action,
+  .settings-modal-overlay .settings-danger-modal-box,
+  .settings-modal-overlay .settings-modal-box,
+  .dept-modal-card,
+  .counter-modal-sheet,
+  .um-modal-box,
+  .wdisp-modal-card,
+  .disp-modal-card,
+  .conn-modal-card,
+  .ho-modal-card,
+  .admin-tooltip,
+  .qms-tooltip,
+  [role='tooltip'],
+  .dropdown-menu,
+  .admin-dropdown-panel,
+  .header-user-popup,
+  .settings-card-icon-box,
+  .settings-header-icon-box
+) {
+  background-color: var(--bg-input, var(--bg-card));
+  color: var(--text-main);
+  border-color: var(--border-color);
+}
+
+.qms-queue-control-root[data-qms-appearance='dark'] input,
+.qms-queue-control-root[data-qms-appearance='dark'] select,
+.qms-queue-control-root[data-qms-appearance='dark'] textarea,
+.qms-queue-control-root[data-qms-appearance='dark'] .qc-select-box,
+.qms-queue-control-root[data-qms-appearance='dark'] .qc-toolbar-btn,
+.qms-queue-control-root[data-qms-appearance='dark'] .qc-user-btn,
+.qms-queue-control-root[data-qms-appearance='dark'] .qc-user-popup,
+.qms-queue-control-root[data-qms-appearance='dark'] .qc-dropdown-popup,
+.qms-queue-control-root[data-qms-appearance='dark'] .qc-card {
+  background-color: var(--bg-input, var(--bg-card));
+  color: var(--text-main);
+  border-color: var(--border-color);
+}
+
+.qms-queue-control-root[data-qms-appearance='dark'] .qc-card {
+  background-color: var(--qc-card);
+  color: var(--qc-text);
+  border-color: var(--qc-border);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  .settings-nav-title,
+  .nav-title,
+  .settings-card-titles h2,
+  .section-title-wrap h2,
+  .section-main-heading,
+  .kpi-label,
+  .infra-label,
+  .infra-big-val,
+  .kpi-value-huge,
+  .qms-clinical-table th,
+  .qms-clinical-table td,
+  .dept-title-strong,
+  .empty-chart-title,
+  .empty-chart-subtitle,
+  .diag-item-value
+) {
+  color: var(--text-main);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  .qms-chart-empty-state,
+  .counter-fleet-card,
+  .qms-counter-search-input,
+  .qms-filter-select,
+  .filter-pill-btn:not(.active),
+  .tab-switch-btn.active,
+  .settings-dropzone,
+  .media-dropzone,
+  .diag-item-box
+) {
+  background-color: var(--bg-card);
+  color: var(--text-main);
+  border-color: var(--border-color);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) .qms-clinical-table th,
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) .qms-clinical-table tbody tr:hover td {
+  background-color: var(--bg-hover);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) .settings-nav-card:not(.active) .settings-nav-icon-wrap {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  .settings-header-info p,
+  .settings-nav-subtitle,
+  .nav-subtitle,
+  .settings-card-titles p,
+  .section-title-wrap p,
+  .settings-field-desc,
+  .setting-field-desc,
+  .settings-footer-status-sub,
+  .settings-skeleton-sub,
+  .ho-subtitle,
+  .ho-field-hint,
+  .ho-modal-body,
+  .ho-metrics-timezone,
+  .ho-metrics-disclaimer,
+  .ho-metric-label,
+  .page-subtitle,
+  .kpi-label,
+  .ra-subtitle,
+  .empty-chart-subtitle,
+  .diag-item-label
+) {
+  color: var(--text-muted);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  input::placeholder,
+  textarea::placeholder,
+  .settings-search-input::placeholder,
+  .settings-input-text::placeholder,
+  .form-input-text::placeholder
+) {
+  color: var(--text-placeholder);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  table,
+  .qms-clinical-table,
+  .dept-data-table,
+  .counter-data-table,
+  .um-data-table,
+  .wdisp-data-table,
+  .disp-data-table,
+  .ra-data-table,
+  .conn-devices-table
+) {
+  color: var(--text-main);
+  border-color: var(--border-color);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  table thead,
+  table thead th,
+  .qms-clinical-table thead th,
+  .dept-data-table thead th,
+  .counter-data-table thead th,
+  .um-data-table thead th,
+  .wdisp-data-table thead th,
+  .disp-data-table thead th,
+  .ra-data-table thead th,
+  .conn-devices-table thead th
+) {
+  background-color: var(--bg-muted);
+  color: var(--text-secondary);
+  border-color: var(--border-color);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  table tbody tr:hover td,
+  .qms-clinical-table tbody tr:hover td,
+  .dept-data-table tbody tr:hover td,
+  .counter-data-table tbody tr:hover td,
+  .um-data-table tbody tr:hover td,
+  .wdisp-data-table tbody tr:hover td,
+  .disp-data-table tbody tr:hover td,
+  .ra-data-table tbody tr:hover td,
+  .conn-devices-table tbody tr:hover td
+) {
+  background-color: var(--bg-hover);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  table tbody td,
+  .qms-clinical-table td,
+  .dept-data-table td,
+  .counter-data-table td,
+  .um-data-table td,
+  .wdisp-data-table td,
+  .disp-data-table td,
+  .ra-data-table td,
+  .conn-devices-table td
+) {
+  border-color: var(--border-color);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  .ra-filter-bar,
+  .dept-filter-row,
+  .counter-filter-row,
+  .um-filter-row,
+  .wdisp-filter-row,
+  .disp-filter-row,
+  .conn-filter-row,
+  .settings-card-header,
+  .settings-section-header,
+  .display-subtabs-bar,
+  .ho-advanced-content
+) {
+  border-color: var(--border-color);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  .settings-modal-overlay,
+  .dept-modal-overlay,
+  .counter-modal-overlay,
+  .um-modal-overlay,
+  .wdisp-modal-overlay,
+  .disp-modal-overlay,
+  .conn-modal-overlay,
+  .ho-modal-overlay
+) {
+  background-color: rgba(2, 6, 23, 0.72);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  .dropdown-menu,
+  .admin-dropdown-panel,
+  .header-user-popup,
+  .ra-date-popover,
+  .settings-toast-container .settings-toast
+) {
+  box-shadow: var(--shadow-dropdown);
+}
+
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :is(
+  .filter-pill-btn.active,
+  .display-subtab-btn.active,
+  .settings-nav-card.active,
+  .settings-nav-btn.active,
+  .ra-page-btn.active
+) {
+  background-color: var(--primary-light);
+  border-color: var(--border-focus);
+  color: var(--primary-accent, var(--primary));
+}
+
+.admin-panel-theme :is(.menu-item, .btn-header-action, .header-user-btn, button, a):focus-visible,
+.qms-queue-control-root[data-qms-appearance='dark'] :focus-visible,
+.admin-panel-theme:is([data-qms-appearance='dark'], [data-qms-appearance='navy'], [data-qms-appearance='teal']) :focus-visible {
+  outline: 2px solid var(--border-focus, #0284c7);
+  outline-offset: 2px;
+}
+
+.admin-panel-theme :is(
+  .qms-page-heading,
+  .qc-page-title,
+  .dept-page-heading,
+  .counter-page-heading,
+  .wdisp-page-heading,
+  .disp-page-heading,
+  .um-page-heading,
+  .ra-title,
+  .screen-conn-title,
+  .settings-header-info h1
+) {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--text-main, #0f172a);
+}
+
+.admin-panel-theme :is(
+  .qms-page-header,
+  .qc-header-left,
+  .dept-page-header,
+  .counter-page-header,
+  .wdisp-page-header,
+  .disp-page-header,
+  .um-page-header,
+  .ra-header,
+  .settings-header-card
+) {
+  margin-bottom: 16px;
+}
+
+.admin-panel-theme :is(
+  .btn-header-action,
+  .dept-btn-refresh,
+  .counter-btn-refresh,
+  .wdisp-btn-refresh,
+  .disp-btn-refresh,
+  .settings-btn-refresh,
+  .btn-create-dept,
+  .btn-create-counter,
+  .um-btn-add,
+  .btn-secondary-action
+) {
+  min-height: 36px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.admin-panel-theme .admin-advanced-note {
+  margin: 0 0 12px;
+  color: var(--text-secondary, #475569);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.admin-panel-theme .qms-kpi-grid-5,
+.admin-panel-theme .qms-infra-grid-4 {
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .admin-panel-theme .header-status-theme .current-time-theme,
+  .admin-panel-theme .btn-header-action span {
+    display: none;
+  }
+}
+
+/* Public screens: palette only. Layout, ads, and announcements stay in their own stylesheets. */
+.waiting-area-tv-screen[data-qms-appearance='light'],
+.universal-display-root[data-qms-appearance='light'],
+.tv-display-paused-screen[data-qms-appearance='light'] {
+  color-scheme: light;
+  --wa-bg: #f4f7fb;
+  --wa-text: #0f172a;
+  --wa-header-bg: #ffffff;
+  --wa-header-border: #cbd5e1;
+  --wa-title: #0f172a;
+  --wa-subtitle: #0369a1;
+  --wa-card-bg: #ffffff;
+  --wa-card-border: #cbd5e1;
+  --wa-token: #047857;
+  --wa-accent: #0369a1;
+  --wa-muted: #334155;
+  --wa-btn-bg: #0369a1;
+  --wa-btn-text: #ffffff;
+  --wa-btn-border: #075985;
+  --wa-btn-hover: #075985;
+  --wa-focus: #0369a1;
+  --wa-chip-bg: #e2e8f0;
+  --wa-queue-bg: #f8fafc;
+}
+
+.waiting-area-tv-screen[data-qms-appearance='dark'],
+.universal-display-root[data-qms-appearance='dark'],
+.tv-display-paused-screen[data-qms-appearance='dark'] {
+  color-scheme: dark;
+  --wa-bg: #0b0f14;
+  --wa-text: #f8fafc;
+  --wa-header-bg: #111827;
+  --wa-header-border: #334155;
+  --wa-title: #f8fafc;
+  --wa-subtitle: #cbd5e1;
+  --wa-card-bg: #111827;
+  --wa-card-border: #334155;
+  --wa-token: #f8fafc;
+  --wa-accent: #e2e8f0;
+  --wa-muted: #cbd5e1;
+  --wa-btn-bg: #1f2937;
+  --wa-btn-text: #f8fafc;
+  --wa-btn-border: #4b5563;
+  --wa-btn-hover: #374151;
+  --wa-focus: #93c5fd;
+  --wa-chip-bg: #1f2937;
+  --wa-queue-bg: #0b0f14;
+}
+
+.waiting-area-tv-screen[data-qms-appearance='navy'],
+.universal-display-root[data-qms-appearance='navy'],
+.tv-display-paused-screen[data-qms-appearance='navy'] {
+  color-scheme: dark;
+  --wa-bg: linear-gradient(145deg, #070e18 0%, #0a1728 50%, #060c14 100%);
+  --wa-text: #f8fafc;
+  --wa-header-bg: #0b192c;
+  --wa-header-border: rgba(59, 130, 246, 0.35);
+  --wa-title: #ffffff;
+  --wa-subtitle: #7dd3fc;
+  --wa-card-bg: #0f1c30;
+  --wa-card-border: rgba(59, 130, 246, 0.35);
+  --wa-token: #6ee7b7;
+  --wa-accent: #7dd3fc;
+  --wa-muted: #cbd5e1;
+  --wa-btn-bg: #1d4ed8;
+  --wa-btn-text: #ffffff;
+  --wa-btn-border: #1e3a8a;
+  --wa-btn-hover: #1e40af;
+  --wa-focus: #7dd3fc;
+  --wa-chip-bg: rgba(15, 28, 48, 0.85);
+  --wa-queue-bg: linear-gradient(180deg, #0b132b 0%, #0d1b2a 100%);
+}
+
+.waiting-area-tv-screen[data-qms-appearance='teal'],
+.universal-display-root[data-qms-appearance='teal'],
+.tv-display-paused-screen[data-qms-appearance='teal'] {
+  color-scheme: dark;
+  --wa-bg: #042f2e;
+  --wa-text: #f0fdfa;
+  --wa-header-bg: #134e4a;
+  --wa-header-border: #2dd4bf;
+  --wa-title: #f0fdfa;
+  --wa-subtitle: #99f6e4;
+  --wa-card-bg: #115e59;
+  --wa-card-border: #14b8a6;
+  --wa-token: #ffffff;
+  --wa-accent: #ccfbf1;
+  --wa-muted: #99f6e4;
+  --wa-btn-bg: #0f766e;
+  --wa-btn-text: #f0fdfa;
+  --wa-btn-border: #134e4a;
+  --wa-btn-hover: #115e59;
+  --wa-focus: #5eead4;
+  --wa-chip-bg: #134e4a;
+  --wa-queue-bg: #042f2e;
+}
+
+.waiting-area-tv-screen[data-qms-appearance] :is(.tv-fullscreen-btn, .tv-header-audio-btn):focus-visible,
+.universal-display-root[data-qms-appearance] :is(.universal-fullscreen-toggle, .universal-audio-indicator):focus-visible {
+  outline: 2px solid var(--wa-focus, #7dd3fc);
+  outline-offset: 2px;
+}
+
+/* Print receipts / PDFs always use light print palette regardless of screen theme */
+@media print {
+  .admin-panel-theme[data-qms-appearance],
+  .qms-queue-control-root[data-qms-appearance],
+  :root {
+    --bg-app: #ffffff !important;
+    --bg-card: #ffffff !important;
+    --text-main: #000000 !important;
+    --text-secondary: #222222 !important;
+    --border-color: #cccccc !important;
+    --qc-bg: #ffffff !important;
+    --qc-card: #ffffff !important;
+    --qc-text: #000000 !important;
+    color-scheme: light !important;
+  }
+}

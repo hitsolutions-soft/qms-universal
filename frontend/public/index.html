@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="%PUBLIC_URL%/favicon.ico" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes" />
+    <meta name="theme-color" content="#0284c7" />
+    <meta name="description" content="HitzQMS — Organization Queue Management System" />
+    <link rel="apple-touch-icon" href="%PUBLIC_URL%/logo192.png" />
+    <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
+    
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <!-- URL Path to Hash Auto-Routing for LAN Screens -->
+    <script>
+      (function() {
+        try {
+          var path = window.location.pathname;
+          var hash = window.location.hash;
+          if (path && path !== '/' && (!hash || hash === '#/')) {
+            var targetHash = '#' + path + window.location.search;
+            window.location.replace(window.location.protocol + '//' + window.location.host + '/' + targetHash);
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <!-- Early appearance hint (account-scoped cache only; no FOUC of wrong user theme) -->
+    <script>
+      (function () {
+        try {
+          var hash = String(window.location.hash || '');
+          // Applicant / public displays never take operator appearance
+          if (/waiting\/counter|\/waiting|\/dispenser|\/department|\/reception|\/display/i.test(hash)) {
+            return;
+          }
+          var raw = sessionStorage.getItem('user') || localStorage.getItem('user');
+          if (!raw) return;
+          var user = JSON.parse(raw);
+          var uid = user && (user.id || user._id);
+          if (!uid) return;
+          var mode = 'light';
+          var counterMatch = hash.match(/#\/counter\/([0-9a-f-]{36})/i);
+          if (counterMatch) {
+            mode = localStorage.getItem('qms_ui_pref_counter_' + uid + '_' + counterMatch[1]) || 'light';
+          } else if (/#\/admin/i.test(hash)) {
+            mode = localStorage.getItem('qms_ui_pref_admin_' + uid) || 'light';
+          } else {
+            return;
+          }
+          mode = String(mode || 'light').toLowerCase();
+          if (mode === 'system') {
+            mode = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+          }
+          var onAdmin = /#\/admin/i.test(hash);
+          var allowed = onAdmin
+            ? (mode === 'light' || mode === 'dark' || mode === 'navy' || mode === 'teal')
+            : (mode === 'light' || mode === 'dark');
+          if (!allowed) mode = 'light';
+          document.documentElement.setAttribute('data-qms-fouc-appearance', mode);
+          if (mode === 'dark' || mode === 'navy' || mode === 'teal') {
+            document.documentElement.style.backgroundColor = mode === 'navy' ? '#071525' : (mode === 'teal' ? '#042f2e' : '#0b1220');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
+    
+    <title>HitzQMS</title>
+    <!-- Dynamic Runtime Configuration for LAN & Separate-Origin Kiosks -->
+    <script src="/runtime-config.js"></script>
+  <script defer src="%PUBLIC_URL%/sequence-reset-v1.js"></script>
+</head>
+  <body>
+    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <div id="root"></div>
+  </body>
+</html>

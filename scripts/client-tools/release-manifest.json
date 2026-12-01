@@ -1,0 +1,15 @@
+{
+  "product": "HitzQMS — IBCC Lahore",
+  "version": "2.0.0",
+  "displayVersion": "Version 2",
+  "branch": "ibcc-lahore",
+  "appId": "com.hitzqms.ibcc.lahore",
+  "programData": "HospitalQMS-IBCC-Lahore",
+  "artifact": "HitzQMS-IBCC-Lahore-Setup-v2.0.0-x64.exe",
+  "path": "C:\\Users\\bader\\Desktop\\HITZQMS_IBCC_LAHORE\\dist-installer-v2\\HitzQMS-IBCC-Lahore-Setup-v2.0.0-x64.exe",
+  "sizeBytes": 395409721,
+  "mtime": "2026-11-18T19:28:10.912Z",
+  "sha256": "BCDC261D6A258B4F423C3E45E32F20633E89B44ACFC3ADCFA53340EF75FD283B",
+  "builtAt": "2026-11-18T19:29:10.169Z",
+  "host": "DESKTOP-QR9CUAT"
+}

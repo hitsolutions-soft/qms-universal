@@ -1,0 +1,547 @@
+'use strict';
+
+/**
+ * Central QMS runtime path + isolation helpers.
+ *
+ * Production / packaged installs:
+ *   - Branch 1 default: C:\ProgramData\HospitalQMS
+ *   - IBCC Lahore product: C:\ProgramData\HospitalQMS-IBCC-Lahore
+ *
+ * Isolated development:
+ *   - QMS Development (QMS-Dev): QMS_DEV=1 (or legacy alias QMS_LAHORE_DEV=1) + QMS_RUNTIME_ROOT
+ *   - Legacy Peshawar isolated dev: QMS_PESHAWAR_DEV=1 + QMS_RUNTIME_ROOT (.peshawar-dev)
+ *
+ * Never fall back across branches for ports, DB names, or ProgramData roots.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const BRANCH1_DIR_NAME = 'HospitalQMS';
+const BRANCH1_DB_NAME = 'hospital_qms';
+const BRANCH1_HTTP_PORT = 5000;
+const BRANCH1_DB_PORT = 5433;
+
+const PESHAWAR_DEFAULT_HTTP_PORT = 5100;
+const PESHAWAR_DEFAULT_DB_PORT = 5434;
+const PESHAWAR_DB_NAME = 'hospital_qms_peshawar_dev';
+const PESHAWAR_DB_USER = 'qms_peshawar_dev';
+
+const LAHORE_DIR_NAME = 'HospitalQMS-IBCC-Lahore';
+const LAHORE_DEFAULT_HTTP_PORT = 5200;
+const LAHORE_DEFAULT_DB_PORT = 5435;
+const LAHORE_DB_NAME = 'hospital_qms_lahore_dev';
+const LAHORE_DB_USER = 'qms_lahore_dev';
+const LAHORE_BRANCH_KEY = 'ibcc-lahore';
+const LAHORE_BRANCH_KEY_DEV = 'ibcc-lahore-dev';
+
+const QMS_DEV_DIR_NAME = '.qms-dev';
+const QMS_DEV_LEGACY_DIR_NAME = '.lahore-dev';
+const QMS_DEV_DEFAULT_HTTP_PORT = LAHORE_DEFAULT_HTTP_PORT;
+const QMS_DEV_DEFAULT_DB_PORT = LAHORE_DEFAULT_DB_PORT;
+
+function isPeshawarDev(env = process.env) {
+  return String(env.QMS_PESHAWAR_DEV || '') === '1';
+}
+
+function isQmsDev(env = process.env) {
+  return String(env.QMS_DEV || '') === '1' || String(env.QMS_LAHORE_DEV || '') === '1';
+}
+
+function isLahoreDev(env = process.env) {
+  return isQmsDev(env);
+}
+
+function isIsolatedBranchDev(env = process.env) {
+  return isPeshawarDev(env) || isLahoreDev(env);
+}
+
+function readPackageBranchKey() {
+  try {
+    const pkg = require(path.join(__dirname, '..', '..', 'package.json'));
+    return String(pkg.qmsBranch || '').trim().toLowerCase();
+  } catch (_) {
+    return '';
+  }
+}
+
+/**
+ * Packaged / non-dev Lahore product marker.
+ * This tree defaults to Lahore when package.json qmsBranch is ibcc-lahore.
+ */
+function isLahoreProduct(env = process.env) {
+  if (isLahoreDev(env)) return true;
+  if (String(env.QMS_LAHORE_PRODUCT || '') === '1') return true;
+  const key = String(env.QMS_BRANCH_KEY || '').trim().toLowerCase();
+  if (key === LAHORE_BRANCH_KEY || key === LAHORE_BRANCH_KEY_DEV || key.startsWith('ibcc-lahore')) {
+    return true;
+  }
+  // Authoritative product identity for this standalone Lahore codebase.
+  const pkgBranch = readPackageBranchKey();
+  if (pkgBranch === LAHORE_BRANCH_KEY || pkgBranch.startsWith('ibcc-lahore')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Ensure Lahore product env markers are set for packaged/unpackaged runs
+ * that are not Peshawar-isolated.
+ */
+function applyLahoreProductDefaults(env = process.env) {
+  if (isPeshawarDev(env)) return env;
+  if (!isLahoreProduct(env)) return env;
+  if (!env.QMS_LAHORE_PRODUCT) env.QMS_LAHORE_PRODUCT = '1';
+  if (!env.QMS_BRANCH_KEY) {
+    env.QMS_BRANCH_KEY = isLahoreDev(env) ? LAHORE_BRANCH_KEY_DEV : LAHORE_BRANCH_KEY;
+  }
+  // Cloud stays paused until explicitly enabled after valid Lahore credentials exist.
+  if (env.QMS_DISABLE_CLOUD_SYNC === undefined) {
+    env.QMS_DISABLE_CLOUD_SYNC = '1';
+  }
+  return env;
+}
+
+function getBranch1ProgramDataDir(env = process.env) {
+  const root = env.ALLUSERSPROFILE || env.PROGRAMDATA || 'C:\\ProgramData';
+  return path.join(root, BRANCH1_DIR_NAME);
+}
+
+function getLahoreProgramDataDir(env = process.env) {
+  const root = env.ALLUSERSPROFILE || env.PROGRAMDATA || 'C:\\ProgramData';
+  return path.join(root, LAHORE_DIR_NAME);
+}
+
+function normalizePath(p) {
+  try {
+    return path.resolve(String(p || '')).replace(/[/\\]+$/, '').toLowerCase();
+  } catch (_) {
+    return '';
+  }
+}
+
+function isUnderDir(candidate, parentDir) {
+  const c = normalizePath(candidate);
+  const p = normalizePath(parentDir);
+  if (!c || !p) return false;
+  return c === p || c.startsWith(p + path.sep.toLowerCase()) || c.startsWith(p + '\\') || c.startsWith(p + '/');
+}
+
+function isForbiddenBranch1Path(candidate, env = process.env) {
+  if (!candidate) return false;
+  const branch1 = getBranch1ProgramDataDir(env);
+  if (isUnderDir(candidate, branch1)) return true;
+  const n = normalizePath(candidate);
+  if (n.includes('\\programdata\\hospitalqms') || n.includes('/programdata/hospitalqms')) {
+    // Allow HospitalQMS-IBCC-Lahore (contains hospitalqms as prefix only via hyphenated name)
+    if (n.includes('\\programdata\\hospitalqms-ibcc-lahore') || n.includes('/programdata/hospitalqms-ibcc-lahore')) {
+      return false;
+    }
+    // Exact Branch 1 folder only
+    if (
+      n.endsWith('\\programdata\\hospitalqms') ||
+      n.endsWith('/programdata/hospitalqms') ||
+      n.includes('\\programdata\\hospitalqms\\') ||
+      n.includes('/programdata/hospitalqms/')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isForbiddenPeshawarRuntimePath(candidate) {
+  if (!candidate) return false;
+  const n = normalizePath(candidate);
+  return (
+    n.includes('\\.peshawar-dev\\') ||
+    n.includes('/.peshawar-dev/') ||
+    n.endsWith('\\.peshawar-dev') ||
+    n.endsWith('/.peshawar-dev') ||
+    n.includes('.peshawar-dev.copied_from_branch2')
+  );
+}
+
+function assertNotBranch1Path(candidate, label = 'path', env = process.env) {
+  if (isForbiddenBranch1Path(candidate, env)) {
+    const err = new Error(
+      `Branch isolation: refusing Branch 1 ${label}: ${candidate}. ` +
+      'Never reuse C:\\ProgramData\\HospitalQMS or Branch 1 runtime files.'
+    );
+    err.code = isLahoreDev(env) ? 'QMS_LAHORE_ISOLATION_VIOLATION' : 'QMS_PESHAWAR_ISOLATION_VIOLATION';
+    throw err;
+  }
+}
+
+function assertNotForeignBranchPath(candidate, label = 'path', env = process.env) {
+  assertNotBranch1Path(candidate, label, env);
+  if (isLahoreDev(env) && isForbiddenPeshawarRuntimePath(candidate)) {
+    const err = new Error(
+      `IBCC Lahore isolation: refusing Peshawar runtime ${label}: ${candidate}. Use .lahore-dev only.`
+    );
+    err.code = 'QMS_LAHORE_ISOLATION_VIOLATION';
+    throw err;
+  }
+}
+
+/**
+ * Authoritative machine-wide / isolated runtime directory.
+ * - Lahore/Peshawar isolated dev: QMS_RUNTIME_ROOT (required; fail closed)
+ * - Lahore product (packaged): C:\ProgramData\HospitalQMS-IBCC-Lahore
+ * - Otherwise: C:\ProgramData\HospitalQMS
+ */
+function getQmsDataDir(env = process.env) {
+  if (isIsolatedBranchDev(env)) {
+    const root = String(env.QMS_RUNTIME_ROOT || '').trim();
+    const flag = isLahoreDev(env) ? 'QMS_LAHORE_DEV' : 'QMS_PESHAWAR_DEV';
+    if (!root) {
+      const err = new Error(
+        `${flag}=1 requires QMS_RUNTIME_ROOT. Refusing fallback to Branch 1 ProgramData.`
+      );
+      err.code = isLahoreDev(env) ? 'QMS_LAHORE_MISSING_RUNTIME_ROOT' : 'QMS_PESHAWAR_MISSING_RUNTIME_ROOT';
+      throw err;
+    }
+    const resolved = path.resolve(root);
+    assertNotForeignBranchPath(resolved, 'QMS_RUNTIME_ROOT', env);
+    return resolved;
+  }
+  if (isLahoreProduct(env)) {
+    return getLahoreProgramDataDir(env);
+  }
+  return getBranch1ProgramDataDir(env);
+}
+
+function getMachineProgramDataDir(env = process.env) {
+  try {
+    if (isIsolatedBranchDev(env)) return getQmsDataDir(env);
+  } catch (_) {}
+  if (isLahoreProduct(env)) return getLahoreProgramDataDir(env);
+  return getBranch1ProgramDataDir(env);
+}
+
+function joinQmsDataDir(...parts) {
+  return path.join(getQmsDataDir(), ...parts);
+}
+
+function ensureQmsDataDir(...parts) {
+  const dir = parts.length ? joinQmsDataDir(...parts) : getQmsDataDir();
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  return dir;
+}
+
+function getPeshawarDefaults() {
+  return {
+    httpPort: PESHAWAR_DEFAULT_HTTP_PORT,
+    dbPort: PESHAWAR_DEFAULT_DB_PORT,
+    database: PESHAWAR_DB_NAME,
+    user: PESHAWAR_DB_USER,
+    branch1HttpPort: BRANCH1_HTTP_PORT,
+    branch1DbPort: BRANCH1_DB_PORT,
+    branch1Database: BRANCH1_DB_NAME,
+    branch1DirName: BRANCH1_DIR_NAME,
+  };
+}
+
+function getLahoreDefaults() {
+  return {
+    httpPort: LAHORE_DEFAULT_HTTP_PORT,
+    dbPort: LAHORE_DEFAULT_DB_PORT,
+    database: LAHORE_DB_NAME,
+    user: LAHORE_DB_USER,
+    branchKey: LAHORE_BRANCH_KEY,
+    branchKeyDev: LAHORE_BRANCH_KEY_DEV,
+    programDataDirName: LAHORE_DIR_NAME,
+    branch1HttpPort: BRANCH1_HTTP_PORT,
+    branch1DbPort: BRANCH1_DB_PORT,
+    branch1Database: BRANCH1_DB_NAME,
+    branch1DirName: BRANCH1_DIR_NAME,
+    peshawarHttpPort: PESHAWAR_DEFAULT_HTTP_PORT,
+    peshawarDbPort: PESHAWAR_DEFAULT_DB_PORT,
+    peshawarDatabase: PESHAWAR_DB_NAME,
+  };
+}
+
+/**
+ * Fail closed for Peshawar development database targets.
+ */
+function assertSafePeshawarDbConfig(config = {}, env = process.env) {
+  if (!isPeshawarDev(env)) return config;
+
+  const port = Number(config.port);
+  const database = String(config.database || '').trim();
+  const host = String(config.host || '127.0.0.1').trim();
+  const credentialsPath = config.credentialsPath ? String(config.credentialsPath) : null;
+
+  if (!port || Number.isNaN(port)) {
+    const err = new Error('QMS_PESHAWAR_DEV=1 requires an explicit LOCAL_PG_PORT (default isolated port 5434).');
+    err.code = 'QMS_PESHAWAR_MISSING_DB_PORT';
+    throw err;
+  }
+  if (port === BRANCH1_DB_PORT) {
+    const err = new Error(
+      `QMS_PESHAWAR_DEV isolation: refusing PostgreSQL port ${BRANCH1_DB_PORT} (Branch 1). Use an isolated instance (default ${PESHAWAR_DEFAULT_DB_PORT}).`
+    );
+    err.code = 'QMS_PESHAWAR_FORBIDDEN_DB_PORT';
+    throw err;
+  }
+  if (!database) {
+    const err = new Error('QMS_PESHAWAR_DEV=1 requires LOCAL_PG_DATABASE (isolated database name).');
+    err.code = 'QMS_PESHAWAR_MISSING_DB_NAME';
+    throw err;
+  }
+  if (database.toLowerCase() === BRANCH1_DB_NAME) {
+    const err = new Error(
+      `QMS_PESHAWAR_DEV isolation: refusing database "${BRANCH1_DB_NAME}" (Branch 1). Use "${PESHAWAR_DB_NAME}".`
+    );
+    err.code = 'QMS_PESHAWAR_FORBIDDEN_DB_NAME';
+    throw err;
+  }
+  if (credentialsPath) {
+    assertNotBranch1Path(credentialsPath, 'database credentials path', env);
+  }
+  if (host && host !== '127.0.0.1' && host !== 'localhost') {
+    const err = new Error(`QMS_PESHAWAR_DEV isolation: refusing non-loopback DB host "${host}".`);
+    err.code = 'QMS_PESHAWAR_FORBIDDEN_DB_HOST';
+    throw err;
+  }
+  return config;
+}
+
+/**
+ * Fail closed for Lahore development database targets.
+ * Refuses Branch 1 and Peshawar ports/DB names.
+ */
+function assertSafeLahoreDbConfig(config = {}, env = process.env) {
+  if (!isLahoreDev(env)) return config;
+
+  const port = Number(config.port);
+  const database = String(config.database || '').trim();
+  const host = String(config.host || '127.0.0.1').trim();
+  const credentialsPath = config.credentialsPath ? String(config.credentialsPath) : null;
+
+  if (!port || Number.isNaN(port)) {
+    const err = new Error('QMS_LAHORE_DEV=1 requires an explicit LOCAL_PG_PORT (default isolated port 5435).');
+    err.code = 'QMS_LAHORE_MISSING_DB_PORT';
+    throw err;
+  }
+  if (port === BRANCH1_DB_PORT) {
+    const err = new Error(
+      `QMS_LAHORE_DEV isolation: refusing PostgreSQL port ${BRANCH1_DB_PORT} (Branch 1). Use ${LAHORE_DEFAULT_DB_PORT}.`
+    );
+    err.code = 'QMS_LAHORE_FORBIDDEN_DB_PORT';
+    throw err;
+  }
+  if (port === PESHAWAR_DEFAULT_DB_PORT) {
+    const err = new Error(
+      `QMS_LAHORE_DEV isolation: refusing PostgreSQL port ${PESHAWAR_DEFAULT_DB_PORT} (Peshawar). Use ${LAHORE_DEFAULT_DB_PORT}.`
+    );
+    err.code = 'QMS_LAHORE_FORBIDDEN_DB_PORT';
+    throw err;
+  }
+  if (!database) {
+    const err = new Error('QMS_LAHORE_DEV=1 requires LOCAL_PG_DATABASE (isolated database name).');
+    err.code = 'QMS_LAHORE_MISSING_DB_NAME';
+    throw err;
+  }
+  const dbLower = database.toLowerCase();
+  if (dbLower === BRANCH1_DB_NAME) {
+    const err = new Error(
+      `QMS_LAHORE_DEV isolation: refusing database "${BRANCH1_DB_NAME}" (Branch 1). Use "${LAHORE_DB_NAME}".`
+    );
+    err.code = 'QMS_LAHORE_FORBIDDEN_DB_NAME';
+    throw err;
+  }
+  if (dbLower === PESHAWAR_DB_NAME.toLowerCase() || dbLower.includes('peshawar')) {
+    const err = new Error(
+      `QMS_LAHORE_DEV isolation: refusing Peshawar database "${database}". Use "${LAHORE_DB_NAME}".`
+    );
+    err.code = 'QMS_LAHORE_FORBIDDEN_DB_NAME';
+    throw err;
+  }
+  if (credentialsPath) {
+    assertNotForeignBranchPath(credentialsPath, 'database credentials path', env);
+  }
+  if (host && host !== '127.0.0.1' && host !== 'localhost') {
+    const err = new Error(`QMS_LAHORE_DEV isolation: refusing non-loopback DB host "${host}".`);
+    err.code = 'QMS_LAHORE_FORBIDDEN_DB_HOST';
+    throw err;
+  }
+  return config;
+}
+
+function assertSafePeshawarHttpPort(port, env = process.env) {
+  if (!isPeshawarDev(env)) return Number(port);
+  const n = Number(port);
+  if (!n || Number.isNaN(n)) {
+    const err = new Error('QMS_PESHAWAR_DEV=1 requires an explicit PORT (default isolated port 5100).');
+    err.code = 'QMS_PESHAWAR_MISSING_HTTP_PORT';
+    throw err;
+  }
+  if (n === BRANCH1_HTTP_PORT) {
+    const err = new Error(
+      `QMS_PESHAWAR_DEV isolation: refusing HTTP port ${BRANCH1_HTTP_PORT} (Branch 1). Use isolated port ${PESHAWAR_DEFAULT_HTTP_PORT}.`
+    );
+    err.code = 'QMS_PESHAWAR_FORBIDDEN_HTTP_PORT';
+    throw err;
+  }
+  return n;
+}
+
+/**
+ * HTTP port the running Lahore installation must use.
+ * Packaged Lahore used to keep 5000 from the shared Electron userData file
+ * (the other branch) and then open http://127.0.0.1:5000 while Express
+ * listened on 5200. A saved Lahore port other than 5000/5100 is preserved.
+ * Lahore development still goes through assertSafeLahoreHttpPort.
+ */
+function resolveLahoreInstallationHttpPort(port, env = process.env) {
+  if (isPeshawarDev(env)) {
+    const peshawarPort = Number(port);
+    return Number.isFinite(peshawarPort) && peshawarPort > 0
+      ? peshawarPort
+      : PESHAWAR_DEFAULT_HTTP_PORT;
+  }
+  if (isLahoreDev(env)) return assertSafeLahoreHttpPort(port, env);
+  if (!isLahoreProduct(env)) {
+    const otherPort = Number(port);
+    return Number.isFinite(otherPort) && otherPort > 0 ? otherPort : BRANCH1_HTTP_PORT;
+  }
+  const n = Number(port);
+  if (!Number.isFinite(n) || n <= 0 || n === BRANCH1_HTTP_PORT || n === PESHAWAR_DEFAULT_HTTP_PORT) {
+    return LAHORE_DEFAULT_HTTP_PORT;
+  }
+  return n;
+}
+
+function assertSafeLahoreHttpPort(port, env = process.env) {
+  if (!isLahoreDev(env)) return Number(port);
+  const n = Number(port);
+  if (!n || Number.isNaN(n)) {
+    const err = new Error('QMS_LAHORE_DEV=1 requires an explicit PORT (default isolated port 5200).');
+    err.code = 'QMS_LAHORE_MISSING_HTTP_PORT';
+    throw err;
+  }
+  if (n === BRANCH1_HTTP_PORT) {
+    const err = new Error(
+      `QMS_LAHORE_DEV isolation: refusing HTTP port ${BRANCH1_HTTP_PORT} (Branch 1). Use ${LAHORE_DEFAULT_HTTP_PORT}.`
+    );
+    err.code = 'QMS_LAHORE_FORBIDDEN_HTTP_PORT';
+    throw err;
+  }
+  if (n === PESHAWAR_DEFAULT_HTTP_PORT) {
+    const err = new Error(
+      `QMS_LAHORE_DEV isolation: refusing HTTP port ${PESHAWAR_DEFAULT_HTTP_PORT} (Peshawar). Use ${LAHORE_DEFAULT_HTTP_PORT}.`
+    );
+    err.code = 'QMS_LAHORE_FORBIDDEN_HTTP_PORT';
+    throw err;
+  }
+  return n;
+}
+
+function resolveIsolatedAwareDatabasePort(options = {}) {
+  const env = options.env || process.env;
+  if (isLahoreDev(env)) {
+    const fromEnv = env.LOCAL_PG_PORT;
+    const fromOpt = options.port;
+    const raw = fromEnv !== undefined && fromEnv !== null && fromEnv !== ''
+      ? fromEnv
+      : fromOpt;
+    const parsed = parseInt(raw, 10);
+    if (!parsed || Number.isNaN(parsed)) {
+      const err = new Error(
+        'QMS_LAHORE_DEV=1 requires LOCAL_PG_PORT. Refusing fallback to Branch 1/Peshawar ports or ProgramData credentials.'
+      );
+      err.code = 'QMS_LAHORE_MISSING_DB_PORT';
+      throw err;
+    }
+    assertSafeLahoreDbConfig({
+      port: parsed,
+      database: env.LOCAL_PG_DATABASE || LAHORE_DB_NAME,
+      host: env.LOCAL_PG_HOST || '127.0.0.1',
+    }, env);
+    return parsed;
+  }
+  if (isPeshawarDev(env)) {
+    const fromEnv = env.LOCAL_PG_PORT;
+    const fromOpt = options.port;
+    const raw = fromEnv !== undefined && fromEnv !== null && fromEnv !== ''
+      ? fromEnv
+      : fromOpt;
+    const parsed = parseInt(raw, 10);
+    if (!parsed || Number.isNaN(parsed)) {
+      const err = new Error(
+        'QMS_PESHAWAR_DEV=1 requires LOCAL_PG_PORT. Refusing fallback to Branch 1 port 5433 or ProgramData credentials.'
+      );
+      err.code = 'QMS_PESHAWAR_MISSING_DB_PORT';
+      throw err;
+    }
+    assertSafePeshawarDbConfig({
+      port: parsed,
+      database: env.LOCAL_PG_DATABASE || PESHAWAR_DB_NAME,
+      host: env.LOCAL_PG_HOST || '127.0.0.1',
+    }, env);
+    return parsed;
+  }
+
+  const { resolveDatabasePort } = require('./databasePort');
+  return resolveDatabasePort(options);
+}
+
+function getQmsDevDefaults() {
+  return {
+    ...getLahoreDefaults(),
+    runtimeDirName: QMS_DEV_DIR_NAME,
+    legacyRuntimeDirName: QMS_DEV_LEGACY_DIR_NAME,
+    envLabel: 'QMS-Dev',
+  };
+}
+
+module.exports = {
+  isPeshawarDev,
+  isQmsDev,
+  isLahoreDev,
+  isIsolatedBranchDev,
+  isLahoreProduct,
+  applyLahoreProductDefaults,
+  readPackageBranchKey,
+  getBranch1ProgramDataDir,
+  getLahoreProgramDataDir,
+  getMachineProgramDataDir,
+  getQmsDataDir,
+  joinQmsDataDir,
+  ensureQmsDataDir,
+  isForbiddenBranch1Path,
+  isForbiddenPeshawarRuntimePath,
+  assertNotBranch1Path,
+  assertNotForeignBranchPath,
+  assertSafePeshawarDbConfig,
+  assertSafeLahoreDbConfig,
+  assertSafePeshawarHttpPort,
+  assertSafeLahoreHttpPort,
+  resolveLahoreInstallationHttpPort,
+  resolveIsolatedAwareDatabasePort,
+  getPeshawarDefaults,
+  getLahoreDefaults,
+  getQmsDevDefaults,
+  BRANCH1_DIR_NAME,
+  BRANCH1_DB_NAME,
+  BRANCH1_HTTP_PORT,
+  BRANCH1_DB_PORT,
+  PESHAWAR_DEFAULT_HTTP_PORT,
+  PESHAWAR_DEFAULT_DB_PORT,
+  PESHAWAR_DB_NAME,
+  PESHAWAR_DB_USER,
+  LAHORE_DIR_NAME,
+  LAHORE_DEFAULT_HTTP_PORT,
+  LAHORE_DEFAULT_DB_PORT,
+  LAHORE_DB_NAME,
+  LAHORE_DB_USER,
+  LAHORE_BRANCH_KEY,
+  LAHORE_BRANCH_KEY_DEV,
+  QMS_DEV_DIR_NAME,
+  QMS_DEV_LEGACY_DIR_NAME,
+  QMS_DEV_DEFAULT_HTTP_PORT,
+  QMS_DEV_DEFAULT_DB_PORT,
+};

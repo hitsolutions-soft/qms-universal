@@ -1,0 +1,291 @@
+/* ==========================================================================
+   DEPARTMENT DEDICATED TV DISPLAY — Enterprise Healthcare TV UI/UX
+   Zero-Scroll Viewport Architecture · Fluid Responsive Scaling · TV-Optimized
+   ========================================================================== */
+
+.department-display {
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  width: 100vw !important;
+  max-width: 100vw !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  background: radial-gradient(circle at center, #0e1e38 0%, #081220 60%, #050a12 100%);
+  color: #ffffff;
+  font-family: var(--font-sans);
+  display: flex !important;
+  flex-direction: column !important;
+  padding: clamp(10px, 1.5vh, 20px) clamp(16px, 2vw, 32px);
+  gap: clamp(10px, 1.4vh, 18px);
+  box-sizing: border-box !important;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Header */
+.dept-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: clamp(8px, 1.2vh, 14px) clamp(14px, 1.8vw, 24px);
+  background: linear-gradient(90deg, #081424 0%, #0b1a2e 50%, #081424 100%);
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  flex-shrink: 0;
+  height: clamp(50px, 7vh, 64px);
+  min-height: 48px;
+  box-sizing: border-box;
+}
+
+.dept-branding {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.4vw, 16px);
+  min-width: 0;
+}
+
+.dept-branding i {
+  font-size: clamp(1.4rem, 2.4vh, 2rem);
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.dept-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dept-name {
+  margin: 0;
+  font-size: clamp(1rem, 1.5vw, 1.4rem);
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: 0.3px;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+}
+
+.dept-code {
+  font-size: clamp(0.625rem, 0.8vw, 0.75rem);
+  color: #38bdf8;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  line-height: 1.2;
+}
+
+.dept-header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dept-connection-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.dept-connection-pill.status-connected {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.3);
+}
+
+.dept-fullscreen-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #94a3b8;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.dept-fullscreen-btn:hover {
+  color: #ffffff;
+  border-color: #38bdf8;
+}
+
+.dept-time-text {
+  font-family: var(--font-mono);
+  font-size: clamp(1rem, 1.4vw, 1.25rem);
+  font-weight: 800;
+  color: #ffffff;
+}
+
+/* Content Grid */
+.dept-content {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  grid-template-rows: 1fr auto;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.current-serving {
+  background: #0f1c30;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+.serving-title {
+  font-size: var(--text-base);
+  font-weight: 800;
+  color: #38bdf8;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin-bottom: 8px;
+}
+
+.ticket-number-xlarge {
+  font-size: clamp(4.5rem, 10vw, 9.5rem);
+  font-weight: 900;
+  color: #34d399;
+  font-family: var(--font-mono);
+  line-height: 0.95;
+  letter-spacing: -2px;
+  text-shadow: 0 0 50px rgba(52, 211, 153, 0.4);
+}
+
+.placeholder-xlarge {
+  font-size: clamp(3.5rem, 8vw, 7rem);
+  font-weight: 900;
+  color: #334155;
+  font-family: var(--font-mono);
+}
+
+.no-serving .subtext {
+  font-size: var(--text-sm);
+  color: #94a3b8;
+  margin-top: 6px;
+}
+
+.ticket-counter {
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  color: #38bdf8;
+  margin-top: 8px;
+}
+
+/* Upcoming Queue Section */
+.upcoming-queue {
+  background: #0f1c30;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.queue-title {
+  font-size: var(--text-sm);
+  font-weight: 800;
+  color: #38bdf8;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 10px;
+}
+
+.queue-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.queue-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.queue-number {
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.queue-time {
+  font-size: var(--text-xs);
+  color: #94a3b8;
+}
+
+.empty-queue {
+  font-size: var(--text-sm);
+  color: #64748b;
+  text-align: center;
+  padding: 20px;
+}
+
+/* Bottom Stats Row */
+.dept-stats {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.stat-card {
+  background: #0f1c30;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-md);
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stat-value {
+  font-size: var(--text-xl);
+  font-weight: 900;
+  color: #38bdf8;
+  font-family: var(--font-mono);
+}
+
+.stat-label {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+  .dept-content {
+    grid-template-columns: 1fr;
+  }
+}

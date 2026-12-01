@@ -1,0 +1,474 @@
+/* ==========================================================================
+   GLOBAL RESPONSIVE UI/UX FOUNDATION LAYER (QMS ENTERPRISE HEALTHCARE)
+   Provides universal viewport safety, operational no-scroll constraints,
+   fluid typography, touch accessibility, and multi-breakpoint scaling.
+   ========================================================================== */
+
+/* 1. Universal Layout Safety & Viewport Containers */
+.qms-app-root {
+  width: 100%;
+  min-height: 100%;
+  height: var(--qms-vh, 100vh);
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+.qms-viewport-fit {
+  height: var(--qms-vh, 100dvh);
+  max-height: var(--qms-vh, 100dvh);
+  width: 100%;
+  max-width: 100vw;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+/* 2. Operational No-Scroll Architecture (TV Displays, Waiting Area, Kiosks) */
+.qms-no-scroll,
+.qms-operational-screen {
+  height: var(--qms-vh, 100dvh) !important;
+  max-height: var(--qms-vh, 100dvh) !important;
+  width: 100% !important;
+  max-width: 100vw !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  box-sizing: border-box !important;
+}
+
+.qms-operational-header {
+  flex-shrink: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.qms-operational-content {
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  box-sizing: border-box;
+}
+
+.qms-operational-footer {
+  flex-shrink: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Global No-Scroll Overrides for Broadcast Screens */
+.waiting-area-tv-screen,
+.department-display,
+.ticket-dispenser-page-enterprise,
+.display-screen,
+.reception-display,
+.individual-waiting-panel {
+  height: var(--qms-vh, 100dvh) !important;
+  max-height: var(--qms-vh, 100dvh) !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  box-sizing: border-box !important;
+}
+
+/* Waiting Area TV Reflow Safety */
+.waiting-area-tv-screen .tv-main-display-grid {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  align-items: stretch;
+}
+
+.waiting-area-tv-screen .now-serving-token-giant {
+  font-size: clamp(3.5rem, 7.5vw, 8.5rem);
+  line-height: 0.95;
+  letter-spacing: -2px;
+}
+
+.waiting-area-tv-screen .now-serving-counter-title {
+  font-size: clamp(1.4rem, 2.5vw, 2.5rem);
+}
+
+.waiting-area-tv-screen .other-depts-scrollable-container {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Department Display TV Reflow Safety */
+.department-display .dept-content {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.department-display .ticket-number-xlarge {
+  font-size: clamp(4.5rem, 11vw, 10.5rem);
+  line-height: 0.95;
+}
+
+.department-display .queue-list {
+  overflow-y: auto;
+}
+
+/* Ticket Dispenser Kiosk Reflow Safety */
+.ticket-dispenser-page-enterprise .dispenser-two-columns-layout {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ticket-dispenser-page-enterprise .departments-grid-3x3 {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.ticket-dispenser-page-enterprise .token-number-giant-blue {
+  font-size: clamp(2.5rem, 5vw, 4rem);
+}
+
+/* 3. Fluid Responsive Typography Helpers */
+.qms-text-2xs { font-size: var(--text-2xs); }
+.qms-text-xs  { font-size: var(--text-xs); }
+.qms-text-sm  { font-size: var(--text-sm); }
+.qms-text-base{ font-size: var(--text-base); }
+.qms-text-md  { font-size: var(--text-md); }
+.qms-text-lg  { font-size: var(--text-lg); }
+.qms-text-xl  { font-size: var(--text-xl); }
+.qms-text-2xl { font-size: var(--text-2xl); }
+.qms-text-3xl { font-size: var(--text-3xl); }
+.qms-text-4xl { font-size: var(--text-4xl); }
+.qms-text-hero{ font-size: var(--text-hero-token); }
+
+.qms-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qms-text-wrap {
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+/* 4. Flex & Grid Layout Utilities */
+.qms-flex { display: flex; }
+.qms-flex-col { display: flex; flex-direction: column; }
+.qms-flex-row { display: flex; flex-direction: row; }
+.qms-flex-center { display: flex; align-items: center; justify-content: center; }
+.qms-flex-between { display: flex; align-items: center; justify-content: space-between; }
+.qms-flex-1 { flex: 1 1 0%; min-width: 0; min-height: 0; }
+.qms-flex-shrink-0 { flex-shrink: 0; }
+
+.qms-grid { display: grid; }
+
+.qms-grid-auto-fit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-4);
+}
+
+.qms-grid-auto-fill {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-4);
+}
+
+.qms-gap-1 { gap: var(--space-1); }
+.qms-gap-2 { gap: var(--space-2); }
+.qms-gap-3 { gap: var(--space-3); }
+.qms-gap-4 { gap: var(--space-4); }
+.qms-gap-5 { gap: var(--space-5); }
+.qms-gap-6 { gap: var(--space-6); }
+
+/* 5. Scroll & Overflow Management */
+.qms-overflow-hidden { overflow: hidden !important; }
+.qms-overflow-y-auto { overflow-y: auto !important; overflow-x: hidden !important; }
+.qms-overflow-x-hidden { overflow-x: hidden !important; }
+.qms-min-h-0 { min-height: 0 !important; }
+.qms-min-w-0 { min-width: 0 !important; }
+
+/* 6. Touch-Friendly Accessibility Controls */
+@media (pointer: coarse) {
+  .qms-btn,
+  .btn,
+  button,
+  .dept-kiosk-card,
+  .counter-selection-card {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* ==========================================================================
+   MULTI-BREAKPOINT RESPONSIVE RULES
+   ========================================================================== */
+
+/* Full HD & Ultra-Wide TV (>= 1920px) */
+@media (min-width: 1920px) {
+  .waiting-area-tv-screen .tv-main-display-grid {
+    grid-template-columns: 1fr 520px;
+    gap: 28px;
+    padding: 24px 32px;
+  }
+  .department-display .dept-content {
+    grid-template-columns: 1.3fr 1fr;
+    gap: 32px;
+  }
+}
+
+/* Standard Desktop & 1366x768 */
+@media (max-width: 1366px) {
+  .waiting-area-tv-screen .tv-main-display-grid {
+    grid-template-columns: 1fr 400px;
+    gap: 16px;
+    padding: 16px 20px;
+  }
+  .waiting-area-tv-screen .tv-now-serving-card-large {
+    padding: 20px 24px;
+  }
+  .dispenser-two-columns-layout {
+    grid-template-columns: 1fr 360px;
+    gap: 16px;
+    padding: 16px;
+  }
+}
+
+/* Laptop & 1280x720 */
+@media (max-width: 1280px) {
+  .waiting-area-tv-screen .tv-header-navy-bar,
+  .waiting-area-tv-screen .tv-bottom-navy-ticker-bar {
+    padding: 10px 20px;
+  }
+  .department-display {
+    padding: 16px 24px;
+    gap: 16px;
+  }
+  .department-display .dept-header {
+    padding: 14px 24px;
+  }
+  .department-display .current-serving {
+    padding: 24px;
+  }
+  .ticket-dispenser-page-enterprise .dispenser-two-columns-layout {
+    grid-template-columns: 1fr 340px;
+    gap: 14px;
+    padding: 14px;
+  }
+  .dept-kiosk-card {
+    padding: 14px 10px;
+  }
+}
+
+/* Kiosk & Tablet Landscape (<= 1024px) */
+@media (max-width: 1024px) {
+  .waiting-area-tv-screen .tv-main-display-grid {
+    grid-template-columns: 1.12fr 310px;
+    gap: 10px;
+    overflow: hidden;
+  }
+  .department-display .dept-content {
+    grid-template-columns: 1.15fr 1fr;
+    gap: 12px;
+    overflow: hidden;
+  }
+  .dispenser-two-columns-layout {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  .admin-panel-theme .admin-sidebar {
+    position: fixed;
+    top: 56px;
+    left: -260px;
+    bottom: 0;
+    z-index: 1000;
+    transition: left 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .admin-panel-theme .admin-sidebar.mobile-open {
+    left: 0;
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.3);
+  }
+  .admin-panel-theme .admin-sidebar-backdrop {
+    position: fixed;
+    top: 56px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(15, 23, 42, 0.5);
+    backdrop-filter: blur(2px);
+    z-index: 999;
+  }
+}
+
+/* Mobile & Small Screens (<= 768px) */
+@media (max-width: 768px) {
+  .departments-grid-3x3 {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+  .other-depts-grid-6 {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+  .counters-grid-panel {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Height-Constrained (<= 768px height) — keep branding readable, not desktop-tiny */
+@media (max-height: 768px) {
+  .waiting-area-tv-screen .tv-header-navy-bar {
+    min-height: clamp(84px, 16vh, 120px) !important;
+    max-height: 132px !important;
+    padding: 8px 18px !important;
+  }
+  .waiting-area-tv-screen .tv-hospital-logo-icon {
+    --wa-logo-size: clamp(64px, 12vh, 96px);
+  }
+  .waiting-area-tv-screen .tv-hospital-title {
+    font-size: clamp(1.45rem, 2.6vw + 0.4rem, 2.35rem) !important;
+  }
+  .tv-bottom-navy-ticker-bar {
+    padding: 8px 18px !important;
+  }
+  .now-serving-token-giant {
+    font-size: clamp(3rem, 6.5vw, 6rem) !important;
+    margin: 4px 0 !important;
+  }
+  .now-serving-counter-title {
+    font-size: clamp(1.2rem, 2.2vw, 1.8rem) !important;
+    margin-bottom: 6px !important;
+  }
+  .tv-now-serving-card-large {
+    padding: 16px 20px !important;
+  }
+  .now-serving-dept-badge {
+    padding: 6px 18px !important;
+    font-size: 1rem !important;
+  }
+  .dispenser-left-step-panel,
+  .dispenser-right-step-panel {
+    padding: 14px 16px !important;
+    gap: 12px !important;
+  }
+  .dept-kiosk-card {
+    padding: 10px 8px !important;
+    gap: 4px !important;
+  }
+  .dept-kiosk-icon {
+    width: 38px !important;
+    height: 38px !important;
+    font-size: 1.1rem !important;
+    margin-bottom: 2px !important;
+  }
+  .dept-kiosk-title {
+    font-size: 0.85rem !important;
+  }
+}
+
+/* Ultra Height-Constrained (<= 600px height) */
+@media (max-height: 600px) {
+  .waiting-area-tv-screen .tv-header-navy-bar {
+    min-height: 72px !important;
+    max-height: 96px !important;
+    padding: 6px 14px !important;
+  }
+  .waiting-area-tv-screen .tv-hospital-logo-icon {
+    --wa-logo-size: clamp(52px, 11vh, 72px);
+  }
+  .waiting-area-tv-screen .tv-hospital-title {
+    font-size: clamp(1.2rem, 2.2vw + 0.35rem, 1.75rem) !important;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+  .tv-bottom-navy-ticker-bar,
+  .dept-header,
+  .dispenser-global-header {
+    padding: 6px 14px !important;
+    min-height: 40px !important;
+  }
+  .now-serving-token-giant {
+    font-size: clamp(2.5rem, 5vw, 4.5rem) !important;
+  }
+  .now-serving-top-pill {
+    font-size: 0.9rem !important;
+  }
+  .now-serving-counter-title {
+    font-size: 1.2rem !important;
+  }
+  .dept-kiosk-card {
+    padding: 6px 4px !important;
+  }
+  .btn-print-ticket-giant {
+    padding: 8px !important;
+    font-size: 0.9rem !important;
+  }
+}
+
+/* ==========================================================================
+   SHARED DESIGN SYSTEM UTILITIES & CONTROLS
+   ========================================================================== */
+.qms-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  padding: 0 2px;
+}
+
+.qms-page-heading {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text-main, #0F172A);
+  line-height: 1.25;
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+
+.qms-section-heading {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-main, #0F172A);
+  line-height: 1.3;
+}
+
+.qms-metric-value {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.qms-card-standard {
+  background: var(--bg-card, #FFFFFF);
+  border: 1px solid var(--border-color, #E2E8F0);
+  border-radius: var(--radius-md, 12px);
+  box-shadow: var(--shadow-xs);
+}
+
+/* Action button helper for table and toolbar buttons */
+.qms-action-btn-base {
+  min-height: 38px;
+  min-width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-color, #E2E8F0);
+  background: var(--bg-card, #FFFFFF);
+  color: var(--text-secondary, #64748B);
+  transition: var(--transition-fast);
+  cursor: pointer;
+}
+
+.qms-action-btn-base:hover:not(:disabled) {
+  background: var(--bg-hover, #F1F5F9);
+  color: var(--primary, #0284C7);
+  border-color: var(--border-dark, #CBD5E1);
+}
+

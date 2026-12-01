@@ -1,0 +1,161 @@
+# Dedicated CLIENT workstation package for IBCC Peshawar.
+# Does NOT ship PostgreSQL binaries. Forces CLIENT MODE at runtime.
+# Main Server package remains package.json "build" + npm run dist.
+
+appId: com.hospital.queuemanagement.client
+productName: HitzQMS Client
+electronLanguages:
+  - en-US
+afterPack: ./scripts/after-pack-optimize.js
+directories:
+  output: dist-installer-client
+files:
+  - main.js
+  - preload.js
+  - db-error.html
+  - packaging/client-package.marker
+  - backend/server.js
+  - backend/package.json
+  - backend/SumatraPDF-3.4.6-32.exe
+  - backend/dist/puppeteer/**/*
+  - '!backend/dist/puppeteer/**/locales/*'
+  - backend/dist/puppeteer/**/locales/en-US.pak
+  - backend/dist/puppeteer/**/locales/en-US_*.pak
+  - '!backend/dist/puppeteer/**/setup.exe'
+  - '!backend/dist/puppeteer/**/elevation_service.exe'
+  - '!backend/dist/puppeteer/**/elevated_tracing_service.exe'
+  - '!backend/dist/puppeteer/**/notification_helper.exe'
+  - '!backend/dist/puppeteer/**/chrome_pwa_launcher.exe'
+  - '!backend/dist/puppeteer/**/chrome_proxy.exe'
+  - '!backend/dist/puppeteer/**/chrome_wer.dll'
+  - '!backend/dist/puppeteer/**/IwaKeyDistribution/**'
+  - '!backend/dist/puppeteer/**/MEIPreload/**'
+  - '!backend/dist/puppeteer/**/PrivacySandboxAttestationsPreloaded/**'
+  - '!backend/dist/puppeteer/**/hyphen-data/**'
+  - backend/audio/**/*
+  - '!backend/audio/new_ur/**'
+  - '!backend/audio/**/segments_backup*/**'
+  - '!backend/audio/**/*_backup*/**'
+  - '!backend/audio/**/segments_*_hold/**'
+  - '!backend/audio/**/*_hold/**'
+  - backend/config/**/*
+  - backend/manual_tickets/**/*
+  - backend/middleware/**/*
+  - backend/node_modules/**/*
+  - backend/routes/**/*
+  - backend/services/**/*
+  - backend/utils/**/*
+  - backend/db/**/*
+  - backend/views/**/*
+  - frontend/build/**/*
+  - build/icon.ico
+  - build/icon.png
+  - build/icon-master.png
+  - LICENSE
+  - THIRD-PARTY-LICENSES.md
+  - '!.env*'
+  - '!**/.env*'
+  - '!backend/.env*'
+  - '!frontend/.env*'
+  - '!**/.env.example'
+  - '!**/.env.development'
+  - '!**/.env.test'
+  - '!**/.env.local'
+  - '!**/.env.disposable'
+  - '!**/.peshawar-dev'
+  - '!**/.peshawar-dev/**/*'
+  - '!.peshawar-dev'
+  - '!.peshawar-dev/**/*'
+  - '!**/.peshawar-dev.COPIED_FROM_BRANCH2_DO_NOT_USE'
+  - '!**/.peshawar-dev.COPIED_FROM_BRANCH2_DO_NOT_USE/**/*'
+  - '!.peshawar-dev.COPIED_FROM_BRANCH2_DO_NOT_USE'
+  - '!.peshawar-dev.COPIED_FROM_BRANCH2_DO_NOT_USE/**/*'
+  - '!**/.qms-dev'
+  - '!**/.qms-dev/**/*'
+  - '!.qms-dev'
+  - '!.qms-dev/**/*'
+  - '!**/.lahore-dev'
+  - '!**/.lahore-dev/**/*'
+  - '!.lahore-dev'
+  - '!.lahore-dev/**/*'
+  - '!**/*.SECRET_BACKUP_LOCAL_ONLY'
+  - '!*.SECRET_BACKUP_LOCAL_ONLY'
+  - '!START_HERE_QMS_DEV.txt'
+  - '!START_HERE_PESHAWAR.txt'
+  - '!SUPABASE_PESHAWAR_CONNECT.txt'
+  - '!**/credentials.json'
+  - '!**/pg-credentials.json'
+  - '!**/supabase.env'
+  - '!**/.peshawar-dev/runtime/**/*'
+  - '!**/.peshawar-dev/runtime/credentials.json'
+  - '!**/.peshawar-dev/runtime/.env'
+  - '!**/.peshawar-dev/runtime/supabase.env'
+  - '!**/.peshawar-dev/pgdata/**/*'
+  - '!**/.peshawar-dev/pgsql/**/*'
+  - '!**/setup-token*'
+  - '!**/boot-verify*'
+  - '!**/boot-ui*'
+  - '!**/boot-startup-verify.txt'
+  - '!**/*.log'
+  - '!backend/data/**/*'
+  - '!**/data/pgdata/**/*'
+  - '!**/pgdata/**/*'
+  - '!**/HospitalQMS/**/*'
+  - '!**/local-database.json'
+  - '!**/uploads/**/*'
+  - '!**/logs/**/*'
+  - '!**/temp/**/*'
+  - '!**/backups/**/*'
+  - '!CLEANUP_AUDIT_REPORT.*'
+  - '!*_AUDIT.md'
+  - '!*_REPORT.md'
+  - '!*_SPEC.md'
+  - '!*_GUIDE.md'
+  - '!*_SCHEMA.md'
+  - '!README.md'
+  - '!Design.md'
+  - '!brain.md'
+  - '!backend/*.md'
+  - '!scripts/**/*'
+  - '!backend/tests/**/*'
+  - '!tests/**/*'
+  - '!scratch/**/*'
+  - '!backend/tools/**/*'
+  - '!backend/scripts/**/*'
+  - '!backend/hospital-queue-system.exe'
+  - '!backend/node_modules/nodemon/**/*'
+  - '!backend/node_modules/pkg/**/*'
+  - '!backend/node_modules/moment/locale/**/*'
+  - '!installer/**/*'
+  - '!**/node_modules/**/{test,__tests__,tests,powered-test,example,examples}/**/*'
+  - '!**/node_modules/**/{CHANGELOG.md,README.md,README,readme.md,readme}'
+  - '!**/node_modules/**/*.d.ts'
+  - '!**/node_modules/**/*.map'
+  - '!**/node_modules/**/docs/**/*'
+  - '!**/node_modules/**/.bin/**/*'
+  - '!**/*.map'
+  - '!frontend/src/**/*'
+  - '!frontend/node_modules/**/*'
+  - '!deploy_*/**/*'
+  - '!dist-installer/**/*'
+  - '!dist-installer-client/**/*'
+  - '!frontend/electron-dist/**/*'
+# Intentionally NO extraResources for PostgreSQL — client PCs must not host DB.
+extraResources: []
+asar: false
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  executableName: Hospital-QMS-Client
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: true
+  include: installer/nsis/client-installer-hooks.nsh
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: HitzQMS Client
+  artifactName: HitzQMS-IBCC-Peshawar-Client-${version}-x64.${ext}

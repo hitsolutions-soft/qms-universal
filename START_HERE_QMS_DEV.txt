@@ -1,0 +1,37 @@
+HitzQMS Universal — QMS Development (QMS-Dev)
+=============================================
+
+Normal start (QMS Development)
+  npm start
+  (or: npm run dev:qms)
+
+Initialize / verify QMS-Dev database only (no Electron UI)
+  npm run dev:qms:init-db
+
+Isolation & Runtime
+  - Isolated HTTP port: 5200 (override with QMS_DEV_HTTP_PORT)
+  - Isolated PostgreSQL port: 5435 (override with QMS_DEV_DB_PORT)
+  - Local PostgreSQL remains the authoritative branch source of truth
+  - Cloud sync is paused by default and uses DPAPI-authenticated Head Office HTTPS publishing (zero direct Supabase SDK/env usage)
+  - Existing workspace runtime directories (.lahore-dev) are reused safely without moving PGDATA or DPAPI vaults; fresh setups can use .qms-dev
+
+First run
+  The app opens InitialSetup. Enter organization name, device role, and administrator account.
+  Configure real departments in Admin Dashboard -> Department Management.
+
+IBCC Lahore Branch Production Packaging (separate from QMS-Dev)
+  npm run dist:lahore
+  Artifact:    dist-installer-v2\HitzQMS-IBCC-Lahore-Setup-v2.0.0-x64.exe
+  ProgramData: C:\ProgramData\HospitalQMS-IBCC-Lahore
+  AppId:       com.hitzqms.ibcc.lahore
+
+Verification Suites
+  node backend/tests/universal_feedback_module.test.js
+  node backend/tests/universal_feedback_pg_integration.test.js
+  node backend/tests/feedback_mode_separation_and_deployments.test.js
+  node tests/ticketSequenceConcurrency.test.js
+  node tests/m24dStageA1Security.test.js
+  node tests/m24dStageA2Reliability.test.js
+  node tests/supabaseEnvScrubbing.test.js
+  npm run test:lahore-isolation
+  npm run test:lahore-setup-cloud-status

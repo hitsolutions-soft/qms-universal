@@ -1,0 +1,22 @@
+# Semgrep ignore rules for QMS Universal
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+dist-installer/
+dist-installer-client/
+dist-installer-client-fresh/
+dist-installer-v2/
+build/
+frontend/build/
+.lahore-dev/
+.peshawar-dev/
+.peshawar-dev.COPIED_FROM_BRANCH2_DO_NOT_USE/
+BRANCH1_UWAT_STYLE_REFERENCE_v1.0.21/
+BRANCH1_UWAT_STYLE_REFERENCE_v1.0.21.zip
+uwat-verify-screenshots/
+verification-results/
+*.exe
+*.zip
+*.log
+*.pbtxt
+*.pb

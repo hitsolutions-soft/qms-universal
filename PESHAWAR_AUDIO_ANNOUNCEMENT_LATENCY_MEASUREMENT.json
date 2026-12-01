@@ -1,0 +1,155 @@
+{
+  "measuredAt": "2026-11-14T17:22:42.067Z",
+  "environment": {
+    "platform": "win32",
+    "node": "v24.18.0",
+    "audioDir": "C:\\Users\\bader\\Desktop\\HITZQMS_IBCC_LAHORE\\backend\\audio\\ur",
+    "emitAheadWithoutPlaybackWait": true,
+    "interAnnouncementDelayMs": 80
+  },
+  "resolveColdMs": {
+    "label": "resolve_cold",
+    "n": 6,
+    "min": 5,
+    "p50": 6,
+    "p95": 14,
+    "max": 14,
+    "mean": 8
+  },
+  "resolveWarmMs": {
+    "label": "resolve_warm",
+    "n": 20,
+    "min": 2,
+    "p50": 4,
+    "p95": 6,
+    "max": 6,
+    "mean": 4
+  },
+  "emitAhead": {
+    "ticketsEmitted": 6,
+    "totalDrainMs": 30,
+    "firstEmitLagMs": 7,
+    "interEmitGapsMs": {
+      "label": "inter_emit_gap",
+      "n": 5,
+      "min": 3,
+      "p50": 4,
+      "p95": 6,
+      "max": 6,
+      "mean": 4
+    },
+    "note": "Server advances FIFO after emit (~80ms gap). Display owns playback serialization."
+  },
+  "legacyWaitNoAck": {
+    "ticketsEmitted": 3,
+    "totalDrainMs": 17354,
+    "note": "emitAhead=false + no client ack → each item waits completionWaitTimeout (~5.5s). Root cause of successive-call delay."
+  },
+  "accuracy": {
+    "resolve": [
+      {
+        "ticket": "A001",
+        "recall": false,
+        "filename": "A001-counter1.mp3",
+        "prefixOk": true,
+        "strategy": "composed_segments"
+      },
+      {
+        "ticket": "A002",
+        "recall": false,
+        "filename": "A002-counter1.mp3",
+        "prefixOk": true,
+        "strategy": "composed_segments"
+      },
+      {
+        "ticket": "E001",
+        "recall": false,
+        "filename": "E001-counter1.mp3",
+        "prefixOk": true,
+        "strategy": "composed_segments"
+      },
+      {
+        "ticket": "E002",
+        "recall": false,
+        "filename": "E002-counter1.mp3",
+        "prefixOk": true,
+        "strategy": "composed_segments"
+      },
+      {
+        "ticket": "A001",
+        "recall": true,
+        "filename": "A001-counter1-recall.mp3",
+        "prefixOk": true,
+        "strategy": "composed_segments"
+      },
+      {
+        "ticket": "E001",
+        "recall": true,
+        "filename": "E001-counter1-recall.mp3",
+        "prefixOk": true,
+        "strategy": "composed_segments"
+      }
+    ],
+    "payloads": [
+      {
+        "ticketNumber": "A001",
+        "ticketPrefix": "A",
+        "audioUrl": "/audio/ur/A001-counter1.mp3",
+        "eventType": "call",
+        "hasLatency": true,
+        "prefixMatchesTicket": true,
+        "urlMatchesTicket": true
+      },
+      {
+        "ticketNumber": "A002",
+        "ticketPrefix": "A",
+        "audioUrl": "/audio/ur/A002-counter1.mp3",
+        "eventType": "call",
+        "hasLatency": true,
+        "prefixMatchesTicket": true,
+        "urlMatchesTicket": true
+      },
+      {
+        "ticketNumber": "E001",
+        "ticketPrefix": "E",
+        "audioUrl": "/audio/ur/E001-counter1.mp3",
+        "eventType": "call",
+        "hasLatency": true,
+        "prefixMatchesTicket": true,
+        "urlMatchesTicket": true
+      },
+      {
+        "ticketNumber": "E002",
+        "ticketPrefix": "E",
+        "audioUrl": "/audio/ur/E002-counter1.mp3",
+        "eventType": "call",
+        "hasLatency": true,
+        "prefixMatchesTicket": true,
+        "urlMatchesTicket": true
+      },
+      {
+        "ticketNumber": "A001",
+        "ticketPrefix": "A",
+        "audioUrl": "/audio/ur/A001-counter1-recall.mp3",
+        "eventType": "recall",
+        "hasLatency": true,
+        "prefixMatchesTicket": true,
+        "urlMatchesTicket": true
+      },
+      {
+        "ticketNumber": "E001",
+        "ticketPrefix": "E",
+        "audioUrl": "/audio/ur/E001-counter1-recall.mp3",
+        "eventType": "recall",
+        "hasLatency": true,
+        "prefixMatchesTicket": true,
+        "urlMatchesTicket": true
+      }
+    ],
+    "allPrefixesCorrect": true
+  },
+  "targets": {
+    "idleDisplayEventToAudioStartP95Ms": 500,
+    "measuredHere": "Server emit lag + resolve; browser audio-start requires display runtime (see performance report)."
+  }
+}

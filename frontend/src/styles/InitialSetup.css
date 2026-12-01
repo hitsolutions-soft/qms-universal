@@ -1,0 +1,2422 @@
+/* ==========================================================================
+   ORGANIZATION QMS SETUP WIZARD — Enterprise Healthcare Setup Standard
+   Page 1 (Welcome) & Shared Wizard Shell
+   ========================================================================== */
+
+/* ── Wizard Shell Wrapper & Outer Background ── */
+.qms-wizard-wrapper {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #F4F7FB;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+  font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  color: #0F172A;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ── Main Container Panel ── */
+.qms-wizard-container {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.03);
+  width: 100%;
+  max-width: 1180px;
+  height: 720px;
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  transition: all 0.2s ease;
+}
+
+/* ── Compact Header ── */
+.qms-wizard-header {
+  background: #FFFFFF;
+  padding: 16px 28px;
+  border-bottom: 1px solid #EDF2F7;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  height: 64px;
+  box-sizing: border-box;
+}
+
+.qms-wizard-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.qms-wizard-logo-wrap {
+  color: #0062D2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.qms-wizard-brand-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.qms-wizard-app-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0F172A;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.qms-wizard-step-name {
+  font-size: 13px;
+  color: #64748B;
+  font-weight: 400;
+  margin-top: 1px;
+}
+
+/* ── Two-Column Layout ── */
+.qms-wizard-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Left Sidebar Navigator (248px) ── */
+.qms-wizard-sidebar {
+  width: 248px;
+  min-width: 248px;
+  max-width: 248px;
+  background: #FFFFFF;
+  border-right: 1px solid #EDF2F7;
+  padding: 24px 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.qms-sidebar-top {
+  display: flex;
+  flex-direction: column;
+}
+
+.qms-sidebar-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #64748B;
+  text-transform: uppercase;
+  margin-bottom: 20px;
+  padding-left: 6px;
+}
+
+/* Sidebar Step List */
+.qms-step-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+}
+
+.qms-step-nav-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  column-gap: 12px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 8px;
+  transition: background-color 0.15s ease;
+  user-select: none;
+  background: transparent;
+  border: none;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  font-size: inherit;
+  box-sizing: border-box;
+  min-height: 44px;
+}
+
+/* Fixed circle column shared across all 7 items */
+.qms-step-circle-col {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  justify-self: center;
+  align-self: center;
+}
+
+/* Active Step: Pale blue background and blue numbered circle */
+.qms-step-nav-item.active {
+  background: #EFF6FF;
+}
+
+.qms-step-nav-item.active .qms-step-label {
+  color: #0062D2;
+  font-weight: 700;
+}
+
+.qms-step-nav-item.active .qms-step-circle {
+  background: #0062D2;
+  color: #FFFFFF;
+  border-color: #0062D2;
+  box-shadow: 0 1px 3px rgba(0, 98, 210, 0.25);
+}
+
+.qms-step-nav-item.active:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+/* Completed Step */
+.qms-step-nav-item.completed {
+  cursor: pointer;
+}
+
+.qms-step-nav-item.completed:hover {
+  background: #F8FAFC;
+}
+
+.qms-step-nav-item.completed:focus-visible {
+  outline: 2px solid #0062D2;
+  outline-offset: 2px;
+}
+
+.qms-step-nav-item.completed .qms-step-circle {
+  background: #22C55E;
+  color: #FFFFFF;
+  border-color: #22C55E;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.qms-step-nav-item.completed .qms-step-label {
+  color: #1E293B;
+  font-weight: 600;
+}
+
+/* Future Step: Genuinely disabled button (no pointer-events: none hack) */
+.qms-step-nav-item.future,
+.qms-step-nav-item:disabled:not(.active) {
+  cursor: not-allowed;
+}
+
+.qms-step-nav-item.future .qms-step-circle {
+  background: #FFFFFF;
+  color: #64748B;
+  border: 1.5px solid #CBD5E1;
+}
+
+.qms-step-nav-item.future .qms-step-label {
+  color: #64748B;
+  font-weight: 500;
+}
+
+/* Step Circle */
+.qms-step-circle {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  z-index: 2;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  background: #FFFFFF;
+  border: 1.5px solid #CBD5E1;
+  color: #64748B;
+  transition: all 0.15s ease;
+  position: relative;
+}
+
+.qms-step-label {
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: left;
+  white-space: normal;
+  word-break: normal;
+}
+
+/* Precise vertical connector line between circles */
+.qms-step-connector {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 28px;
+  height: 22px;
+  width: 1.5px;
+  background: #E2E8F0;
+  z-index: 1;
+}
+
+.qms-step-connector.completed {
+  background: #22C55E;
+}
+
+/* Sidebar Footer Note */
+.qms-wizard-sidebar-bottom {
+  border-top: 1px solid #EDF2F7;
+  padding-top: 16px;
+  margin-top: 20px;
+  font-size: 12px;
+  color: #94A3B8;
+  line-height: 1.4;
+  padding-left: 6px;
+}
+
+/* ── Right Content Area ── */
+.qms-wizard-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #FFFFFF;
+  overflow: hidden;
+}
+
+/* Scrollable Inner Body (Prevents buttons from covering content) */
+.qms-wizard-content-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 32px 36px;
+  box-sizing: border-box;
+}
+
+/* Remove focus outline for programmatic heading focus on step change */
+.qms-step-heading:focus,
+.qms-welcome-heading:focus,
+.qms-complete-heading:focus {
+  outline: none;
+}
+
+/* Alert Notification */
+.qms-wizard-alert-error {
+  background: #FEF2F2;
+  border-bottom: 1px solid #FECACA;
+  color: #991B1B;
+  padding: 12px 32px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+/* ── STEP 1: WELCOME CONTENT ── */
+.qms-welcome-container {
+  max-width: 820px;
+  display: flex;
+  flex-direction: column;
+}
+
+.qms-welcome-meta {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #64748B;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.qms-welcome-heading {
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0 0 6px 0;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.qms-welcome-intro {
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 15px;
+  color: #475569;
+  margin: 0 0 16px 0;
+  line-height: 1.45;
+}
+
+/* Three Feature Rows */
+.qms-welcome-features {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.qms-feature-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.qms-feature-badge {
+  width: 50px;
+  height: 50px;
+  border-radius: 12px;
+  background: #EFF6FF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #0062D2;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.qms-feature-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.qms-feature-title {
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 17px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0 0 3px 0;
+  line-height: 1.3;
+}
+
+.qms-feature-desc {
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 14px;
+  color: #64748B;
+  margin: 0;
+  line-height: 1.4;
+}
+
+/* Information Notice Box */
+.qms-welcome-notice {
+  margin-top: 24px;
+  background: #EFF6FF;
+  border: 1px solid #DBEAFE;
+  border-radius: 10px;
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.qms-notice-icon-wrap {
+  color: #0062D2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.qms-notice-separator {
+  width: 1px;
+  height: 24px;
+  background: #BFDBFE;
+  flex-shrink: 0;
+}
+
+.qms-notice-text {
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 14px;
+  color: #334155;
+  line-height: 1.45;
+}
+
+/* ── Wizard Shared Footer ── */
+.qms-wizard-footer {
+  padding: 14px 32px;
+  background: #FFFFFF;
+  border-top: 1px solid #EDF2F7;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: 64px;
+}
+
+.qms-footer-left {
+  display: flex;
+  align-items: center;
+}
+
+.qms-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Outlined Exit / Back Button */
+.qms-btn-outline {
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  color: #334155;
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 9px 22px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+}
+
+.qms-btn-outline:hover:not(:disabled) {
+  background: #F8FAFC;
+  border-color: #94A3B8;
+  color: #0F172A;
+}
+
+.qms-btn-outline:focus-visible {
+  outline: 2px solid #0062D2;
+  outline-offset: 2px;
+}
+
+.qms-btn-outline:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Solid Blue Continue Button */
+.qms-btn-primary {
+  background: #0062D2;
+  border: none;
+  color: #FFFFFF;
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 9px 24px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.15s ease;
+  box-shadow: 0 1px 2px rgba(0, 98, 210, 0.2);
+  user-select: none;
+}
+
+.qms-btn-primary:hover:not(:disabled) {
+  background: #0052B4;
+  box-shadow: 0 2px 5px rgba(0, 98, 210, 0.3);
+}
+
+.qms-btn-primary:focus-visible {
+  outline: 2px solid #0062D2;
+  outline-offset: 2px;
+}
+
+.qms-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.qms-btn-primary.qms-btn-success {
+  background: #10B981;
+  box-shadow: 0 1px 2px rgba(16, 185, 129, 0.2);
+}
+
+.qms-btn-primary.qms-btn-success:hover:not(:disabled) {
+  background: #059669;
+  box-shadow: 0 2px 5px rgba(16, 185, 129, 0.3);
+}
+
+/* ── Page 2: Organization Information Specific Styles ── */
+.qms-step-container {
+  max-width: 820px;
+  display: flex;
+  flex-direction: column;
+}
+
+.qms-step-meta {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #64748B;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.qms-step-heading {
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0 0 6px 0;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.qms-step-intro {
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 15px;
+  color: #475569;
+  margin: 0 0 10px 0;
+  line-height: 1.45;
+}
+
+.qms-form-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.qms-form-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.qms-form-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0F172A;
+  margin-bottom: 6px;
+  line-height: 1.3;
+}
+
+.qms-form-input {
+  width: 100%;
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  font-size: 14.5px;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  box-sizing: border-box;
+  background: #FFFFFF;
+  color: #0F172A;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.qms-form-input::placeholder {
+  color: #94A3B8;
+}
+
+.qms-form-input:focus {
+  border-color: #0062D2;
+  box-shadow: 0 0 0 3px rgba(0, 98, 210, 0.15);
+}
+
+.qms-form-input.has-error {
+  border-color: #DC2626;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12);
+}
+
+.qms-form-textarea {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 14px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  font-size: 14.5px;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  box-sizing: border-box;
+  background: #FFFFFF;
+  color: #0F172A;
+  outline: none;
+  resize: vertical;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.qms-form-textarea::placeholder {
+  color: #94A3B8;
+}
+
+.qms-form-textarea:focus {
+  border-color: #0062D2;
+  box-shadow: 0 0 0 3px rgba(0, 98, 210, 0.15);
+}
+
+.qms-form-grid-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+@media (max-width: 640px) {
+  .qms-form-grid-2col {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+}
+
+/* ── Logo Upload Dropzone ── */
+.qms-logo-dropzone {
+  border: 1.5px dashed #CBD5E1;
+  border-radius: 8px;
+  background: #FAFCFF;
+  padding: 10px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  box-sizing: border-box;
+}
+
+.qms-logo-dropzone:hover {
+  border-color: #0062D2;
+  background-color: #F8FAFF;
+}
+
+.qms-logo-dropzone.is-dragging {
+  border-color: #0062D2;
+  background-color: #EFF6FF;
+  box-shadow: 0 0 0 3px rgba(0, 98, 210, 0.15);
+}
+
+.qms-logo-dropzone:focus-visible {
+  outline: 2px solid #0062D2;
+  outline-offset: 2px;
+}
+
+.qms-dropzone-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.qms-dropzone-icon {
+  color: #334155;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.qms-dropzone-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.qms-dropzone-prompt {
+  font-size: 15px;
+  color: #475569;
+}
+
+.qms-dropzone-prompt strong {
+  color: #0F172A;
+  font-weight: 600;
+}
+
+.qms-dropzone-hint {
+  font-size: 13px;
+  color: #64748B;
+}
+
+.qms-btn-browse {
+  padding: 8px 18px;
+  border: 1.5px solid #0062D2;
+  background: #FFFFFF;
+  color: #0062D2;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.qms-btn-browse:hover {
+  background-color: #EFF6FF;
+}
+
+/* ── Selected Logo Preview Card ── */
+.qms-logo-preview-card {
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  background: #FFFFFF;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  gap: 16px;
+}
+
+.qms-preview-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.qms-preview-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+.qms-preview-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.qms-preview-filename {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0F172A;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qms-preview-size {
+  font-size: 12px;
+  color: #64748B;
+}
+
+.qms-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.qms-btn-preview-replace {
+  padding: 6px 14px;
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #0062D2;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.qms-btn-preview-replace:hover {
+  border-color: #0062D2;
+  background: #EFF6FF;
+}
+
+.qms-btn-preview-remove {
+  padding: 6px 14px;
+  border: 1px solid #FCA5A5;
+  background: #FFFFFF;
+  color: #DC2626;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.qms-btn-preview-remove:hover {
+  background: #FEF2F2;
+}
+
+.qms-field-error {
+  color: #DC2626;
+  font-size: 13px;
+  font-weight: 500;
+  margin-top: 5px;
+  line-height: 1.3;
+}
+
+.qms-settings-note {
+  font-size: 13.5px;
+  color: #64748B;
+  margin: 4px 0 0 0;
+  line-height: 1.4;
+}
+
+/* ── Page 3: Device Role Selection Specific Styles ── */
+.qms-role-fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.qms-sr-only-radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.qms-role-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 720px) {
+  .qms-role-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
+.qms-role-card {
+  position: relative;
+  background: #FFFFFF;
+  border: 1.5px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 12px 18px;
+  min-height: 108px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  box-sizing: border-box;
+  user-select: none;
+}
+
+.qms-role-card:hover:not(.selected) {
+  border-color: #94A3B8;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.qms-role-card.selected {
+  border-color: #0062D2;
+  background-color: #EFF6FF;
+}
+
+.qms-role-card:focus-within {
+  outline: 2px solid #0062D2;
+  outline-offset: 2px;
+}
+
+.qms-role-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.qms-role-icon-wrap {
+  color: #334155;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease;
+}
+
+.qms-role-card.selected .qms-role-icon-wrap {
+  color: #0062D2;
+}
+
+.qms-role-radio {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.qms-radio-circle {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid #CBD5E1;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, border-width 0.15s ease;
+}
+
+.qms-radio-circle.checked {
+  border-color: #0062D2;
+  border-width: 2px;
+}
+
+.qms-radio-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #0062D2;
+}
+
+.qms-role-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qms-role-title {
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0;
+  line-height: 1.3;
+}
+
+.qms-role-desc {
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 14px;
+  color: #475569;
+  margin: 0;
+  line-height: 1.4;
+}
+
+/* Notice beneath the cards */
+.qms-step-notice {
+  background: #EFF6FF;
+  border: 1px solid #DBEAFE;
+  border-radius: 10px;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+.qms-step-notice .qms-notice-icon-wrap {
+  color: #0062D2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.qms-step-notice .qms-notice-text {
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 14px;
+  color: #334155;
+  line-height: 1.45;
+}
+
+/* ── Page 4: Network Connection Specific Styles ── */
+.qms-role-badge-wrap {
+  margin-bottom: 8px;
+}
+
+.qms-role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #475569;
+  line-height: 1.2;
+}
+
+.qms-network-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qms-section-subtitle {
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0 0 6px 0;
+  line-height: 1.3;
+}
+
+.qms-server-address-row {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.qms-host-col {
+  flex: 1;
+  min-width: 0;
+}
+
+.qms-port-col {
+  width: 140px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+  .qms-server-address-row {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .qms-port-col {
+    width: 100%;
+  }
+}
+
+.qms-form-input.is-readonly {
+  background: #F1F5F9;
+  color: #334155;
+  border-color: #CBD5E1;
+  cursor: default;
+}
+
+.qms-form-input.is-readonly:focus {
+  border-color: #CBD5E1;
+  box-shadow: none;
+}
+
+.qms-input-hint {
+  font-size: 13px;
+  color: #64748B;
+  margin-top: 4px;
+  line-height: 1.35;
+  display: block;
+}
+
+/* ── Organization Network Address Preview Panel ── */
+.qms-address-preview-panel {
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+}
+
+.qms-preview-panel-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0F172A;
+  line-height: 1.3;
+}
+
+.qms-address-preview-box {
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  padding: 4px 6px 4px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  box-sizing: border-box;
+}
+
+.qms-address-code {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 14.5px;
+  color: #1E293B;
+  word-break: break-all;
+  user-select: all;
+}
+
+.qms-btn-copy-address {
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  padding: 5px 8px;
+  cursor: pointer;
+  color: #0062D2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+  min-width: 36px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.qms-btn-copy-address:hover {
+  background: #EFF6FF;
+  border-color: #0062D2;
+}
+
+.qms-btn-copy-address:focus-visible {
+  outline: 2px solid #0062D2;
+  outline-offset: 2px;
+}
+
+.qms-btn-copy-address.copied {
+  border-color: #10B981;
+  background: #ECFDF5;
+  color: #059669;
+  padding: 5px 10px;
+}
+
+.qms-copy-feedback-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #059669;
+}
+
+/* ── Connection Check Section ── */
+.qms-connection-check-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.qms-connection-desc {
+  font-size: 14px;
+  color: #475569;
+  margin: 0 0 8px 0;
+  line-height: 1.4;
+}
+
+.qms-connection-action-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.qms-btn-test-connection {
+  background: #FFFFFF;
+  border: 1.5px solid #0062D2;
+  color: #0062D2;
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 7px 18px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  flex-shrink: 0;
+}
+
+.qms-btn-test-connection:hover:not(:disabled) {
+  background: #EFF6FF;
+}
+
+.qms-btn-test-connection:focus-visible {
+  outline: 2px solid #0062D2;
+  outline-offset: 2px;
+}
+
+.qms-btn-test-connection:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.qms-connection-status {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+}
+
+.qms-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.qms-status-initial {
+  color: #64748B;
+  font-weight: 500;
+}
+
+.qms-status-running {
+  color: #0062D2;
+  font-weight: 500;
+}
+
+.qms-status-success {
+  color: #16A34A;
+  font-weight: 600;
+}
+
+.qms-status-failure {
+  color: #DC2626;
+  font-weight: 600;
+  align-items: flex-start;
+}
+
+.qms-failure-text-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qms-failure-title {
+  font-weight: 600;
+  font-size: 14px;
+  color: #DC2626;
+}
+
+.qms-failure-explanation {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: #7F1D1D;
+  line-height: 1.35;
+}
+
+/* ── Spinner Animation ── */
+.qms-spinner {
+  animation: qms-spin 1s linear infinite;
+}
+
+@keyframes qms-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+/* ── Internet is Optional Notice ── */
+.qms-optional-internet-notice {
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+.qms-optional-internet-notice .qms-notice-icon-wrap {
+  color: #0062D2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.qms-notice-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qms-notice-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0062D2;
+  line-height: 1.3;
+}
+
+/* ── Step 5: Administrator Styles ── */
+.qms-admin-badge-wrap {
+  margin-bottom: 12px;
+}
+
+.qms-admin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #475569;
+}
+
+.qms-admin-badge svg {
+  color: #64748B;
+}
+
+.qms-admin-username-group {
+  margin-bottom: 12px;
+}
+
+.qms-form-row-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 680px) {
+  .qms-form-row-2col {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
+.qms-password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.qms-password-input {
+  padding-right: 44px; /* Space for the toggle button */
+}
+
+.qms-btn-toggle-password {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  color: #64748B;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, background-color 0.15s ease;
+  height: 34px;
+  width: 34px;
+}
+
+.qms-btn-toggle-password:hover {
+  color: #0F172A;
+  background-color: #F1F5F9;
+}
+
+.qms-btn-toggle-password:focus-visible {
+  outline: 2px solid #0062D2;
+  outline-offset: 1px;
+}
+
+/* ── Password Requirements Card ── */
+.qms-password-requirements-card {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+}
+
+.qms-requirements-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1E293B;
+  line-height: 1.2;
+}
+
+.qms-requirements-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qms-requirement-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #64748B;
+  transition: color 0.15s ease;
+}
+
+.qms-requirement-item.is-met {
+  color: #16A34A;
+  font-weight: 500;
+}
+
+.qms-req-text {
+  line-height: 1.2;
+}
+
+/* ── Step 5: Security Notice ── */
+.qms-security-notice {
+  background: #F0F7FF;
+  border: 1px solid #BFDBFE;
+  border-radius: 8px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+.qms-security-notice .qms-notice-icon-wrap {
+  color: #0062D2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ── Client Role: Centralized Authentication Card ── */
+.qms-central-auth-card {
+  background: #FFFFFF;
+  border: 1.5px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 8px;
+  box-sizing: border-box;
+}
+
+.qms-central-auth-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #0062D2;
+}
+
+.qms-central-auth-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0;
+}
+
+.qms-central-auth-desc {
+  font-size: 14.5px;
+  color: #475569;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.qms-central-auth-desc code {
+  font-family: 'Consolas', 'Courier New', monospace;
+  background: #F1F5F9;
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: #0F172A;
+  font-size: 13.5px;
+}
+
+.qms-central-auth-subtext {
+  font-size: 13.5px;
+  color: #64748B;
+  line-height: 1.4;
+  margin-top: 4px;
+}
+
+/* ── Step 6: Review Setup Styles ── */
+.qms-review-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.qms-review-card {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.qms-review-card:hover {
+  border-color: #CBD5E1;
+}
+
+.qms-review-card-icon-wrap {
+  color: #0062D2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.qms-review-card-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qms-review-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.qms-review-card-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0;
+  line-height: 1.2;
+}
+
+.qms-review-edit-btn {
+  background: none;
+  border: none;
+  color: #0062D2;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-decoration: underline;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.qms-review-edit-btn:hover {
+  color: #004BB5;
+  background-color: #EFF6FF;
+}
+
+.qms-review-edit-btn:focus-visible {
+  outline: 2px solid #0062D2;
+  outline-offset: 1px;
+}
+
+.qms-review-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.qms-review-kv-row {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.qms-review-key {
+  color: #64748B;
+  font-weight: 500;
+  min-width: 105px;
+  flex-shrink: 0;
+}
+
+.qms-review-val {
+  color: #0F172A;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.qms-review-logo-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qms-review-logo-preview {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  border-radius: 4px;
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+}
+
+.qms-review-role-display {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qms-review-role-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0F172A;
+}
+
+.qms-review-role-desc {
+  font-size: 12.5px;
+  color: #64748B;
+  line-height: 1.3;
+}
+
+.qms-review-network-val {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.qms-review-address-url {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0F172A;
+  background: #F1F5F9;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.qms-review-network-badge-wrap {
+  display: inline-flex;
+}
+
+.qms-review-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  line-height: 1.3;
+}
+
+.qms-review-badge-success {
+  background: #DCFCE7;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
+}
+
+.qms-review-badge-failure {
+  background: #FEE2E2;
+  color: #B91C1C;
+  border: 1px solid #FECACA;
+}
+
+.qms-review-badge-neutral {
+  background: #F1F5F9;
+  color: #64748B;
+  border: 1px solid #E2E8F0;
+}
+
+.qms-review-admin-val {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qms-review-username {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0F172A;
+}
+
+.qms-review-subtext {
+  font-size: 12px;
+  font-weight: 400;
+  color: #64748B;
+}
+
+.qms-review-client-auth {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ── Step 6 Notice Box ── */
+.qms-review-notice {
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+}
+
+.qms-review-notice-icon {
+  color: #0062D2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.qms-review-notice-text {
+  font-size: 12.5px;
+  color: #1E3A8A;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+/* ── Complete Setup Button ── */
+.qms-btn-complete-setup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Step 7: Complete Screen Styles ── */
+.qms-step-nav-item.active.completed .qms-step-circle {
+  background: #22C55E;
+  color: #FFFFFF;
+  border-color: #22C55E;
+  box-shadow: 0 1px 3px rgba(34, 197, 94, 0.25);
+}
+
+.qms-step-nav-item.wizard-completed {
+  cursor: default !important;
+}
+
+.qms-step-complete-container {
+  display: flex;
+  flex-direction: column;
+}
+
+.qms-complete-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 4px 16px 16px;
+  box-sizing: border-box;
+  max-width: 540px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.qms-complete-icon-wrap {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: #F0FDF4;
+  border: 1.5px solid #BBF7D0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+  box-shadow: 0 2px 8px rgba(34, 197, 94, 0.12);
+}
+
+.qms-complete-heading {
+  font-size: 28px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0 0 6px 0;
+  line-height: 1.2;
+  outline: none;
+}
+
+.qms-complete-subheading {
+  font-size: 15px;
+  color: #64748B;
+  margin: 0 0 20px 0;
+  line-height: 1.4;
+}
+
+/* Summary Card */
+.qms-complete-summary-card {
+  width: 100%;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  padding: 14px 18px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+  text-align: left;
+}
+
+.qms-complete-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.qms-complete-key {
+  font-size: 13.5px;
+  color: #64748B;
+  font-weight: 500;
+  min-width: 95px;
+  flex-shrink: 0;
+}
+
+.qms-complete-val {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0F172A;
+  word-break: break-word;
+}
+
+.qms-complete-address-row {
+  align-items: center;
+}
+
+.qms-complete-address-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  padding: 3px 6px 3px 10px;
+  flex: 1;
+  max-width: 330px;
+  box-sizing: border-box;
+}
+
+.qms-complete-address-code {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 12.5px;
+  color: #0F172A;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Alert Box */
+.qms-complete-alert {
+  width: 100%;
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  border-radius: 8px;
+  padding: 10px 14px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  text-align: left;
+}
+
+.qms-complete-alert-icon {
+  color: #0062D2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.qms-complete-alert-text {
+  font-size: 13px;
+  font-weight: 500;
+  color: #1E3A8A;
+  line-height: 1.35;
+}
+
+/* Supporting Note */
+.qms-complete-supporting-note {
+  font-size: 12.5px;
+  color: #64748B;
+  line-height: 1.45;
+  text-align: left;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.qms-complete-supporting-note p {
+  margin: 0;
+}
+
+.qms-complete-launch-error {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: #DC2626;
+  font-weight: 500;
+}
+
+.qms-footer-hint {
+  font-size: 13px;
+  color: #64748B;
+  line-height: 1.3;
+}
+
+.qms-btn-launch-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Preserved Styles for Steps 6 to 7 (Clean Light Theme Adaptations) ── */
+.wizard-step {
+  display: flex;
+  flex-direction: column;
+}
+
+.step-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0 0 6px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.step-title i {
+  color: #0062D2;
+}
+
+.step-desc {
+  font-size: 14px;
+  color: #64748B;
+  margin: 0 0 24px 0;
+  line-height: 1.45;
+}
+
+/* Form layout */
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.form-group.full-width {
+  grid-column: span 2;
+}
+
+.form-group label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: 6px;
+}
+
+.required-label::after {
+  content: ' *';
+  color: #EF4444;
+}
+
+.form-control {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  font-size: 14px;
+  font-family: inherit;
+  box-sizing: border-box;
+  background: #FFFFFF;
+  color: #0F172A;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.form-control:focus {
+  border-color: #0062D2;
+  box-shadow: 0 0 0 3px rgba(0, 98, 210, 0.15);
+}
+
+.help-text {
+  font-size: 12px;
+  color: #64748B;
+  margin-top: 4px;
+}
+
+/* Logo dropzone */
+.logo-upload-container {
+  margin-top: 4px;
+}
+
+.logo-dropzone {
+  border: 2px dashed #CBD5E1;
+  border-radius: 8px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #F8FAFC;
+  position: relative;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.logo-dropzone input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+
+.logo-dropzone i {
+  font-size: 28px;
+  color: #0062D2;
+}
+
+.logo-dropzone span {
+  font-size: 14px;
+  font-weight: 500;
+  color: #334155;
+}
+
+.logo-dropzone small {
+  font-size: 12px;
+  color: #94A3B8;
+}
+
+.logo-preview-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  background: #F8FAFC;
+}
+
+.logo-preview-box img {
+  max-height: 50px;
+  max-width: 120px;
+  object-fit: contain;
+}
+
+.btn-remove-logo {
+  padding: 6px 12px;
+  background: #FEE2E2;
+  color: #991B1B;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Step 3: Role selector cards */
+.roles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.role-card {
+  border: 1.5px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  cursor: pointer;
+  background: #FFFFFF;
+  transition: all 0.15s ease;
+}
+
+.role-card:hover {
+  border-color: #93C5FD;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.role-card.selected {
+  border-color: #0062D2;
+  background: #EFF6FF;
+  box-shadow: 0 0 0 1px #0062D2;
+}
+
+.role-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  background: #F1F5F9;
+  color: #0062D2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.role-card.selected .role-icon {
+  background: #DBEAFE;
+}
+
+.role-content {
+  flex: 1;
+}
+
+.role-content h4 {
+  margin: 0 0 4px 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.role-content p {
+  margin: 0;
+  font-size: 12px;
+  color: #64748B;
+  line-height: 1.35;
+}
+
+.role-radio {
+  color: #94A3B8;
+  font-size: 16px;
+}
+
+.role-card.selected .role-radio {
+  color: #0062D2;
+}
+
+/* Step 4: Network configuration */
+.network-card {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 20px;
+}
+
+.lan-url-box {
+  background: #0F172A;
+  color: #38BDF8;
+  padding: 10px 14px;
+  border-radius: 6px;
+  font-family: 'Consolas', monospace;
+  font-size: 14px;
+}
+
+.test-connection-section {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.connection-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.test-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #EFF6FF;
+  color: #1E40AF;
+  border: 1px solid #BFDBFE;
+}
+
+/* Step 5: Password checklist */
+.password-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.check-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #64748B;
+}
+
+.check-item.valid {
+  color: #059669;
+  font-weight: 600;
+}
+
+.check-item i {
+  font-size: 14px;
+}
+
+/* Step 6: Summary table */
+.summary-card {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.summary-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.summary-table th, .summary-table td {
+  padding: 14px 18px;
+  text-align: left;
+  border-bottom: 1px solid #EDF2F7;
+  font-size: 14px;
+}
+
+.summary-table tr:last-child th, .summary-table tr:last-child td {
+  border-bottom: none;
+}
+
+.summary-table th {
+  color: #64748B;
+  font-weight: 600;
+  width: 35%;
+}
+
+.summary-table td {
+  color: #0F172A;
+}
+
+.role-badge {
+  display: inline-block;
+  background: #DBEAFE;
+  color: #1D4ED8;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.badge-success {
+  display: inline-block;
+  background: #D1FAE5;
+  color: #065F46;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Step 7: Complete */
+.complete-icon {
+  font-size: 56px;
+  color: #10B981;
+  margin-bottom: 16px;
+}
+
+.btn-launch-app {
+  background: #10B981;
+  color: #FFFFFF;
+  border: none;
+  font-size: 16px;
+  font-weight: 700;
+  padding: 14px 28px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 2px 6px rgba(16, 185, 129, 0.3);
+  transition: background-color 0.15s;
+}
+
+.btn-launch-app:hover {
+  background: #059669;
+}
+
+/* ── Responsive Reflow & Accessibility ── */
+@media (max-width: 860px) {
+  .qms-wizard-wrapper {
+    padding: 12px;
+  }
+  
+  .qms-wizard-container {
+    height: auto;
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+
+  .qms-wizard-layout {
+    flex-direction: column;
+  }
+
+  .qms-wizard-sidebar {
+    width: 100%;
+    min-width: 100%;
+    max-width: 100%;
+    border-right: none;
+    border-bottom: 1px solid #EDF2F7;
+    padding: 14px 18px;
+  }
+
+  .qms-sidebar-title {
+    margin-bottom: 10px;
+  }
+
+  .qms-step-nav-list {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 8px;
+    padding-bottom: 4px;
+  }
+
+  .qms-step-connector {
+    display: none;
+  }
+
+  .qms-wizard-sidebar-bottom {
+    display: none;
+  }
+
+  .qms-wizard-content-scroll {
+    padding: 20px;
+  }
+
+  .qms-wizard-footer {
+    padding: 14px 20px;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-group.full-width {
+    grid-column: span 1;
+  }
+}

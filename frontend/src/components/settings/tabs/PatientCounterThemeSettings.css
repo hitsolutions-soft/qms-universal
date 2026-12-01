@@ -1,0 +1,185 @@
+.patient-counter-theme-card {
+  margin-bottom: 16px;
+}
+
+.patient-counter-theme-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.patient-counter-theme-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.patient-counter-theme-preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  color: #0f172a;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.patient-counter-theme-preset.is-selected {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
+}
+
+.patient-counter-theme-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.25);
+}
+
+.patient-counter-theme-custom {
+  margin-top: 14px;
+}
+
+.patient-counter-theme-custom label {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.patient-counter-theme-custom-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.patient-counter-theme-custom-row input[type="color"] {
+  width: 48px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+}
+
+.patient-counter-theme-custom-row input[type="text"] {
+  width: 120px;
+  min-height: 40px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 0 10px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.patient-counter-theme-overrides {
+  margin-top: 14px;
+  color: #334155;
+  font-size: 0.92rem;
+}
+
+.patient-counter-theme-overrides ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.patient-counter-theme-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.patient-counter-theme-notice {
+  color: #047857;
+  font-weight: 700;
+}
+
+.patient-counter-theme-error {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.patient-counter-theme-preview-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+  margin-bottom: 8px;
+}
+
+.patient-counter-theme-preview {
+  position: relative;
+  height: 240px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  background: #0f172a;
+}
+
+.patient-counter-theme-preview .counter-patient-screen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.patient-counter-theme-preview .counter-patient-org {
+  min-height: 42px;
+  max-height: 52px;
+  padding: 6px 16px;
+}
+
+.patient-counter-theme-preview .counter-patient-org-name {
+  font-size: 15px;
+}
+
+.patient-counter-theme-preview .counter-patient-pane-caption {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.patient-counter-theme-preview .counter-patient-label,
+.patient-counter-theme-preview .counter-patient-ticket {
+  font-size: 48px;
+}
+
+.patient-counter-theme-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.patient-counter-theme-dialog {
+  width: min(520px, 100%);
+  background: #fff;
+  color: #0f172a;
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.2);
+}
+
+.patient-counter-theme-dialog h3 {
+  margin: 0 0 8px;
+}
+
+.patient-counter-theme-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+@media (max-width: 900px) {
+  .patient-counter-theme-layout {
+    grid-template-columns: 1fr;
+  }
+}

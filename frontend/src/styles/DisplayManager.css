@@ -1,0 +1,73 @@
+/* ==========================================================================
+   DISPLAY MANAGER — Enterprise Healthcare Display Management
+   ========================================================================== */
+
+.display-manager {
+  min-height: 100vh;
+  padding: 20px;
+  box-sizing: border-box;
+  font-family: var(--font-sans);
+  background: var(--bg-app);
+  color: var(--text-main);
+}
+
+.manager-header {
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  padding: 20px 24px;
+  margin-bottom: 20px;
+  box-shadow: var(--shadow-xs);
+}
+
+.manager-header h3 {
+  font-size: var(--text-xl);
+  font-weight: 800;
+  color: var(--text-main);
+  margin-bottom: 4px;
+}
+
+.manager-header p {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.display-content {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.displays-list {
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  padding: 16px;
+  box-shadow: var(--shadow-xs);
+  position: sticky;
+  top: 20px;
+}
+
+.displays-list h4 {
+  margin-bottom: 14px;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--text-main);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.displays-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+  .display-content {
+    grid-template-columns: 1fr;
+  }
+}

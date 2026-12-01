@@ -1,0 +1,83 @@
+HITZQMS - IBCC PESHAWAR BRANCH
+Version 1.0.24 - fresh-PC source/build candidate, 31 October 2026
+
+START HERE
+1. Extract this whole ZIP on your development Windows PC to a short path,
+   for example C:\HitzQMS-Peshawar.
+2. Node.js and npm must be installed. Internet is required for dependencies.
+3. Double-click BUILD_PESHAWAR_INSTALLER.bat.
+4. After BUILD FINISHED, open dist-installer. The expected file is:
+   HitzQMS-IBCC-Peshawar-1.0.24-x64.exe
+5. Test that installer on a fresh Windows test PC or VM before handover.
+   If building fails, send the first error. Do not deploy an older EXE.
+
+SAFE SIDE-BY-SIDE DEVELOPMENT (Branch 1 already installed)
+Use this when Branch 1 QMS is running on port 5000 / PostgreSQL 5433 and you
+must not touch its ProgramData, credentials, or cloud sync.
+  npm install
+  cd backend && npm install && cd ..
+  cd frontend && npm install && cd ..
+  npm run dev:peshawar:init-db
+  npm run dev:peshawar
+Isolated defaults: HTTP 5100, PostgreSQL 5434, database hospital_qms_peshawar_dev,
+runtime under .peshawar-dev\ (never C:\ProgramData\HospitalQMS).
+Cloud sync stays disabled unless you explicitly set QMS_PESHAWAR_CLOUD_PROVISION=1
+with a NEW Peshawar-only Supabase project (never Branch 1 credentials).
+Do NOT use npm run electron:dev while Branch 1 owns port 5000.
+
+THIS ZIP IS SOURCE CODE + A BUILD BAT, NOT A READY-BUILT INSTALLER.
+The BAT builds; it does not install or start QMS.
+Windows installer compilation and runtime have not been verified here.
+
+WHAT WAS PREPARED
+- Merged supplied v1.0.23 frontend/backend source updates.
+- Integrated separate login-lockout settings and ticket-number reset patches.
+- Preserved root packaging configuration, included login settings HTML.
+- Normal ticket print submission requests two copies; calibration tests one.
+- New fresh-only migration sets IBCC Peshawar Branch and manual calling.
+- Fresh database creates a new branch identity, with no imported users/tickets.
+- Existing QMS data/configuration blocks this fresh-only installer.
+
+INSTALLATION CHECKLIST
+Select main-server mode on the fresh server and complete administrator setup.
+Confirm organization branding and create new branch departments/devices/users.
+Keep Branch 1 source, database, runtime files and credentials separate.
+Do not run old Branch 1 update BATs on this installation/source.
+If the installer detects existing data, do not delete a database to bypass it.
+Test transfer keeping original number, manual next-call, pending clear with
+report history, numbering reset, login lockout, two-copy 80mm printing, display
+layouts and video playback through multiple loops before handover.
+Test all required counters simultaneously and LAN/Wi-Fi links onsite.
+This package does not certify ten-counter performance or repair router isolation.
+
+VIDEO TOOLS - SEPARATE REQUIREMENT
+FFmpeg and FFprobe are not bundled. Video processing expects:
+C:\QMS-VideoTools\ffmpeg.exe
+C:\QMS-VideoTools\ffprobe.exe
+Install and test these on the main server before uploading videos.
+
+SUPABASE - PESHAWAR-ONLY SETUP
+Local PostgreSQL remains the authoritative database.
+Use a NEW Supabase project (never Branch 1 credentials).
+Full steps: open SUPABASE_PESHAWAR_CONNECT.txt
+  npm run peshawar:supabase:init
+  (edit .peshawar-dev\runtime\supabase.env — do not paste secrets in chat)
+  npm run peshawar:supabase:migrate
+  npm run peshawar:supabase:connect
+  npm run peshawar:supabase:connect -- --enable
+Do not paste service_role / DB passwords into chat.
+
+VALIDATION PERFORMED ON THIS REBUILT SOURCE
+- Production frontend build passed with existing lint warnings.
+- All 34 migrations passed in an isolated PGlite PostgreSQL engine.
+- Fresh branding, new branch identity, zero users/tickets, manual calling checked.
+- Issue, complete, restart numbering and issue again retained both ticket records.
+- Isolated pending-clear, sync retry/acknowledgement and print submission tests passed.
+- JavaScript syntax and required build input checks passed.
+- Basic scan found no .env/runtime credentials files or embedded JWT/secret-key tokens.
+Execution logs are in verification-results.
+
+LIMITATIONS
+PGlite/mock tests do not replace Windows PostgreSQL/Electron testing.
+Windows EXE/NSIS compilation, real printer output, live Supabase sync, network
+reachability and multi-counter load have not been validated here.

@@ -1,0 +1,27 @@
+HitzQMS — IBCC Lahore Branch Packaging & QMS-Dev Reference
+==========================================================
+
+Development Environment (QMS Development / QMS-Dev)
+  See START_HERE_QMS_DEV.txt for full QMS-Dev setup instructions.
+  Start QMS-Dev:
+    npm start
+    (or: npm run dev:qms)
+  Init DB only:
+    npm run dev:qms:init-db
+
+IBCC Lahore Branch Operational Installer (Production Build)
+  npm run dist:lahore
+  Artifact:    dist-installer-v2\HitzQMS-IBCC-Lahore-Setup-v2.0.0-x64.exe
+  ProgramData: C:\ProgramData\HospitalQMS-IBCC-Lahore
+  AppId:       com.hitzqms.ibcc.lahore
+
+Isolation & Sync Architecture
+  - QMS-Dev HTTP 5200 / PostgreSQL 5435 (never touches Branch 1 or Peshawar ProgramData)
+  - Branch software uses local PostgreSQL + DPAPI-authenticated Head Office HTTPS sync
+  - Direct Supabase SDK/env credentials are scrubbed and disallowed in branch software
+
+Verification
+  npm run test:lahore-isolation
+  npm run test:lahore-setup-cloud-status
+  npm run test:lahore-sync
+  node tests/supabaseEnvScrubbing.test.js

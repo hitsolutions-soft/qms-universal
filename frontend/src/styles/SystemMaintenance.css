@@ -1,0 +1,334 @@
+/* ==========================================================================
+   SYSTEM MAINTENANCE — Enterprise Healthcare Design System
+   System health diagnostics, database backup/restore, log viewer, cleanup tools
+   ========================================================================== */
+
+.system-maintenance-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--font-sans);
+  color: var(--text-main);
+  padding-bottom: 24px;
+}
+
+/* ==========================================================================
+   1. HEADER SECTION & STATUS BAR
+   ========================================================================== */
+.maintenance-header-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-card);
+  padding: 14px 20px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-xs);
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.header-text-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 280px;
+}
+
+.header-icon-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: #eff6ff;
+  color: var(--primary);
+  border: 1px solid #bfdbfe;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.header-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.page-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--text-main);
+}
+
+.version-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: var(--secondary-light);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+}
+
+.page-subtitle {
+  margin: 2px 0 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.header-right-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.header-status-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  background: var(--status-active-bg);
+  color: #059669;
+  border: 1px solid var(--status-active-border);
+}
+
+/* ==========================================================================
+   2. SYSTEM HEALTH STATS GRID (4 CARDS)
+   ========================================================================== */
+.maint-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.maint-kpi-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-shadow: var(--shadow-xs);
+  transition: var(--transition-fast);
+}
+
+.maint-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+.maint-kpi-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.maint-kpi-card.blue .maint-kpi-icon { background: #e0f2fe; color: var(--primary); }
+.maint-kpi-card.green .maint-kpi-icon { background: var(--status-active-bg); color: var(--status-active); }
+.maint-kpi-card.amber .maint-kpi-icon { background: var(--status-warning-bg); color: var(--status-warning); }
+.maint-kpi-card.purple .maint-kpi-icon { background: #f3e8ff; color: #7c3aed; }
+
+.maint-kpi-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.maint-kpi-label {
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.maint-kpi-val {
+  font-size: var(--text-xl);
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.maint-kpi-sub {
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   3. MAINTENANCE MODULES & TOOLS GRID
+   ========================================================================== */
+.maint-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.maint-tool-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  padding: 16px 20px;
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.maint-tool-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.maint-tool-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: #f0f9ff;
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.maint-tool-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.maint-tool-desc {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: 1.4;
+  margin: 0;
+}
+
+.maint-tool-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.btn-maint-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  height: var(--btn-height);
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: white;
+  font-weight: 600;
+  font-size: var(--text-xs);
+  border: none;
+  cursor: pointer;
+  transition: var(--transition-fast);
+  font-family: inherit;
+}
+
+.btn-maint-action:hover {
+  background: var(--primary-hover);
+}
+
+.btn-maint-action.secondary {
+  background: var(--secondary-light);
+  color: var(--secondary);
+  border: 1px solid var(--border-color);
+}
+
+.btn-maint-action.secondary:hover {
+  background: var(--border-color);
+  color: var(--secondary-hover);
+}
+
+.btn-maint-action.danger {
+  background: var(--status-danger);
+  color: white;
+}
+
+.btn-maint-action.danger:hover {
+  background: #dc2626;
+}
+
+/* Log Terminal Box */
+.maint-terminal-card {
+  background: #0b1329;
+  border-radius: var(--radius-md);
+  border: 1px solid #1e293b;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: #070d1e;
+  border-bottom: 1px solid #1e293b;
+  color: #94a3b8;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.terminal-log-output {
+  padding: 14px 16px;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: #cbd5e1;
+  background: #0b1329;
+  max-height: 240px;
+  overflow-y: auto;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+/* ==========================================================================
+   4. RESPONSIVE MEDIA QUERIES
+   ========================================================================== */
+@media (max-width: 1200px) {
+  .maint-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .maint-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .maintenance-header-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .maint-tools-grid {
+    grid-template-columns: 1fr;
+  }
+}

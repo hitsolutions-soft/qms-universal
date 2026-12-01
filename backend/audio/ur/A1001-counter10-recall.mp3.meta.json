@@ -1,0 +1,32 @@
+{
+  "ticketNumber": "A1001",
+  "counterNumber": "10",
+  "isRecall": true,
+  "segmentOrder": [
+    "phrase_once_again.mp3",
+    "phrase_ticket_number.mp3",
+    "letter_A.mp3",
+    "digit_1.mp3",
+    "digit_0.mp3",
+    "digit_0.mp3",
+    "digit_1.mp3",
+    "phrase_to_counter.mp3",
+    "digit_10.mp3",
+    "phrase_tashreef.mp3"
+  ],
+  "joinOrder": [
+    "phrase_once_again.mp3",
+    "phrase_ticket_number.mp3",
+    "letter_A.mp3",
+    "digit_1.mp3",
+    "digit_0.mp3",
+    "digit_0.mp3",
+    "digit_1.mp3",
+    "phrase_to_counter.mp3",
+    "digit_10.mp3",
+    "phrase_tashreef.mp3"
+  ],
+  "segmentFingerprint": "362FF5C36BCC54DB4CCD54D5AD901D4567CD68CAE2B69DD5B0EFBF84E4F4EFE1",
+  "composedAt": "2026-11-08T10:17:18.371Z",
+  "sourcePack": "backend/audio/ur/segments"
+}
