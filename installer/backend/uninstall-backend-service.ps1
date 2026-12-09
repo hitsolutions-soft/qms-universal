@@ -1,17 +1,18 @@
 # ==============================================================================
-# HitzQMS IBCC Lahore -- Automated Backend Service Uninstallation
-# Stops and removes only the Lahore unattended backend task and firewall rules.
+# HitzQMS Universal -- Automated Backend Service Uninstallation
+# Stops and removes the unattended backend task and firewall rules.
+# Preserves all database files, credentials, vaults, and runtime data.
 # ==============================================================================
 [CmdletBinding()]
 param(
-    [string]$TaskName = "HospitalQMS-IBCC-Lahore-Backend",
-    [string]$RuntimeConfigPath = "C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json"
+    [string]$TaskName = "HitzQMS-Backend",
+    [string]$RuntimeConfigPath = "C:\ProgramData\HitzQMS\qms-runtime.json"
 )
 
 $ErrorActionPreference = "Continue"
 
 Write-Host "================================================================="
-Write-Host "HitzQMS -- Stopping and removing the Lahore backend service task and rules"
+Write-Host "HitzQMS -- Stopping and removing the backend service task and rules"
 Write-Host "================================================================="
 
 # 1. Stop task if running
@@ -30,18 +31,33 @@ try {
     } catch {}
 }
 
-# 3. Remove Windows Firewall rules specifically for Lahore HTTP port
+# 3. Stop lingering wrapper/backend processes strictly belonging to this installation
 try {
-    $lahorePort = 5200
+    $progDir = Split-Path -Parent $RuntimeConfigPath
+    if (-not $progDir) { $progDir = "C:\ProgramData\HitzQMS" }
+    $progNorm = ([System.IO.Path]::GetFullPath($progDir)).TrimEnd('\').ToLowerInvariant().Replace('/', '\')
+    $procs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $cmd = if ($_.CommandLine) { $_.CommandLine.ToLowerInvariant().Replace('/', '\') } else { '' }
+        $isWrap = ($cmd -match 'start-backend-service\.bat') -or ($cmd -match 'backend\\server\.js')
+        $isWrap -and ($cmd.Contains($progNorm + '\') -or $cmd -match '\\hitzqms\\')
+    }
+    foreach ($p in @($procs)) {
+        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+} catch {}
+
+# 4. Remove Windows Firewall rules specifically for HitzQMS Universal
+try {
+    $qmsPort = 5200
     if (Test-Path $RuntimeConfigPath) {
         try {
             $rt = Get-Content $RuntimeConfigPath -Raw | ConvertFrom-Json
-            if ($rt -and $rt.serverPort) { $lahorePort = [int]$rt.serverPort }
+            if ($rt -and $rt.serverPort) { $qmsPort = [int]$rt.serverPort }
         } catch {}
     }
-    Remove-NetFirewallRule -DisplayName "HitzQMS IBCC Lahore Backend*" -ErrorAction SilentlyContinue | Out-Null
-    Remove-NetFirewallRule -DisplayName "HitzQMS IBCC Lahore LAN Discovery*" -ErrorAction SilentlyContinue | Out-Null
-    Write-Host "Removed HitzQMS Lahore backend Windows Firewall rule for port $lahorePort."
+    Remove-NetFirewallRule -DisplayName "HitzQMS Backend*" -ErrorAction SilentlyContinue | Out-Null
+    Remove-NetFirewallRule -DisplayName "HitzQMS LAN Discovery*" -ErrorAction SilentlyContinue | Out-Null
+    Write-Host "Removed HitzQMS backend Windows Firewall rules (port $qmsPort)."
 } catch {}
 
 Write-Host "Backend service task and firewall unregistration completed."

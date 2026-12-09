@@ -1,0 +1,265 @@
+/**
+ * HitzQMS Universal Version 2.0.0 Windows NSIS installer build.
+ * Acquires build lock, runs preflight checks, builds frontend, runs electron-builder,
+ * verifies HitzQMS-Setup-v2.0.0-x64.exe artifact, writes manifest, and releases lock.
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
+
+const root = path.resolve(__dirname, '..');
+const lockPath = path.join(root, 'scratch', 'universal-build.lock');
+const outDir = path.join(root, 'dist-installer-v2');
+const expectedName = 'HitzQMS-Setup-v2.0.0-x64.exe';
+const FORBIDDEN_PESHAWAR_REF = 'gyfhbulsjpzbretqykjy';
+
+function die(msg, code = 1) {
+  console.error(msg);
+  process.exit(code);
+}
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function acquireLock() {
+  const dir = path.dirname(lockPath);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  if (fs.existsSync(lockPath)) {
+    let existing = {};
+    try {
+      existing = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+    } catch (_) {}
+    if (existing.pid && pidAlive(existing.pid) && existing.pid !== process.pid) {
+      die(
+        `Build locked by pid=${existing.pid} since ${existing.startedAt || '?'}. ` +
+          `Wait for it to finish or delete only if stale: ${lockPath}`
+      );
+    }
+  }
+  fs.writeFileSync(
+    lockPath,
+    JSON.stringify(
+      {
+        pid: process.pid,
+        host: os.hostname(),
+        startedAt: new Date().toISOString(),
+        version: '2.0.0',
+        branch: 'universal',
+      },
+      null,
+      2
+    )
+  );
+}
+
+function releaseLock() {
+  try {
+    if (!fs.existsSync(lockPath)) return;
+    const cur = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+    if (cur.pid === process.pid) fs.unlinkSync(lockPath);
+  } catch (_) {}
+}
+
+function run(cmd, args, opts = {}) {
+  console.log(`> ${cmd} ${args.join(' ')}`);
+  const r = spawnSync(cmd, args, {
+    cwd: root,
+    stdio: 'inherit',
+    shell: true,
+    env: { ...process.env, PUPPETEER_SKIP_DOWNLOAD: 'true', GENERATE_SOURCEMAP: 'false' },
+    ...opts,
+  });
+  if (r.status !== 0) die(`Command failed (${r.status}): ${cmd} ${args.join(' ')}`);
+}
+
+function sha256File(filePath) {
+  const hash = crypto.createHash('sha256');
+  hash.update(fs.readFileSync(filePath));
+  return hash.digest('hex').toUpperCase();
+}
+
+function preflight() {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  if (pkg.name !== 'queue-management-system') die(`package.json name must be queue-management-system (got ${pkg.name})`);
+  if (pkg.version !== '2.0.0') die('package.json version must be 2.0.0');
+  if (pkg.qmsBranch !== 'universal') die(`package.json qmsBranch must be universal (got ${pkg.qmsBranch})`);
+  if (!pkg.build || pkg.build.appId !== 'com.hitzqms.universal') {
+    die(`package.json build.appId must be com.hitzqms.universal (got ${pkg.build && pkg.build.appId})`);
+  }
+  if ((pkg.build.directories || {}).output !== 'dist-installer-v2') {
+    die('package.json build.directories.output must be dist-installer-v2');
+  }
+  const artifact = (pkg.build.nsis && pkg.build.nsis.artifactName) || '';
+  if (artifact !== 'HitzQMS-Setup-v${version}-x64.${ext}') {
+    die(`nsis.artifactName must be HitzQMS-Setup-v\${version}-x64.\${ext} (got ${artifact})`);
+  }
+  const shortcut = (pkg.build.nsis && pkg.build.nsis.shortcutName) || '';
+  if (/Lahore|Peshawar|IBCC/i.test(shortcut) || shortcut !== 'HitzQMS') {
+    die(`nsis.shortcutName must be HitzQMS (got ${shortcut})`);
+  }
+  if (/Lahore|Peshawar|IBCC/i.test(pkg.description || '')) {
+    die(`package.json description must be universal (got ${pkg.description})`);
+  }
+
+  const hooks = fs.readFileSync(path.join(root, 'installer', 'nsis', 'installer-hooks.nsh'), 'utf8');
+  if (!hooks.includes('$APPDATA\\HitzQMS') || !hooks.includes('com.hitzqms.universal')) {
+    die('installer-hooks.nsh must target universal $APPDATA\\HitzQMS and com.hitzqms.universal');
+  }
+  if (/IBCC|Lahore|HospitalQMS-IBCC/i.test(hooks)) {
+    die('installer-hooks.nsh still contains Lahore/IBCC-specific references');
+  }
+
+  const orch = fs.readFileSync(path.join(root, 'installer', 'nsis', 'install-orchestrator.ps1'), 'utf8');
+  if (!orch.includes('C:\\ProgramData\\HitzQMS') || !orch.includes('HitzQMS-PostgreSQL') || !orch.includes('HitzQMS-Backend')) {
+    die('install-orchestrator.ps1 must use universal C:\\ProgramData\\HitzQMS, HitzQMS-PostgreSQL, and HitzQMS-Backend');
+  }
+  if (/IBCC|Lahore|HospitalQMS-IBCC/i.test(orch)) {
+    die('install-orchestrator.ps1 still contains Lahore/IBCC-specific references');
+  }
+
+  const pgInstall = fs.readFileSync(path.join(root, 'installer', 'postgresql', 'install-pg.ps1'), 'utf8');
+  if (!pgInstall.includes('C:\\ProgramData\\HitzQMS\\pgdata') || !pgInstall.includes('HitzQMS-PostgreSQL')) {
+    die('install-pg.ps1 defaults must target C:\\ProgramData\\HitzQMS\\pgdata and HitzQMS-PostgreSQL');
+  }
+  if (/HospitalQMS-IBCC-Lahore|IBCC Lahore/i.test(pgInstall)) {
+    die('install-pg.ps1 still contains Lahore/IBCC-specific references');
+  }
+
+  const backendInstall = fs.readFileSync(path.join(root, 'installer', 'backend', 'install-backend-service.ps1'), 'utf8');
+  if (!backendInstall.includes('HitzQMS-Backend') || /HospitalQMS-IBCC-Lahore|IBCC Lahore/i.test(backendInstall)) {
+    die('install-backend-service.ps1 must use universal HitzQMS-Backend and contain no Lahore/IBCC references');
+  }
+
+  const startBat = fs.readFileSync(path.join(root, 'installer', 'backend', 'start-backend-service.bat'), 'utf8');
+  if (!startBat.includes('C:\\ProgramData\\HitzQMS') || /HospitalQMS-IBCC-Lahore|ibcc-lahore|QMS_LAHORE_PRODUCT/i.test(startBat)) {
+    die('start-backend-service.bat must use universal C:\\ProgramData\\HitzQMS and contain no Lahore references');
+  }
+
+  const blob = JSON.stringify(pkg) + hooks + orch;
+  if (blob.toLowerCase().includes(FORBIDDEN_PESHAWAR_REF)) {
+    die('Forbidden branch Supabase project ref present in build inputs');
+  }
+
+  console.log('QMS Universal build preflight OK');
+  return pkg;
+}
+
+process.on('exit', releaseLock);
+process.on('SIGINT', () => {
+  releaseLock();
+  process.exit(130);
+});
+process.on('SIGTERM', () => {
+  releaseLock();
+  process.exit(143);
+});
+
+acquireLock();
+preflight();
+
+let ebOutDir = outDir;
+let tempStageDir = null;
+if (fs.existsSync(outDir)) {
+  const probe = path.join(outDir, '.write-probe');
+  try {
+    fs.writeFileSync(probe, 'ok');
+    fs.unlinkSync(probe);
+  } catch (e) {
+    die(`dist-installer-v2 is locked/unwritable (${e.message}). Close other builds and retry.`);
+  }
+  for (const name of ['builder-effective-config.yaml', 'builder-debug.yml']) {
+    const p = path.join(outDir, name);
+    try {
+      if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true });
+    } catch (e) {
+      die(`Could not clear stale ${name}: ${e.message}.`);
+    }
+  }
+  for (const name of ['win-unpacked', 'win-unpacked.tmp']) {
+    const p = path.join(outDir, name);
+    if (fs.existsSync(p)) {
+      try {
+        fs.rmSync(p, { recursive: true, force: true });
+      } catch (_) {
+        if (name === 'win-unpacked') {
+          tempStageDir = path.join(os.tmpdir(), `hitzqms-nsis-stage-${process.pid}`);
+          fs.mkdirSync(tempStageDir, { recursive: true });
+          ebOutDir = tempStageDir;
+          console.warn(`Warning: ${p} is locked by host process; staging build cleanly in ${tempStageDir}.`);
+        } else {
+          console.warn(`Warning: could not remove leftover ${p} (locked by host process); continuing.`);
+        }
+      }
+    }
+  }
+} else {
+  fs.mkdirSync(outDir, { recursive: true });
+}
+
+run('npm', ['run', 'build:frontend']);
+const electronDistDir = path.join(root, 'node_modules', 'electron', 'dist');
+const ebArgs = ['electron-builder', '--win', 'nsis'];
+if (fs.existsSync(path.join(electronDistDir, 'electron.exe'))) {
+  ebArgs.push('-c.electronDist=node_modules/electron/dist');
+}
+if (ebOutDir !== outDir) {
+  ebArgs.push(`-c.directories.output=${ebOutDir}`);
+}
+run('npx', ebArgs);
+
+if (ebOutDir !== outDir) {
+  for (const f of fs.readdirSync(ebOutDir)) {
+    if (f === 'win-unpacked' || f === 'win-unpacked.tmp' || f.endsWith('.nsis.7z')) continue;
+    const src = path.join(ebOutDir, f);
+    const dst = path.join(outDir, f);
+    if (fs.statSync(src).isFile()) {
+      fs.copyFileSync(src, dst);
+    }
+  }
+  console.log(`Copied built artifacts from ${ebOutDir} -> ${outDir}`);
+}
+
+const artifact = path.join(outDir, expectedName);
+if (!fs.existsSync(artifact)) {
+  die(`Expected artifact missing: ${artifact}`);
+}
+
+const st = fs.statSync(artifact);
+const digest = sha256File(artifact);
+const manifest = {
+  product: 'HitzQMS',
+  packageName: 'queue-management-system',
+  version: '2.0.0',
+  displayVersion: 'Version 2',
+  branch: 'universal',
+  appId: 'com.hitzqms.universal',
+  programData: 'HitzQMS',
+  serviceName: 'HitzQMS-PostgreSQL',
+  backendTaskName: 'HitzQMS-Backend',
+  artifact: expectedName,
+  path: artifact,
+  sizeBytes: st.size,
+  mtime: st.mtime.toISOString(),
+  sha256: digest,
+  builtAt: new Date().toISOString(),
+  host: os.hostname(),
+};
+fs.writeFileSync(path.join(outDir, 'release-manifest.json'), JSON.stringify(manifest, null, 2));
+const clientToolsDir = path.join(root, 'scripts', 'client-tools');
+if (fs.existsSync(clientToolsDir)) {
+  fs.writeFileSync(path.join(clientToolsDir, 'release-manifest.json'), JSON.stringify(manifest, null, 2));
+}
+
+console.log('BUILD OK');
+console.log(JSON.stringify(manifest, null, 2));
+releaseLock();

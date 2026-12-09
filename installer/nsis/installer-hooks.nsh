@@ -1,14 +1,15 @@
 ; ==============================================================================
-; HitzQMS IBCC Lahore — NSIS Installer & Uninstaller Custom Hooks
+; HitzQMS Universal — NSIS Installer & Uninstaller Custom Hooks
 ; Supports: Fresh Main Server | Upgrade Existing Main Server |
 ;           Main Server + Local Workstation | Workstation | Repair
 ; Protects existing ProgramData databases/config — never deletes them to proceed.
-; Public product: HitzQMS. IBCC Lahore ProgramData: HospitalQMS-IBCC-Lahore (never Branch 1 / Peshawar HospitalQMS).
+; Universal ProgramData root: C:\ProgramData\HitzQMS
 ; ==============================================================================
 
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
 !include "WordFunc.nsh"
+!include "updater-hooks.nsh"
 !insertmacro VersionCompare
 !insertmacro WordFind
 
@@ -52,19 +53,19 @@ Var QmsDetectSummary
   StrCpy $QmsDetectSummary ""
 
   ; With SetShellVarContext all, $APPDATA == C:\ProgramData
-  ${If} ${FileExists} "$APPDATA\HospitalQMS-IBCC-Lahore\pgdata\PG_VERSION"
+  ${If} ${FileExists} "$APPDATA\HitzQMS\pgdata\PG_VERSION"
     StrCpy $QmsHasPgData "1"
     StrCpy $QmsDetectSummary "pgdata "
   ${EndIf}
 
-  ${If} ${FileExists} "$APPDATA\HospitalQMS-IBCC-Lahore\qms-runtime.json"
+  ${If} ${FileExists} "$APPDATA\HitzQMS\qms-runtime.json"
     StrCpy $QmsHasRuntime "1"
     StrCpy $QmsDetectSummary "$QmsDetectSummary qms-runtime.json "
   ${EndIf}
 
-  ${If} ${FileExists} "$APPDATA\HospitalQMS-IBCC-Lahore\installation-mode.txt"
+  ${If} ${FileExists} "$APPDATA\HitzQMS\installation-mode.txt"
     StrCpy $QmsHasInstallModeFile "1"
-    FileOpen $0 "$APPDATA\HospitalQMS-IBCC-Lahore\installation-mode.txt" r
+    FileOpen $0 "$APPDATA\HitzQMS\installation-mode.txt" r
     FileRead $0 $1 32
     FileClose $0
     ${If} $1 == "client$\r$\n"
@@ -102,7 +103,7 @@ Var QmsDetectSummary
   File "/oname=$PLUGINSDIR\resolve-installed-version.ps1" "${PROJECT_DIR}\installer\nsis\resolve-installed-version.ps1"
 
   DetailPrint "Resolving installed HitzQMS version (registry HKLM/HKCU 32/64 + living binaries)..."
-  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$PLUGINSDIR\resolve-installed-version.ps1" -InstallerVersion "${VERSION}" -AppId "com.hitzqms.ibcc.lahore" -UninstallAppKey "${UNINSTALL_APP_KEY}" -ClearStaleRuntimeVersion -BackupDir "C:\ProgramData\HospitalQMS-IBCC-Lahore\version-check-backups"'
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$PLUGINSDIR\resolve-installed-version.ps1" -InstallerVersion "${VERSION}" -AppId "com.hitzqms.universal" -UninstallAppKey "${UNINSTALL_APP_KEY}" -RuntimePath "C:\ProgramData\HitzQMS\qms-runtime.json" -ClearStaleRuntimeVersion -BackupDir "C:\ProgramData\HitzQMS\version-check-backups"'
   Pop $0
   Pop $QmsVersionResolveLine
 
@@ -114,7 +115,7 @@ Var QmsDetectSummary
       ${VersionCompare} "$QmsExistingVersion" "${VERSION}" $QmsVersionCompareResult
       ; 1 = existing > installer (downgrade)
       ${If} $QmsVersionCompareResult == 1
-        MessageBox MB_ICONSTOP|MB_OK "HitzQMS Setup ${VERSION} cannot install over a newer installation ($QmsExistingVersion).$\r$\n$\r$\nA genuine registered install was detected (uninstall registry + application binaries).$\r$\nSource: $QmsVersionResolveSource$\r$\n$\r$\nDowngrade/overwrite is blocked to protect the working system and hospital data.$\r$\n$\r$\nUninstall the newer version fully, then retry — or install on a clean machine.$\r$\n$\r$\nExisting databases were NOT modified."
+        MessageBox MB_ICONSTOP|MB_OK "HitzQMS Setup ${VERSION} cannot install over a newer installation ($QmsExistingVersion).$\r$\n$\r$\nA genuine registered install was detected (uninstall registry + application binaries).$\r$\nSource: $QmsVersionResolveSource$\r$\n$\r$\nDowngrade/overwrite is blocked to protect the working system and organization data.$\r$\n$\r$\nUninstall the newer version fully, then retry — or install on a clean machine.$\r$\n$\r$\nExisting databases were NOT modified."
         Abort
       ${EndIf}
     ${EndIf}
@@ -133,7 +134,7 @@ Function QmsShowInstallMode
   SetShellVarContext all
 
   ${If} ${Silent}
-    ; Silent defaults: upgrade if pgdata, else fresh server (combined off unless /D=COMBINED)
+    ; Silent defaults: upgrade if pgdata, else fresh server
     ${If} $QmsHasPgData == "1"
       StrCpy $QmsInstallAction "upgrade_server"
       StrCpy $QmsInstallRole "server"
@@ -152,7 +153,7 @@ Function QmsShowInstallMode
     Abort
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 0 100% 16u "Universal installer. Choose a SAFE action. Databases under C:\ProgramData\HospitalQMS-IBCC-Lahore are never deleted by Setup."
+  ${NSD_CreateLabel} 0 0 100% 16u "HitzQMS Universal Installer. Choose a SAFE action. Databases under C:\ProgramData\HitzQMS are never deleted by Setup."
   Pop $0
 
   ${If} $QmsHasPgData == "1"
@@ -195,14 +196,13 @@ Function QmsShowInstallMode
   ${If} $QmsHasPgData == "1"
     EnableWindow $QmsRadioFreshServer 0
     EnableWindow $QmsRadioWorkstation 0
-    ${NSD_Check} $QmsRadioCombined
+    ${NSD_Check} $QmsRadioUpgradeServer
     StrCpy $QmsInstallAction "upgrade_server"
     StrCpy $QmsInstallRole "server"
-    StrCpy $QmsLocalWorkstation "1"
+    StrCpy $QmsLocalWorkstation "0"
   ${Else}
     EnableWindow $QmsRadioUpgradeServer 0
     ${If} $QmsHasRuntime == "1"
-      ; Prefer combined when runtime-only server markers exist; workstation still available
       ${NSD_Check} $QmsRadioCombined
       StrCpy $QmsInstallAction "fresh_server"
       StrCpy $QmsInstallRole "server"
@@ -223,7 +223,7 @@ Function QmsLeaveInstallMode
   ${NSD_GetState} $QmsRadioFreshServer $0
   ${If} $0 == ${BST_CHECKED}
     ${If} $QmsHasPgData == "1"
-      MessageBox MB_ICONSTOP|MB_OK "Fresh Main Server is not available because an existing database was found at:$\r$\nC:\ProgramData\HospitalQMS-IBCC-Lahore\pgdata$\r$\n$\r$\nChoose Upgrade, Main Server + Local Workstation, or cancel. Existing data was NOT deleted."
+      MessageBox MB_ICONSTOP|MB_OK "Fresh Main Server is not available because an existing database was found at:$\r$\nC:\ProgramData\HitzQMS\pgdata$\r$\n$\r$\nChoose Upgrade, Main Server + Local Workstation, or cancel. Existing data was NOT deleted."
       Abort
     ${EndIf}
     StrCpy $QmsInstallAction "fresh_server"
@@ -238,7 +238,7 @@ Function QmsLeaveInstallMode
       MessageBox MB_ICONSTOP|MB_OK "Upgrade Existing Main Server requires an existing pgdata directory. None was found. Choose Fresh Main Server instead."
       Abort
     ${EndIf}
-    MessageBox MB_ICONEXCLAMATION|MB_YESNO "Upgrade will preserve the existing database under:$\r$\nC:\ProgramData\HospitalQMS-IBCC-Lahore\pgdata$\r$\n$\r$\nA configuration backup will be created first. Compatible migrations may run.$\r$\n$\r$\nConfirm this is the intended Main Server for this branch (do not use this to alter an unrelated production system).$\r$\n$\r$\nContinue with safe upgrade?" IDYES qms_upgrade_ok
+    MessageBox MB_ICONEXCLAMATION|MB_YESNO "Upgrade will preserve the existing database under:$\r$\nC:\ProgramData\HitzQMS\pgdata$\r$\n$\r$\nA configuration and database backup will be created first. Compatible migrations will run automatically.$\r$\n$\r$\nContinue with safe upgrade?" IDYES qms_upgrade_ok
       Abort
     qms_upgrade_ok:
     StrCpy $QmsInstallAction "upgrade_server"
@@ -281,7 +281,6 @@ Function QmsLeaveInstallMode
       StrCpy $QmsInstallRole "server"
       StrCpy $QmsLocalWorkstation "0"
     ${ElseIf} $QmsHasRuntime == "1"
-      ; Runtime-only repair → reinstall app as workstation-capable client without wiping runtime
       StrCpy $QmsInstallAction "repair_workstation"
       StrCpy $QmsInstallRole "client"
       StrCpy $QmsLocalWorkstation "0"
@@ -303,19 +302,15 @@ FunctionEnd
 
 !macro customInstall
   SetShellVarContext all
-  CreateDirectory "$APPDATA\HospitalQMS-IBCC-Lahore"
-  ; Prefer HitzQMS installer logs (V2); HospitalQMS-IBCC-Lahore remains for runtime/DB only.
   CreateDirectory "$APPDATA\HitzQMS"
   CreateDirectory "$APPDATA\HitzQMS\InstallerLogs"
 
   ReadEnvStr $1 "USERNAME"
-  FileOpen $0 "$APPDATA\HospitalQMS-IBCC-Lahore\setup-operator.txt" w
+  FileOpen $0 "$APPDATA\HitzQMS\setup-operator.txt" w
   FileWrite $0 "$1"
   FileClose $0
 
   DetailPrint "HitzQMS Setup ${VERSION} — staged install (progress continues after file copy)."
-  ; An empty InstallAction makes PowerShell reject the orchestrator before it
-  ; writes any log (exit 1: Missing an argument for parameter 'InstallAction').
   ${If} $QmsInstallAction == ""
     ${If} $QmsHasPgData == "1"
       StrCpy $QmsInstallAction "upgrade_server"
@@ -345,7 +340,7 @@ FunctionEnd
 
   ; Final safety: never provision a fresh cluster over existing pgdata
   ${If} $QmsInstallAction == "fresh_server"
-    ${If} ${FileExists} "$APPDATA\HospitalQMS-IBCC-Lahore\pgdata\PG_VERSION"
+    ${If} ${FileExists} "$APPDATA\HitzQMS\pgdata\PG_VERSION"
       MessageBox MB_ICONSTOP|MB_OK "Refusing Fresh Main Server: pgdata already exists. Existing database preserved. Choose Upgrade instead."
       SetErrorLevel 1
       Quit
@@ -354,7 +349,7 @@ FunctionEnd
 
   ; Final safety: never flip a server PC to workstation in customInstall
   ${If} $QmsInstallRole == "client"
-    ${If} ${FileExists} "$APPDATA\HospitalQMS-IBCC-Lahore\pgdata\PG_VERSION"
+    ${If} ${FileExists} "$APPDATA\HitzQMS\pgdata\PG_VERSION"
       MessageBox MB_ICONSTOP|MB_OK "Refusing Workstation install: Main Server pgdata is present. Existing database preserved."
       SetErrorLevel 1
       Quit
@@ -362,8 +357,8 @@ FunctionEnd
   ${EndIf}
 
   ; --------------------------------------------------------------------------
-  ; V2: Single timed orchestrator for all post-copy stages (avoids silent mid-bar hang).
-  ; Stages: preflight → backup → PostgreSQL → backend/health → video → combined.
+  ; Single timed orchestrator for all post-copy stages.
+  ; Stages: preflight -> backup -> PostgreSQL -> backend/health -> video -> combined.
   ; --------------------------------------------------------------------------
   StrCpy $QmsPgBin "$INSTDIR\resources\pgsql\bin"
   StrCpy $QmsMigrationsDir "$INSTDIR\resources\app\backend\db\migrations"
@@ -390,8 +385,8 @@ FunctionEnd
       FileClose $2
     ${EndIf}
     ${If} $QmsFailedStage == ""
-      ${If} ${FileExists} "C:\ProgramData\HospitalQMS-IBCC-Lahore\last-install-stage.txt"
-        FileOpen $2 "C:\ProgramData\HospitalQMS-IBCC-Lahore\last-install-stage.txt" r
+      ${If} ${FileExists} "C:\ProgramData\HitzQMS\last-install-stage.txt"
+        FileOpen $2 "C:\ProgramData\HitzQMS\last-install-stage.txt" r
         FileRead $2 $QmsFailedStage
         FileClose $2
       ${EndIf}
@@ -414,7 +409,7 @@ FunctionEnd
     ${EndIf}
 
     DetailPrint "FATAL: $QmsFailedStage failed (exit $0). Existing databases were NOT deleted."
-    DetailPrint "Logs: $APPDATA\HitzQMS\InstallerLogs\  and  C:\ProgramData\HospitalQMS-IBCC-Lahore\pg-install.log"
+    DetailPrint "Logs: $APPDATA\HitzQMS\InstallerLogs\  and  C:\ProgramData\HitzQMS\pg-install.log"
     MessageBox MB_ICONSTOP|MB_OK "HitzQMS Setup failed at:$\r$\n$QmsFailedStage$\r$\n$\r$\nExit code: $0$\r$\n$\r$\nExisting databases and credentials were preserved.$\r$\n$\r$\nOpen logs under:$\r$\n$APPDATA\HitzQMS\InstallerLogs\"
     ExecShell "open" "$APPDATA\HitzQMS\InstallerLogs"
     SetErrorLevel 1
@@ -422,24 +417,23 @@ FunctionEnd
   ${EndIf}
 
   DetailPrint "Staged installation completed successfully (orchestrator exit 0)."
-  DetailPrint "If the progress bar looked paused mid-way, that was post-copy service provisioning — now finished."
-
   CreateShortCut "$SMSTARTUP\HitzQMS.lnk" "$INSTDIR\Hospital-QMS.exe"
   Delete "$SMSTARTUP\Hospital Queue Management System.lnk"
 !macroend
 
 !macro customUnInstall
+  !insertmacro QmsUninstallUpdaterService
   DetailPrint "Stopping and cleaning up HitzQMS Backend Service..."
 
   Delete "$SMSTARTUP\HitzQMS.lnk"
   Delete "$SMSTARTUP\Hospital Queue Management System.lnk"
 
   ${If} ${FileExists} "$INSTDIR\resources\installer\backend\uninstall-backend-service.ps1"
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\resources\installer\backend\uninstall-backend-service.ps1" -TaskName "HospitalQMS-IBCC-Lahore-Backend"'
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\resources\installer\backend\uninstall-backend-service.ps1" -TaskName "HitzQMS-Backend" -RuntimeConfigPath "C:\ProgramData\HitzQMS\qms-runtime.json"'
   ${ElseIf} ${FileExists} "$INSTDIR\resources\app\installer\backend\uninstall-backend-service.ps1"
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\resources\app\installer\backend\uninstall-backend-service.ps1" -TaskName "HospitalQMS-IBCC-Lahore-Backend"'
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\resources\app\installer\backend\uninstall-backend-service.ps1" -TaskName "HitzQMS-Backend" -RuntimeConfigPath "C:\ProgramData\HitzQMS\qms-runtime.json"'
   ${ElseIf} ${FileExists} "$INSTDIR\installer\backend\uninstall-backend-service.ps1"
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\installer\backend\uninstall-backend-service.ps1" -TaskName "HospitalQMS-IBCC-Lahore-Backend"'
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\installer\backend\uninstall-backend-service.ps1" -TaskName "HitzQMS-Backend" -RuntimeConfigPath "C:\ProgramData\HitzQMS\qms-runtime.json"'
   ${EndIf}
 
   DetailPrint "Backend service removal complete."
@@ -447,20 +441,20 @@ FunctionEnd
   DetailPrint "Stopping and unregistering the database service (data directory preserved)..."
 
   ${If} ${FileExists} "$INSTDIR\resources\installer\postgresql\uninstall-pg.ps1"
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\resources\installer\postgresql\uninstall-pg.ps1" -PgBinDir "$INSTDIR\resources\pgsql\bin" -ServiceName "HospitalQMS-IBCC-Lahore-PostgreSQL" -DataDir "C:\ProgramData\HospitalQMS-IBCC-Lahore\pgdata"'
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\resources\installer\postgresql\uninstall-pg.ps1" -PgBinDir "$INSTDIR\resources\pgsql\bin" -ServiceName "HitzQMS-PostgreSQL" -DataDir "C:\ProgramData\HitzQMS\pgdata" -CredentialsPath "C:\ProgramData\HitzQMS\credentials.json"'
   ${ElseIf} ${FileExists} "$INSTDIR\resources\app\installer\postgresql\uninstall-pg.ps1"
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\resources\app\installer\postgresql\uninstall-pg.ps1" -PgBinDir "$INSTDIR\resources\pgsql\bin" -ServiceName "HospitalQMS-IBCC-Lahore-PostgreSQL" -DataDir "C:\ProgramData\HospitalQMS-IBCC-Lahore\pgdata"'
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\resources\app\installer\postgresql\uninstall-pg.ps1" -PgBinDir "$INSTDIR\resources\pgsql\bin" -ServiceName "HitzQMS-PostgreSQL" -DataDir "C:\ProgramData\HitzQMS\pgdata" -CredentialsPath "C:\ProgramData\HitzQMS\credentials.json"'
   ${ElseIf} ${FileExists} "$INSTDIR\installer\postgresql\uninstall-pg.ps1"
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\installer\postgresql\uninstall-pg.ps1" -PgBinDir "$INSTDIR\resources\pgsql\bin" -ServiceName "HospitalQMS-IBCC-Lahore-PostgreSQL" -DataDir "C:\ProgramData\HospitalQMS-IBCC-Lahore\pgdata"'
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$INSTDIR\installer\postgresql\uninstall-pg.ps1" -PgBinDir "$INSTDIR\resources\pgsql\bin" -ServiceName "HitzQMS-PostgreSQL" -DataDir "C:\ProgramData\HitzQMS\pgdata" -CredentialsPath "C:\ProgramData\HitzQMS\credentials.json"'
   ${EndIf}
 
-  DetailPrint "Database service cleanup complete. Data directory and credentials preserved."
+  DetailPrint "Database service cleanup complete. Data directory, credentials, and vault preserved."
 
   SetShellVarContext all
-  ; Do not delete pgdata, credentials, qms-runtime, or backups.
-  Delete "$APPDATA\HospitalQMS-IBCC-Lahore\installation-mode.txt"
+  ; Do not delete pgdata, credentials, qms-runtime, vault, uploads, or backups.
+  Delete "$APPDATA\HitzQMS\installation-mode.txt"
 
-  ${If} ${FileExists} "C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json"
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -Command "$$p=''C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json''; if(Test-Path $$p){ $$o=Get-Content -Raw $$p|ConvertFrom-Json; if($$o.PSObject.Properties[''version'']){ $$o.PSObject.Properties.Remove(''version'') }; $$o.updatedAt=(Get-Date).ToString(''o''); $$utf8=New-Object System.Text.UTF8Encoding $$false; [System.IO.File]::WriteAllText($$p,($$o|ConvertTo-Json -Depth 8),$$utf8) }"'
+  ${If} ${FileExists} "C:\ProgramData\HitzQMS\qms-runtime.json"
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -Command "$$p=''C:\ProgramData\HitzQMS\qms-runtime.json''; if(Test-Path $$p){ $$o=Get-Content -Raw $$p|ConvertFrom-Json; if($$o.PSObject.Properties[''version'']){ $$o.PSObject.Properties.Remove(''version'') }; $$o.updatedAt=(Get-Date).ToString(''o''); $$utf8=New-Object System.Text.UTF8Encoding $$false; [System.IO.File]::WriteAllText($$p,($$o|ConvertTo-Json -Depth 8),$$utf8) }"'
   ${EndIf}
 !macroend

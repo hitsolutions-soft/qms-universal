@@ -24,12 +24,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# IBCC Lahore product isolation (never Branch 1 / Peshawar HospitalQMS)
-$script:LahoreProgramData = 'C:\ProgramData\HospitalQMS-IBCC-Lahore'
-$script:LahorePgService = 'HospitalQMS-IBCC-Lahore-PostgreSQL'
-$script:LahoreBackendTask = 'HospitalQMS-IBCC-Lahore-Backend'
-$script:LahoreHttpPort = 5200
-$script:LahoreDbPort = 5435
+# HitzQMS Universal product directories and service names
+$script:UniversalProgramData = 'C:\ProgramData\HitzQMS'
+$script:UniversalPgService = 'HitzQMS-PostgreSQL'
+$script:UniversalBackendTask = 'HitzQMS-Backend'
+$script:UniversalUpdaterService = 'HitzQMS-Updater'
+$script:UniversalHttpPort = 5200
+$script:UniversalDbPort = 5435
 function Redact-Secrets([string]$text) {
   if (-not $text) { return $text }
   $s = $text -replace '(?i)(password\s*[:=]\s*)[^\s,;]+', '$1[REDACTED]'
@@ -43,7 +44,6 @@ function Redact-Secrets([string]$text) {
 function Resolve-LogRoot {
   $candidates = @(
     (Join-Path $env:ProgramData 'HitzQMS\InstallerLogs'),
-    (Join-Path $env:ProgramData 'HospitalQMS-IBCC-Lahore\InstallerLogs'),
     (Join-Path $env:TEMP 'HitzQMS-InstallerLogs')
   )
   foreach ($c in $candidates) {
@@ -65,7 +65,7 @@ $script:RunId = (Get-Date).ToString('yyyyMMdd-HHmmss')
 $script:LogFile = Join-Path $script:LogRoot ("install-v2-{0}.log" -f $script:RunId)
 $script:StageFile = Join-Path $script:LogRoot 'current-stage.txt'
 $script:ReportFile = Join-Path $script:LogRoot ("install-report-{0}.json" -f $script:RunId)
-$script:LegacyStageFile = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\last-install-stage.txt'
+$script:LegacyStageFile = Join-Path $script:UniversalProgramData 'last-install-stage.txt'
 $script:StageResults = [System.Collections.Generic.List[object]]::new()
 
 function Write-InstallLog([string]$Message, [string]$Level = 'INFO') {
@@ -204,9 +204,9 @@ function Ensure-StandardUserAcl([string]$RuntimePath, [string]$ParentDir) {
       & icacls.exe "$ParentDir" /grant "BUILTIN\Users:(OI)(CI)(RX)" "*S-1-5-32-545:(OI)(CI)(RX)" 2>&1 | Out-Null
     }
     if (Test-Path $RuntimePath) {
-      & icacls.exe "$RuntimePath" /grant "BUILTIN\Users:(M)" "*S-1-5-32-545:(M)" 2>&1 | Out-Null
+      & icacls.exe "$RuntimePath" /grant:r "SYSTEM:(F)" "Administrators:(F)" "BUILTIN\Users:(R)" "*S-1-5-32-545:(R)" 2>&1 | Out-Null
     }
-    Write-InstallLog "Standard user Modify ACL ensured on $RuntimePath"
+    Write-InstallLog "Standard user Read-Only ACL ensured on $RuntimePath"
   } catch {
     Write-InstallLog "Warning ensuring standard user ACL: $_" 'WARN'
   }
@@ -245,6 +245,13 @@ foreach ($c in @(
   (Join-Path $InstallDir 'resources\video-tools\provision-video-tools.ps1'),
   (Join-Path $InstallDir 'resources\app\installer\video-tools\provision-video-tools.ps1')
 )) { if (Test-Path -LiteralPath $c) { $videoScript = $c; break } }
+
+$updaterScript = $null
+foreach ($c in @(
+  (Join-Path $InstallDir 'resources\installer\updater\install-updater-service.ps1'),
+  (Join-Path $InstallDir 'resources\app\installer\updater\install-updater-service.ps1'),
+  (Join-Path $InstallDir 'installer\updater\install-updater-service.ps1')
+)) { if (Test-Path -LiteralPath $c) { $updaterScript = $c; break } }
 
 $enableLocalScript = Join-Path $PSScriptRoot 'enable-local-workstation.ps1'
 if (-not (Test-Path -LiteralPath $enableLocalScript)) {
@@ -291,10 +298,10 @@ try {
 if ($InstallRole -eq 'client') {
   Set-CurrentStage 'Stage 2: Workstation mode configuration'
   try {
-    if (Test-Path (Join-Path $script:LahoreProgramData 'pgdata\PG_VERSION')) {
+    if (Test-Path (Join-Path $script:UniversalProgramData 'pgdata\PG_VERSION')) {
       throw 'Main Server pgdata present; refusing workstation-only install on this PC'
     }
-    $pd = $script:LahoreProgramData
+    $pd = $script:UniversalProgramData
     if (-not (Test-Path $pd)) { New-Item -ItemType Directory -Force -Path $pd | Out-Null }
     Set-Content -LiteralPath (Join-Path $pd 'installation-mode.txt') -Value 'client' -Encoding ASCII -Force
     $rt = Join-Path $pd 'qms-runtime.json'
@@ -322,14 +329,14 @@ if ($InstallRole -eq 'client') {
 # Server path safety
 # ---------------------------------------------------------------------------
 Set-CurrentStage 'Stage 2: Existing installation detection'
-$hasPg = Test-Path (Join-Path $script:LahoreProgramData 'pgdata\PG_VERSION')
+$hasPg = Test-Path (Join-Path $script:UniversalProgramData 'pgdata\PG_VERSION')
 if ($InstallAction -eq 'fresh_server' -and $hasPg) {
   Fail-Stage 'Stage 2: Existing installation detection' 12 'Refusing Fresh Main Server: pgdata already exists. Choose Upgrade. Data preserved.'
 }
 Complete-Stage 'Stage 2: Existing installation detection' $true 0 "hasPgData=$hasPg"
 
 # Mode marker
-$pd = $script:LahoreProgramData
+$pd = $script:UniversalProgramData
 if (-not (Test-Path $pd)) { New-Item -ItemType Directory -Force -Path $pd | Out-Null }
 Set-Content -LiteralPath (Join-Path $pd 'installation-mode.txt') -Value 'server' -Encoding ASCII -Force
 if ($BackendUser) {
@@ -343,7 +350,7 @@ Set-CurrentStage 'Stage 3: Backup and configuration preservation'
 if ($hasPg -and $backupScript) {
   $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 300 -StageName 'backup' -ArgumentList @(
     '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$backupScript,
-    '-ProgramDataDir',$script:LahoreProgramData,
+    '-ProgramDataDir',$script:UniversalProgramData,
     '-PgBinDir',$PgBinDir,'-InstallerVersion',$InstallerVersion
   )
   if ($code -ne 0) {
@@ -365,12 +372,13 @@ $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 1200 -StageName 'postg
   '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$pgScript,
   '-PgBinDir',$PgBinDir,'-MigrationsDir',$MigrationsDir,
   '-InstallerVersion',$InstallerVersion,'-BackendUser',$BackendUser,
-  '-DataDir',(Join-Path $script:LahoreProgramData 'pgdata'),
-  '-Port',$script:LahoreDbPort,
-  '-ServiceName',$script:LahorePgService,
-  '-CredentialsPath',(Join-Path $script:LahoreProgramData 'credentials.json'),
-  '-RuntimeConfigPath',(Join-Path $script:LahoreProgramData 'qms-runtime.json'),
-  '-LogPath',(Join-Path $script:LahoreProgramData 'pg-install.log')
+  '-DataDir',(Join-Path $script:UniversalProgramData 'pgdata'),
+  '-Port',$script:UniversalDbPort,
+  '-ServiceName',$script:UniversalPgService,
+  '-BackendTaskName',$script:UniversalBackendTask,
+  '-CredentialsPath',(Join-Path $script:UniversalProgramData 'credentials.json'),
+  '-RuntimeConfigPath',(Join-Path $script:UniversalProgramData 'qms-runtime.json'),
+  '-LogPath',(Join-Path $script:UniversalProgramData 'pg-install.log')
 )
 if ($code -ne 0) {
   $failed = 'PostgreSQL provisioning'
@@ -379,10 +387,10 @@ if ($code -ne 0) {
   }
   Fail-Stage $failed $code "install-pg.ps1 exit=$code"
 }
-# Service must exist
-$svc = Get-Service -Name $script:LahorePgService -ErrorAction SilentlyContinue
+# Service must exist and be Automatic
+$svc = Get-Service -Name $script:UniversalPgService -ErrorAction SilentlyContinue
 if (-not $svc) {
-  Fail-Stage 'Stage 7: Windows Service Registration' 17 'HospitalQMS-IBCC-Lahore-PostgreSQL service missing after install-pg.ps1 success'
+  Fail-Stage 'Stage 7: Windows Service Registration' 17 'HitzQMS-PostgreSQL service missing after install-pg.ps1 success'
 }
 Complete-Stage 'Stage 4-8: PostgreSQL provisioning and database readiness' $true 0
 
@@ -396,10 +404,11 @@ if (-not $backendScript) {
 $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 420 -StageName 'backend' -ArgumentList @(
   '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$backendScript,
   '-InstallDir',$InstallDir,
-  '-TaskName',$script:LahoreBackendTask,
-  '-HttpPort',$script:LahoreHttpPort,
-  '-RuntimeConfigPath',(Join-Path $script:LahoreProgramData 'qms-runtime.json'),
-  '-LogPath',(Join-Path $script:LahoreProgramData 'backend-service.log')
+  '-TaskName',$script:UniversalBackendTask,
+  '-ServiceName',$script:UniversalPgService,
+  '-HttpPort',$script:UniversalHttpPort,
+  '-RuntimeConfigPath',(Join-Path $script:UniversalProgramData 'qms-runtime.json'),
+  '-LogPath',(Join-Path $script:UniversalProgramData 'backend-service.log')
 )
 if ($code -ne 0) {
   Fail-Stage 'Stage 9: Backend, Socket.IO, firewall, health verification' 21 "install-backend-service.ps1 exit=$code"
@@ -414,8 +423,8 @@ if ($videoScript) {
   $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 180 -StageName 'video-tools' -ArgumentList @(
     '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$videoScript,
     '-InstallDir',$InstallDir,'-InstallerVersion',$InstallerVersion,
-    '-RuntimeJsonPath',(Join-Path $script:LahoreProgramData 'qms-runtime.json'),
-    '-LogDir',$script:LahoreProgramData
+    '-RuntimeJsonPath',(Join-Path $script:UniversalProgramData 'qms-runtime.json'),
+    '-LogDir',$script:UniversalProgramData
   )
   if ($code -ne 0) {
     Write-InstallLog "Video tools provisioning failed exit=$code (DB preserved; repair later)" 'WARN'
@@ -437,6 +446,8 @@ if ($LocalWorkstation -eq '1') {
   }
   $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 120 -StageName 'combined' -ArgumentList @(
     '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$enableLocalScript,
+    '-RuntimeJsonPath',(Join-Path $script:UniversalProgramData 'qms-runtime.json'),
+    '-ProgramDataDir',$script:UniversalProgramData,
     '-InstallerVersion',$InstallerVersion
   )
   if ($code -eq 32) {
@@ -451,10 +462,32 @@ if ($LocalWorkstation -eq '1') {
 }
 
 # ---------------------------------------------------------------------------
+# Stage 12 — Independent Remote Updater Service (HitzQMS-Updater, NT AUTHORITY\SYSTEM)
+# Operates independently of QMS_DISABLE_CLOUD_SYNC=1 and preserves existing updater vault/logs.
+# ---------------------------------------------------------------------------
+Set-CurrentStage 'Stage 12: Independent Remote Updater Service (HitzQMS-Updater)'
+if ($updaterScript) {
+  $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 180 -StageName 'updater-service' -ArgumentList @(
+    '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$updaterScript,
+    '-InstallDir',$InstallDir,
+    '-ServiceName',$script:UniversalUpdaterService,
+    '-ProgramDataDir',$script:UniversalProgramData
+  )
+  if ($code -ne 0) {
+    Write-InstallLog "Updater service registration returned exit=$code (DB and backend preserved; repair later)" 'WARN'
+    Complete-Stage 'Stage 12: Independent Remote Updater Service (HitzQMS-Updater)' $false $code 'non-fatal'
+  } else {
+    Complete-Stage 'Stage 12: Independent Remote Updater Service (HitzQMS-Updater)' $true 0
+  }
+} else {
+  Complete-Stage 'Stage 12: Independent Remote Updater Service (HitzQMS-Updater)' $true 0 'skipped (updater bundle not present)'
+}
+
+# ---------------------------------------------------------------------------
 # Final report
 # ---------------------------------------------------------------------------
 Set-CurrentStage 'COMPLETED'
-Ensure-StandardUserAcl -RuntimePath (Join-Path $script:LahoreProgramData 'qms-runtime.json') -ParentDir $script:LahoreProgramData
+Ensure-StandardUserAcl -RuntimePath (Join-Path $script:UniversalProgramData 'qms-runtime.json') -ParentDir $script:UniversalProgramData
 $fatalVideoMissing = $false
 $report = @{
   ok = $true

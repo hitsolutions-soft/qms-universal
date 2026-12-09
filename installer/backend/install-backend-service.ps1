@@ -1,16 +1,17 @@
 # ==============================================================================
-# Hospital QMS -- Automated Unattended Backend Scheduled Task Registration
-# Registers HospitalQMS-Backend as a Windows Scheduled Task starting at boot
+# HitzQMS Universal -- Automated Unattended Backend Scheduled Task Registration
+# Registers HitzQMS-Backend as a Windows Scheduled Task starting at boot
 # Running under NT AUTHORITY\SYSTEM with no execution time limit and auto-restart.
 # Configures Windows Firewall for LAN clients on selected backend HTTP port.
 # ==============================================================================
 [CmdletBinding()]
 param(
     [string]$InstallDir = "",
-    [string]$TaskName = "HospitalQMS-IBCC-Lahore-Backend",
+    [string]$TaskName = "HitzQMS-Backend",
+    [string]$ServiceName = "HitzQMS-PostgreSQL",
     [int]$HttpPort = 0,
-    [string]$RuntimeConfigPath = "C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json",
-    [string]$LogPath = "C:\ProgramData\HospitalQMS-IBCC-Lahore\backend-service.log"
+    [string]$RuntimeConfigPath = "C:\ProgramData\HitzQMS\qms-runtime.json",
+    [string]$LogPath = "C:\ProgramData\HitzQMS\backend-service.log"
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,13 +26,14 @@ if (Test-Path $endpointScript) {
     . $endpointScript
 }
 
-# Ensure ProgramData directory exists (IBCC Lahore — never Branch 1 HospitalQMS)
-$programData = "C:\ProgramData\HospitalQMS-IBCC-Lahore"
+# Ensure universal ProgramData directory exists
+$programData = Split-Path -Parent $RuntimeConfigPath
+if (-not $programData) { $programData = "C:\ProgramData\HitzQMS" }
 if (-not (Test-Path $programData)) {
     New-Item -ItemType Directory -Force -Path $programData | Out-Null
 }
 
-$consolidatedLog = "C:\ProgramData\HospitalQMS-IBCC-Lahore\install.log"
+$consolidatedLog = Join-Path $programData "install.log"
 
 function Redact-Secrets([string]$text) {
     if (-not $text) { return $text }
@@ -58,8 +60,8 @@ function Log-Message([string]$msg, [switch]$IsWarning, [switch]$IsError) {
     } catch {}
 }
 
-if ($TaskName -ne 'HospitalQMS-IBCC-Lahore-Backend') {
-    throw "Refusing to manage non-Lahore scheduled task '$TaskName'."
+if (-not $TaskName -or $TaskName -notmatch '^[A-Za-z0-9._-]+$') {
+    throw "Invalid scheduled task name '$TaskName'."
 }
 
 # Trap unexpected terminating PowerShell exceptions and guarantee logging to persistent logs
@@ -83,9 +85,9 @@ if (-not $isAdmin) {
 # Resolve installation directory
 if (-not $InstallDir) {
     $candidates = @(
-        "C:\Program Files\Hospital-QMS",
-        "C:\Program Files\Hospital Queue Management System",
         "C:\Program Files\HitzQMS",
+        "C:\Program Files\Hospital-QMS",
+        (Resolve-Path "$scriptDir\..\..\..").Path,
         (Resolve-Path "$scriptDir\..\..").Path,
         (Resolve-Path "$scriptDir\..").Path
     )
@@ -98,14 +100,13 @@ if (-not $InstallDir) {
 }
 
 if (-not $InstallDir) {
-    $InstallDir = "C:\Program Files\Hospital-QMS"
+    $InstallDir = "C:\Program Files\HitzQMS"
 }
 
 # Process cleanup below is allowed to match only this exact installation root
-# and this exact Lahore ProgramData root. Never infer ownership from a broad
-# name such as hospital-qms.exe, ibcc-lahore, or start-backend-service alone.
+# and this exact ProgramData root.
 $script:InstallRootNorm = ([System.IO.Path]::GetFullPath($InstallDir)).TrimEnd('\').ToLowerInvariant().Replace('/', '\')
-$script:LahoreProgramDataNorm = ([System.IO.Path]::GetFullPath($programData)).TrimEnd('\').ToLowerInvariant().Replace('/', '\')
+$script:ProgramDataNorm = ([System.IO.Path]::GetFullPath($programData)).TrimEnd('\').ToLowerInvariant().Replace('/', '\')
 function Test-QmsPathUnderInstallRoot([string]$Candidate) {
     if (-not $Candidate) { return $false }
     $candidateNorm = $Candidate.ToLowerInvariant().Replace('/', '\')
@@ -115,8 +116,8 @@ function Test-QmsPathUnderInstallRoot([string]$Candidate) {
 # Resolve permanent launcher batch script (never register transient Temp paths in Task Scheduler)
 $permanentCandidates = @(
     (Join-Path $InstallDir "resources\installer\backend\start-backend-service.bat"),
-    "C:\Program Files\Hospital-QMS\resources\installer\backend\start-backend-service.bat",
-    "C:\ProgramData\HospitalQMS-IBCC-Lahore\start-backend-service.bat"
+    "C:\Program Files\HitzQMS\resources\installer\backend\start-backend-service.bat",
+    (Join-Path $programData "start-backend-service.bat")
 )
 
 $launcherBat = $null
@@ -131,7 +132,7 @@ if (-not $launcherBat) {
     $tempBat = Join-Path $scriptDir "start-backend-service.bat"
     if (Test-Path $tempBat) {
         if ($tempBat -match '(?i)\\Temp\\|\\tmp\\|AppData\\Local\\Temp') {
-            $permanentDest = "C:\ProgramData\HospitalQMS-IBCC-Lahore\start-backend-service.bat"
+            $permanentDest = Join-Path $programData "start-backend-service.bat"
             Copy-Item -Path $tempBat -Destination $permanentDest -Force
             $launcherBat = $permanentDest
             Log-Message "Copied start-backend-service.bat from transient Temp to permanent location: $launcherBat"
@@ -198,12 +199,7 @@ if (Test-Path $RuntimeConfigPath) {
     } catch {}
 }
 
-if ($HttpPort -gt 0 -and $HttpPort -ne 5000 -and $HttpPort -ne 5100) {
-    $check = Test-PortBindable $HttpPort
-    if ($check.IsAvailable) { $SelectedHttpPort = $HttpPort }
-}
-
-if (-not $SelectedHttpPort -and $existingHttpPort) {
+if ($existingHttpPort) {
     $check = Test-PortBindable $existingHttpPort
     if ($check.IsAvailable) {
         $SelectedHttpPort = $existingHttpPort
@@ -221,9 +217,14 @@ if (-not $SelectedHttpPort -and $existingHttpPort) {
             $SelectedHttpPort = $existingHttpPort
             Log-Message "Port $existingHttpPort in use by existing QMS backend process (reusing)."
         } elseif ($foreignRuntime) {
-            Log-Message "Port $existingHttpPort belongs to another branch or the development runtime. Selecting a different Lahore HTTP port."
+            Log-Message "Port $existingHttpPort belongs to another installation or development runtime. Selecting a different HitzQMS HTTP port."
         }
     }
+}
+
+if (-not $SelectedHttpPort -and $HttpPort -gt 0 -and $HttpPort -ne 5000 -and $HttpPort -ne 5100) {
+    $check = Test-PortBindable $HttpPort
+    if ($check.IsAvailable) { $SelectedHttpPort = $HttpPort }
 }
 
 if (-not $SelectedHttpPort) {
@@ -305,11 +306,9 @@ try {
 # 2. Configure Windows Firewall for Selected Backend Port
 # -----------------------------------------------------------------------------
 Log-Message "Configuring Windows Firewall for the HitzQMS backend on port $SelectedHttpPort..."
-$ruleName = "HitzQMS IBCC Lahore Backend (Port $SelectedHttpPort)"
+$ruleName = "HitzQMS Backend (Port $SelectedHttpPort)"
 try {
-    # Remove only rules created by this Lahore installer. Other QMS branches
-    # may use similarly named rules on the same machine.
-    Remove-NetFirewallRule -DisplayName "HitzQMS IBCC Lahore Backend*" -ErrorAction SilentlyContinue | Out-Null
+    Remove-NetFirewallRule -DisplayName "HitzQMS Backend*" -ErrorAction SilentlyContinue | Out-Null
 } catch {}
 
 $firewallConfigured = $false
@@ -350,10 +349,30 @@ if (-not $firewallConfigured) {
 try {
     & schtasks.exe /query /tn "$TaskName" 2>&1 | Out-Null
     if ($LASTEXITCODE -eq 0) {
-        Log-Message "Removing existing scheduled task '$TaskName'..."
+        Log-Message "Stopping and removing existing scheduled task '$TaskName'..."
+        & schtasks.exe /end /tn "$TaskName" 2>&1 | Out-Null
         & schtasks.exe /delete /tn "$TaskName" /f 2>&1 | Out-Null
     }
 } catch {}
+
+# Cleanly stop any prior wrapper loop (cmd.exe start-backend-service.bat) or backend process
+# strictly owned by this installation root or ProgramData directory before starting the new task.
+try {
+    $priorProcs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $cmd = if ($_.CommandLine) { $_.CommandLine.ToLowerInvariant().Replace('/', '\') } else { '' }
+        $ex = if ($_.ExecutablePath) { $_.ExecutablePath.ToLowerInvariant().Replace('/', '\') } else { '' }
+        $isInstallRef = $cmd.Contains($script:InstallRootNorm + '\') -or (Test-QmsPathUnderInstallRoot $ex)
+        $isDataRef = $cmd.Contains($script:ProgramDataNorm + '\')
+        $isBackendCmd = ($cmd -match 'backend\\server\.js') -or ($cmd -match 'start-backend-service\.bat')
+        ($isInstallRef -or $isDataRef) -and $isBackendCmd
+    }
+    foreach ($pp in @($priorProcs)) {
+        Log-Message "Stopping prior HitzQMS backend/wrapper PID $($pp.ProcessId) ($($pp.Name)) before re-registration..."
+        Stop-Process -Id $pp.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+} catch {
+    Log-Message "Note while stopping prior wrapper loops: $_" -IsWarning
+}
 
 $taskRegistered = $false
 try {
@@ -363,6 +382,7 @@ try {
     $settings = New-ScheduledTaskSettingsSet `
         -AllowStartIfOnBatteries `
         -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable `
         -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -RestartCount 999 `
         -RestartInterval (New-TimeSpan -Minutes 1) `
@@ -421,23 +441,56 @@ if (Test-Path $launcherBat) {
     }
 }
 
-$credsPath = "C:\ProgramData\HospitalQMS-IBCC-Lahore\credentials.json"
+$credsPath = Join-Path $programData "credentials.json"
 if (Test-Path $credsPath) {
     try {
-        & icacls.exe "$credsPath" /grant:r "SYSTEM:(F)" "Administrators:(F)" 2>&1 | Out-Null
+        & icacls.exe "$credsPath" /grant:r "SYSTEM:(F)" "BUILTIN\Administrators:(F)" 2>&1 | Out-Null
         Log-Message "Granted full control on $credsPath to scheduled task identity (SYSTEM)."
     } catch {
         Log-Message "Could not update ACL on $($credsPath): $_" -IsWarning
     }
 }
 
+# Ensure DPAPI vault directory exists and is strictly owned by SYSTEM & Administrators.
+# Never overwrite, delete, or alter existing vault files (preserves branch credentials on upgrade).
+$vaultDir = Join-Path $programData "vault"
+try {
+    if (-not (Test-Path $vaultDir)) {
+        New-Item -ItemType Directory -Force -Path $vaultDir | Out-Null
+    }
+    & icacls.exe "$vaultDir" /inheritance:r /grant:r "SYSTEM:(OI)(CI)(F)" "BUILTIN\Administrators:(OI)(CI)(F)" 2>&1 | Out-Null
+    Log-Message "Secured DPAPI vault directory $vaultDir (SYSTEM and Administrators only; existing credentials preserved)."
+} catch {
+    Log-Message "Note securing vault directory $($vaultDir): $_" -IsWarning
+}
+
+# Preserve existing .env (including QMS_DISABLE_CLOUD_SYNC=0) and ensure SYSTEM can read/update it.
+$envFilePath = Join-Path $programData ".env"
+if (Test-Path $envFilePath) {
+    try {
+        & icacls.exe "$envFilePath" /grant:r "SYSTEM:(F)" "BUILTIN\Administrators:(F)" 2>&1 | Out-Null
+        Log-Message "Preserved existing runtime environment file $envFilePath (SYSTEM & Administrators access verified)."
+    } catch {
+        Log-Message "Note updating ACL on $($envFilePath): $_" -IsWarning
+    }
+}
+
+# Ensure SYSTEM has full access to runtime ProgramData directories (uploads, manual_tickets, logs)
+foreach ($subDir in @("uploads", "manual_tickets", "media-processing")) {
+    $subPath = Join-Path $programData $subDir
+    try {
+        if (-not (Test-Path $subPath)) { New-Item -ItemType Directory -Force -Path $subPath | Out-Null }
+        & icacls.exe "$subPath" /grant "SYSTEM:(OI)(CI)(F)" "BUILTIN\Administrators:(OI)(CI)(F)" 2>&1 | Out-Null
+    } catch {}
+}
+
 # -----------------------------------------------------------------------------
-# 5. UDP discovery firewall (41234) — LocalSubnet, Domain/Private (+ optional Public)
+# 5. UDP discovery firewall (41234) — LocalSubnet, Domain/Private
 # -----------------------------------------------------------------------------
 $discoveryPort = 41234
-$udpRuleName = "HitzQMS IBCC Lahore LAN Discovery (UDP $discoveryPort)"
+$udpRuleName = "HitzQMS LAN Discovery (UDP $discoveryPort)"
 try {
-    Remove-NetFirewallRule -DisplayName "HitzQMS IBCC Lahore LAN Discovery*" -ErrorAction SilentlyContinue | Out-Null
+    Remove-NetFirewallRule -DisplayName "HitzQMS LAN Discovery*" -ErrorAction SilentlyContinue | Out-Null
 } catch {}
 try {
     New-NetFirewallRule `
@@ -479,7 +532,7 @@ try {
 # -----------------------------------------------------------------------------
 # 6. Start Scheduled Task & Verify Backend Health (blocking readiness gate)
 # -----------------------------------------------------------------------------
-# Stop prior Lahore QMS backend listeners on the selected port so health reflects THIS install.
+# Stop prior HitzQMS backend listeners on the selected port so health reflects THIS install.
 try {
     $listeners = Get-NetTCPConnection -LocalPort $SelectedHttpPort -State Listen -ErrorAction SilentlyContinue
     foreach ($l in @($listeners)) {
@@ -488,11 +541,11 @@ try {
         $cmd = if ($op.CommandLine) { $op.CommandLine.ToLower().Replace('/', '\') } else { '' }
         $ex = if ($op.ExecutablePath) { $op.ExecutablePath.ToLower().Replace('/', '\') } else { '' }
         $isInstallRootReferenced = $cmd.Contains($script:InstallRootNorm + '\') -or (Test-QmsPathUnderInstallRoot $ex)
-        $isLahoreDataReferenced = $cmd.Contains($script:LahoreProgramDataNorm + '\')
+        $isDataReferenced = $cmd.Contains($script:ProgramDataNorm + '\')
         $isBackendCommand = ($cmd -match 'backend\\server\.js') -or ($cmd -match 'start-backend-service\.bat')
-        $isLahoreQms = (($isInstallRootReferenced -or $isLahoreDataReferenced) -and $isBackendCommand)
-        if ($isLahoreQms) {
-            Log-Message "Stopping prior Lahore QMS backend PID $($l.OwningProcess) on port $SelectedHttpPort before readiness gate..."
+        $isOurQms = (($isInstallRootReferenced -or $isDataReferenced) -and $isBackendCommand)
+        if ($isOurQms) {
+            Log-Message "Stopping prior HitzQMS backend PID $($l.OwningProcess) on port $SelectedHttpPort before readiness gate..."
             Stop-Process -Id $l.OwningProcess -Force -ErrorAction SilentlyContinue
         } else {
             Log-Message "Preserving unrelated process PID $($l.OwningProcess) on port $SelectedHttpPort."
@@ -511,7 +564,7 @@ try {
 
 if (Get-Command Invoke-QmsPostgresReady -ErrorAction SilentlyContinue) {
     try {
-        $pgReady = Invoke-QmsPostgresReady -HttpPort $SelectedHttpPort -RuntimePath $RuntimeConfigPath
+        $pgReady = Invoke-QmsPostgresReady -HttpPort $SelectedHttpPort -RuntimePath $RuntimeConfigPath -CredentialsPath $credsPath -ServiceName $ServiceName -LogPath $LogPath
         if ($pgReady.Listening) {
             Log-Message "Local PostgreSQL is accepting connections on 127.0.0.1:$($pgReady.Port). Advertised LAN address: $($pgReady.LanIp):$SelectedHttpPort"
         } else {

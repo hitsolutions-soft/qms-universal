@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hitzqms.ibcc.local/schemas/release-manifest.v1.schema.json",
+  "title": "HitzQMS Universal Release Manifest v1",
+  "description": "Versioned release manifest verified against a detached Ed25519 signature over the exact raw UTF-8 manifest bytes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "productId",
+    "releaseVersion",
+    "releaseChannel",
+    "minimumUpdaterVersion",
+    "packagePath",
+    "sha512",
+    "packageSizeBytes",
+    "authenticodePublisher",
+    "releaseTimestampUtc",
+    "classification"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Manifest schema version."
+    },
+    "productId": {
+      "type": "string",
+      "const": "com.hitzqms.universal",
+      "description": "Authoritative QMS Universal product identifier."
+    },
+    "releaseVersion": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?$",
+      "description": "Semantic version of the QMS Universal release."
+    },
+    "releaseChannel": {
+      "type": "string",
+      "enum": ["stable", "pilot", "canary"],
+      "description": "Target release channel."
+    },
+    "minimumUpdaterVersion": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?$",
+      "description": "Minimum HitzQMS-Updater version required to safely apply this release."
+    },
+    "packagePath": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._/-]+\\.(exe|msi)$",
+      "description": "Relative private storage object path for the signed Windows installer."
+    },
+    "sha512": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{128}$",
+      "description": "Hex-encoded SHA-512 digest of the installer package."
+    },
+    "packageSizeBytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483648,
+      "description": "Exact byte size of the installer package."
+    },
+    "authenticodePublisher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subjectName"],
+      "properties": {
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Expected X.509 Authenticode signer Subject Distinguished Name or Common Name."
+        },
+        "thumbprintSha256": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-fA-F]{64}$",
+          "description": "Optional pinned SHA-256 certificate thumbprint of the Authenticode leaf signing certificate."
+        }
+      }
+    },
+    "releaseTimestampUtc": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC release publication timestamp."
+    },
+    "classification": {
+      "type": "string",
+      "enum": ["optional", "mandatory"],
+      "description": "Whether the update is mandatory or optional."
+    }
+  }
+}

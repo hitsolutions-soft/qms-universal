@@ -1,0 +1,98 @@
+name: QMS Universal CI (Tests & Build Verification)
+
+# Safety invariant: normal Git pushes and pull requests NEVER sign, publish, or install software on branches.
+on:
+  push:
+    branches: ["main", "develop", "release/**", "feature/**"]
+  pull_request:
+    branches: ["main", "develop"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qms-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qms-regression-and-updater-tests:
+    name: QMS Universal Regression & Updater Tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup .NET 10 LTS SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install QMS backend & root dependencies
+        shell: pwsh
+        run: |
+          npm ci --ignore-scripts
+          Push-Location backend
+          npm ci --ignore-scripts
+          Pop-Location
+
+      - name: Run QMS Universal regression tests (security, installer safety, sync isolation)
+        shell: pwsh
+        run: |
+          $tests = @(
+            "tests/peshawarV2InstallerOrchestration.test.js",
+            "tests/peshawarUnifiedInstallerUpgradeSafety.test.js",
+            "tests/phase1bcSecurityAndDiscovery.test.js",
+            "tests/supabaseEnvScrubbing.test.js",
+            "tests/m24dStageA1Security.test.js",
+            "tests/qmsUniversalSyncReliability.test.js",
+            "tests/m3UpdaterPackaging.test.js",
+            "updater/supabase/tests/edgeFunctionsIntegration.test.js"
+          )
+          if (Test-Path "installer/postgresql/pgsql/bin/initdb.exe") {
+            $tests += "tests/headOfficeConnectionSettings.test.js"
+            $tests += "tests/migration047InstallerSecurity.test.js"
+          } else {
+            Write-Host "Skipping local-PostgreSQL-cluster tests (bundled gitignored PostgreSQL binaries absent on runner)."
+          }
+          foreach ($t in $tests) {
+            if (Test-Path $t) {
+              Write-Host "Running $t..."
+              node $t
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+
+      - name: Run HitzQMS-Updater .NET 10 test suite
+        shell: pwsh
+        run: |
+          dotnet test updater/HitzQMS.Updater.sln --configuration Release --verbosity normal
+
+      - name: Verify self-contained win-x64 updater build (unsigned CI verification only)
+        shell: pwsh
+        run: |
+          dotnet publish updater/src/HitzQMS.Updater.Service/HitzQMS.Updater.Service.csproj `
+            --configuration Release `
+            --runtime win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=false `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            --output artifacts/updater-win-x64-ci
+          $exe = "artifacts/updater-win-x64-ci/HitzQMS.Updater.Service.exe"
+          if (-not (Test-Path $exe)) { throw "Self-contained updater executable missing: $exe" }
+          Write-Host "Verified self-contained win-x64 updater binary: $exe ($( (Get-Item $exe).Length ) bytes)"
+
+      - name: Verify zero private signing keys or service-role secrets in workspace
+        shell: pwsh
+        run: |
+          $hits = Select-String -Path (Get-ChildItem -Path "updater/src","updater/supabase","updater/config" -Recurse -File | Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' }) `
+            -Pattern "BEGIN PRIVATE KEY|BEGIN RSA PRIVATE KEY|BEGIN EC PRIVATE KEY|eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]*service_role" `
+            -ErrorAction SilentlyContinue
+          if ($hits) {
+            Write-Error "Forbidden secret or private key pattern detected in repository."
+            exit 1
+          }

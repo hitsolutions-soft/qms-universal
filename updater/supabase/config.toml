@@ -1,0 +1,30 @@
+# HitzQMS Universal — Local Supabase configuration for Remote Software Updater (M2)
+# Do NOT link or push directly to production Supabase without change-control approval.
+
+project_id = "hitzqms-updater-local"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage"]
+extra_search_path = ["public"]
+max_rows = 100
+
+[storage]
+enabled = true
+file_size_limit = "2GiB"
+
+[functions.updater-manifest]
+verify_jwt = false
+
+[functions.updater-authorize]
+verify_jwt = false
+
+[functions.updater-signed-url]
+verify_jwt = false
+
+[functions.updater-status]
+verify_jwt = false
+
+[functions.updater-publish-release]
+verify_jwt = false

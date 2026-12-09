@@ -1,13 +1,13 @@
 {
-  "name": "hospital-queue-management-system",
+  "name": "queue-management-system",
   "version": "2.0.0",
-  "description": "HitzQMS - IBCC Lahore Branch",
+  "description": "HitzQMS - Universal Queue Management System",
   "main": "main.js",
   "author": "HitzQMS",
   "license": "MIT",
   "productDisplayName": "HitzQMS",
   "displayVersion": "Version 2",
-  "qmsBranch": "ibcc-lahore",
+  "qmsBranch": "universal",
   "scripts": {
     "lint": "cd frontend && npm run lint",
     "build": "cd frontend && npm run build",
@@ -23,7 +23,8 @@
     "dev:lahore": "node scripts/launch-qms-dev.js",
     "dev:lahore:init-db": "node scripts/launch-qms-dev.js --init-only",
     "test:lahore-isolation": "node tests/lahoreDevIsolation.test.js",
-    "dist:lahore": "node scripts/lahore-build-v2.js",
+    "dist:universal": "node scripts/build-universal-v2.js",
+    "dist:lahore": "node scripts/build-universal-v2.js",
     "lahore:reset-admin": "node scripts/lahore-reset-admin.js",
     "test:lahore-supabase": "node tests/lahoreSupabaseDestination.test.js",
     "test:lahore-cloud-validate": "node tests/lahoreCloudValidate.test.js",
@@ -68,7 +69,7 @@
     "electron-builder": "^26.15.0"
   },
   "build": {
-    "appId": "com.hitzqms.ibcc.lahore",
+    "appId": "com.hitzqms.universal",
     "productName": "HitzQMS",
     "electronLanguages": [
       "en-US"
@@ -220,7 +221,9 @@
       "!frontend/node_modules/**/*",
       "!deploy_*/**/*",
       "!dist-installer/**/*",
-      "!frontend/electron-dist/**/*"
+      "!frontend/electron-dist/**/*",
+      "!updater/**/*",
+      "!.github/**/*"
     ],
     "extraResources": [
       {
@@ -259,6 +262,34 @@
           "SOURCE_OFFER.txt",
           "provision-video-tools.ps1"
         ]
+      },
+      {
+        "from": "installer/updater/bin/win-x64",
+        "to": "updater",
+        "filter": [
+          "**/*",
+          "!**/*.pdb",
+          "!**/updater_credential.dpapi",
+          "!**/*.dpapi",
+          "!**/*.key",
+          "!**/*.pem",
+          "!README.txt",
+          "!.gitkeep"
+        ]
+      },
+      {
+        "from": "installer/updater",
+        "to": "installer/updater",
+        "filter": [
+          "*.ps1"
+        ]
+      },
+      {
+        "from": "updater/config",
+        "to": "updater/config",
+        "filter": [
+          "updater-config.production.template.json"
+        ]
       }
     ],
     "asar": false,
@@ -281,8 +312,8 @@
       "include": "installer/nsis/installer-hooks.nsh",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "HitzQMS IBCC Lahore",
-      "artifactName": "HitzQMS-IBCC-Lahore-Setup-v${version}-x64.${ext}"
+      "shortcutName": "HitzQMS",
+      "artifactName": "HitzQMS-Setup-v${version}-x64.${ext}"
     }
   }
 }

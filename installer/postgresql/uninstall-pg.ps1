@@ -1,12 +1,13 @@
 # ==============================================================================
-# Hospital QMS -- PostgreSQL Uninstallation Script
+# HitzQMS Universal -- PostgreSQL Uninstallation Script
+# Stops and unregisters the PostgreSQL service cleanly while preserving data.
 # ==============================================================================
 [CmdletBinding()]
 param(
     [string]$PgBinDir = "",
-    [string]$ServiceName = "HospitalQMS-IBCC-Lahore-PostgreSQL",
-    [string]$DataDir = "C:\ProgramData\HospitalQMS-IBCC-Lahore\pgdata",
-    [string]$CredentialsPath = "C:\ProgramData\HospitalQMS-IBCC-Lahore\credentials.json",
+    [string]$ServiceName = "HitzQMS-PostgreSQL",
+    [string]$DataDir = "C:\ProgramData\HitzQMS\pgdata",
+    [string]$CredentialsPath = "C:\ProgramData\HitzQMS\credentials.json",
     [switch]$PurgeData = $false
 )
 
@@ -23,9 +24,8 @@ if (-not $PgBinDir -or -not (Test-Path (Join-Path $PgBinDir "pg_ctl.exe"))) {
         (Join-Path $scriptDir "..\..\pgsql\bin"),
         (Join-Path $scriptDir "..\pgsql\bin"),
         (Join-Path $scriptDir "pgsql\bin"),
-        "C:\Program Files\Hospital Queue Management System\resources\pgsql\bin",
-        "C:\Program Files\HospitalQMS\pgsql\bin",
-        "C:\Program Files\PostgreSQL\15\bin"
+        "C:\Program Files\HitzQMS\resources\pgsql\bin",
+        "C:\Program Files\Hospital-QMS\resources\pgsql\bin"
     )
     foreach ($dir in $candidateDirs) {
         if ($dir -and (Test-Path (Join-Path $dir "pg_ctl.exe"))) {
@@ -39,25 +39,54 @@ Write-Host "================================================================="
 Write-Host "HitzQMS -- Stopping and unregistering the PostgreSQL service"
 Write-Host "================================================================="
 
-# 1. Stop Service if running
+# 1. Stop Service cleanly and wait for process handles to close before unregistering
+# (Prevents Windows SCM DELETE_PENDING / START_TYPE=DISABLED race on upgrades)
 $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($service) {
-    if ($service.Status -eq "Running") {
+    if ($service.Status -ne "Stopped") {
         Write-Host "Stopping service '$ServiceName'..."
-        Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 2
+        try {
+            Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
+        } catch {}
+        for ($i = 1; $i -le 20; $i++) {
+            $svcCheck = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+            if (-not $svcCheck -or $svcCheck.Status -eq "Stopped") { break }
+            Start-Sleep -Seconds 1
+        }
+    }
+
+    # Ensure any postgres.exe specifically bound to $DataDir has exited before unregister
+    if ($DataDir) {
+        try {
+            $normData = ([System.IO.Path]::GetFullPath($DataDir)).TrimEnd('\').ToLowerInvariant()
+            for ($w = 1; $w -le 10; $w++) {
+                $alive = @(Get-CimInstance Win32_Process -Filter "Name like '%postgres%'" -ErrorAction SilentlyContinue | Where-Object {
+                    $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Replace('/', '\').Contains($normData)
+                })
+                if ($alive.Count -eq 0) { break }
+                if ($w -eq 5 -and $PgBinDir -and (Test-Path (Join-Path $PgBinDir "pg_ctl.exe"))) {
+                    & "$PgBinDir\pg_ctl.exe" stop -D "$DataDir" -m fast 2>&1 | Out-Null
+                }
+                Start-Sleep -Seconds 1
+            }
+        } catch {}
     }
 
     # 2. Unregister Windows Service
     Write-Host "Unregistering service '$ServiceName'..."
     if ($PgBinDir -and (Test-Path (Join-Path $PgBinDir "pg_ctl.exe"))) {
-        & "$PgBinDir\pg_ctl.exe" unregister -N $ServiceName
-    } else {
-        & sc.exe delete $ServiceName
+        & "$PgBinDir\pg_ctl.exe" unregister -N $ServiceName 2>&1 | Out-Null
+    }
+    if (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) {
+        & sc.exe delete $ServiceName 2>&1 | Out-Null
+    }
+    for ($j = 1; $j -le 10; $j++) {
+        if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) { break }
+        Start-Sleep -Seconds 1
     }
 }
 
-# 3. Handle Data Directory and Credentials
+# 3. Handle Data Directory and Credentials (ALWAYS preserved by default)
 if ($PurgeData) {
     Write-Warning "PURGE DATA OPTION SELECTED: Removing data directory $DataDir and credentials..."
     if (Test-Path $DataDir) {
@@ -71,7 +100,7 @@ if ($PurgeData) {
 } else {
     Write-Host "Data directory PRESERVED at: $DataDir"
     Write-Host "Credentials PRESERVED at: $CredentialsPath"
-    Write-Host "   (Hospital operational records and database credentials remain safe across updates)"
+    Write-Host "   (Operational records, tickets, credentials, and settings remain safe across upgrades/uninstalls)"
 }
 
 Write-Host "PostgreSQL service removal completed."

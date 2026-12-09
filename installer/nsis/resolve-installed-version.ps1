@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # HitzQMS — Resolve authoritative installed version for NSIS downgrade guard
 #
 # stdout (single line):
@@ -15,15 +15,15 @@
 [CmdletBinding()]
 param(
     [string]$InstallerVersion = "",
-    [string]$AppId = "com.hospital.queuemanagement",
-    [string]$UninstallAppKey = "33a8fdd1-23d8-56ca-84b3-1f43ddfa6b31",
-    [string]$RuntimePath = "C:\ProgramData\HospitalQMS\qms-runtime.json",
+    [string]$AppId = "com.hitzqms.universal",
+    [string]$UninstallAppKey = "",
+    [string]$RuntimePath = "C:\ProgramData\HitzQMS\qms-runtime.json",
     [string]$BackupDir = "",
     [switch]$ClearStaleRuntimeVersion
 )
 
 $ErrorActionPreference = "Continue"
-$ProductNameHints = @("HitzQMS", "Hospital Queue Management System", "Hospital QMS", "Hospital-QMS")
+$ProductNameHints = @("HitzQMS")
 $ExeNames = @("Hospital-QMS.exe", "HitzQMS.exe")
 
 function Write-Result([string]$line) { Write-Output $line }
@@ -64,12 +64,11 @@ function Get-UninstallViews {
 }
 
 function Test-ProductMatch($displayName, $keyName, $publisher) {
-    if ($keyName -and ($keyName -ieq $AppId -or $keyName -like "*$AppId*")) { return $true }
+    if ($AppId -and $keyName -and ($keyName -ieq $AppId -or $keyName -like "*$AppId*")) { return $true }
     if ($UninstallAppKey -and $keyName -and ($keyName -ieq $UninstallAppKey)) { return $true }
     foreach ($h in $ProductNameHints) {
-        if ($displayName -and $displayName -like "*$h*") { return $true }
+        if ($displayName -and $displayName -ieq $h) { return $true }
     }
-    if ("$displayName|$keyName|$publisher" -match 'queuemanagement') { return $true }
     return $false
 }
 

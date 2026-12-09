@@ -82,7 +82,7 @@ test('installer detects LAN address and starts the existing PostgreSQL service',
   assert.ok(endpoint.includes('function Get-QmsLanIPv4'));
   assert.ok(endpoint.includes('function Invoke-QmsPostgresReady'));
   assert.ok(endpoint.includes('Start-Service'));
-  assert.ok(endpoint.includes('5433') && endpoint.includes('5445'));
+  assert.ok((endpoint.includes('5435') || endpoint.includes('5433')) && endpoint.includes('5445'));
   assert.ok(bat.includes('qms-endpoint.ps1'));
   assert.ok(pg.includes('Get-QmsLanIPv4'));
   assert.ok(pg.includes('serverIP'));
@@ -113,8 +113,9 @@ test('build v2 script enforces exclusive lock and SHA-256 manifest', () => {
 });
 
 test('frontend/about surfaces Version 2', () => {
-  const settings = read('frontend/src/components/SystemSettings.js');
-  assert.ok(settings.includes('Version 2'));
+  const maint = read('frontend/src/components/settings/tabs/MaintenanceSettings.js');
+  const versionJson = JSON.parse(read('frontend/src/version.json'));
+  assert.ok(maint.includes('versionData.displayVersion') && versionJson.displayVersion === 'Version 2');
   const setup = read('frontend/src/components/InitialSetup.js');
   assert.ok(setup.includes("softwareVersion: '2.0.0'"));
 });

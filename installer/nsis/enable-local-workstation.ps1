@@ -1,9 +1,9 @@
-<#
+﻿<#
 .SYNOPSIS
   Enable Combined Main Server + Local Workstation on an existing or fresh Main Server install.
 
 .DESCRIPTION
-  - Backs up C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json before any change.
+  - Backs up C:\ProgramData\HitzQMS\qms-runtime.json before any change.
   - Merges localWorkstationEnabled=true while preserving credentials, ports, and ownership fields.
   - Writes local-workstation.enabled marker.
   - NEVER deletes pgdata, credentials, backups, or installation-mode.txt.
@@ -15,8 +15,8 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$RuntimeJsonPath = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json',
-  [string]$ProgramDataDir = 'C:\ProgramData\HospitalQMS-IBCC-Lahore',
+  [string]$RuntimeJsonPath = 'C:\ProgramData\HitzQMS\qms-runtime.json',
+  [string]$ProgramDataDir = 'C:\ProgramData\HitzQMS',
   [string]$InstallerVersion = '2.0.0',
   [switch]$Force
 )
