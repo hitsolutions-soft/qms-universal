@@ -76,9 +76,9 @@ function isLahoreProduct(env = process.env) {
   if (key === LAHORE_BRANCH_KEY || key === LAHORE_BRANCH_KEY_DEV || key.startsWith('ibcc-lahore')) {
     return true;
   }
-  // Authoritative product identity for this standalone Lahore codebase.
+  // Authoritative product identity for this standalone Universal/Lahore codebase.
   const pkgBranch = readPackageBranchKey();
-  if (pkgBranch === LAHORE_BRANCH_KEY || pkgBranch.startsWith('ibcc-lahore')) {
+  if (pkgBranch === 'universal' || pkgBranch === 'qms-universal' || pkgBranch === LAHORE_BRANCH_KEY || pkgBranch.startsWith('ibcc-lahore')) {
     return true;
   }
   return false;
