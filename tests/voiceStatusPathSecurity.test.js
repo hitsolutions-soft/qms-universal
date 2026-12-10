@@ -199,9 +199,10 @@ async function main() {
     await run('2. Valid existing QMS ticket and counter formats return expected metadata without exposing filesystem paths or invoking statSync', async () => {
       const origStat = fs.statSync;
       const statCalls = [];
-      fs.statSync = function (...args) {
-        statCalls.push(String(args[0]));
-        return origStat.apply(fs, args);
+      fs.statSync = function patchedStat(p) {
+        const observed = String(p);
+        statCalls.push(observed);
+        throw new Error(`Unexpected fs.statSync call during regular audio inspection: ${observed}`);
       };
 
       try {
@@ -262,38 +263,29 @@ async function main() {
     });
 
     await run('4. Rejects ../, ..\\, encoded slash/backslash, double-encoded traversal, and sibling-prefix bypasses without touching outside filesystem', async () => {
-      const outsideFsTouches = [];
+      const unexpectedFsOps = [];
       const origLstat = fs.lstatSync;
       const origStat = fs.statSync;
       const origExists = fs.existsSync;
       const origRealpath = fs.realpathSync;
 
-      const canonicalAudio = fs.realpathSync(audioDir);
-      const recordIfOutside = (op, p) => {
-        const target = path.resolve(String(p));
-        if (
-          target !== canonicalAudio &&
-          !isPathStrictlyWithinDir(target, canonicalAudio)
-        ) {
-          outsideFsTouches.push({ op, target });
-        }
+      const recordUnexpectedFsOp = (op, p) => {
+        const observed = String(p);
+        unexpectedFsOps.push({ op, observed });
+        throw new Error(`Unexpected filesystem operation during invalid traversal input: ${op}(${observed})`);
       };
 
-      fs.lstatSync = function patchedLstat(p, ...args) {
-        recordIfOutside('lstatSync', p);
-        return origLstat.call(fs, p, ...args);
+      fs.lstatSync = function patchedLstat(p) {
+        return recordUnexpectedFsOp('lstatSync', p);
       };
-      fs.statSync = function patchedStat(p, ...args) {
-        recordIfOutside('statSync', p);
-        return origStat.call(fs, p, ...args);
+      fs.statSync = function patchedStat(p) {
+        return recordUnexpectedFsOp('statSync', p);
       };
-      fs.existsSync = function patchedExists(p, ...args) {
-        recordIfOutside('existsSync', p);
-        return origExists.call(fs, p, ...args);
+      fs.existsSync = function patchedExists(p) {
+        return recordUnexpectedFsOp('existsSync', p);
       };
-      fs.realpathSync = function patchedRealpath(p, ...args) {
-        recordIfOutside('realpathSync', p);
-        return origRealpath.call(fs, p, ...args);
+      fs.realpathSync = function patchedRealpath(p) {
+        return recordUnexpectedFsOp('realpathSync', p);
       };
 
       try {
@@ -351,9 +343,9 @@ async function main() {
         }
 
         assert.deepStrictEqual(
-          outsideFsTouches,
+          unexpectedFsOps,
           [],
-          `Filesystem operations must never touch paths outside audioDir: ${JSON.stringify(outsideFsTouches)}`
+          `Invalid traversal inputs must never invoke filesystem operations: ${JSON.stringify(unexpectedFsOps)}`
         );
       } finally {
         fs.lstatSync = origLstat;
@@ -444,7 +436,40 @@ async function main() {
       const origStat = fs.statSync;
       const origOpen = fs.openSync;
       const origReadFile = fs.readFileSync;
+      const resolvedAudioDir = path.resolve(audioDir);
       const canonicalAudio = origRealpath.call(fs, audioDir);
+      const normalizeCmp = (value) => (process.platform === 'win32' ? value.toLowerCase() : value);
+      const allowedRootRealpathInputs = new Set([
+        normalizeCmp(audioDir),
+        normalizeCmp(resolvedAudioDir),
+        normalizeCmp(canonicalAudio),
+      ]);
+
+      const installSymlinkTargetGuards = (forbiddenOps) => {
+        fs.realpathSync = function patchedRealpath(p) {
+          const observed = String(p);
+          if (allowedRootRealpathInputs.has(normalizeCmp(observed))) {
+            return origRealpath.call(fs, audioDir);
+          }
+          forbiddenOps.push({ op: 'realpathSync', observed });
+          throw new Error(`Forbidden fs.realpathSync on symlink/target: ${observed}`);
+        };
+        fs.statSync = function patchedStat(p) {
+          const observed = String(p);
+          forbiddenOps.push({ op: 'statSync', observed });
+          throw new Error(`Forbidden fs.statSync on symlink/target: ${observed}`);
+        };
+        fs.openSync = function patchedOpen(p) {
+          const observed = String(p);
+          forbiddenOps.push({ op: 'openSync', observed });
+          throw new Error(`Forbidden fs.openSync on symlink/target: ${observed}`);
+        };
+        fs.readFileSync = function patchedReadFile(p) {
+          const observed = String(p);
+          forbiddenOps.push({ op: 'readFileSync', observed });
+          throw new Error(`Forbidden fs.readFileSync on symlink/target: ${observed}`);
+        };
+      };
 
       // 6a. Real OS symlinks when OS/privilege level allows creating them
       for (const sc of symlinkCases) {
@@ -461,25 +486,7 @@ async function main() {
 
         if (created) {
           const forbiddenOps = [];
-          fs.realpathSync = function (p, ...args) {
-            const resolved = path.resolve(String(p));
-            if (resolved.toLowerCase() !== canonicalAudio.toLowerCase()) {
-              forbiddenOps.push({ op: 'realpathSync', p: resolved });
-            }
-            return origRealpath.call(fs, p, ...args);
-          };
-          fs.statSync = function (p, ...args) {
-            forbiddenOps.push({ op: 'statSync', p: String(p) });
-            return origStat.call(fs, p, ...args);
-          };
-          fs.openSync = function (p, ...args) {
-            forbiddenOps.push({ op: 'openSync', p: String(p) });
-            return origOpen.call(fs, p, ...args);
-          };
-          fs.readFileSync = function (p, ...args) {
-            forbiddenOps.push({ op: 'readFileSync', p: String(p) });
-            return origReadFile.call(fs, p, ...args);
-          };
+          installSymlinkTargetGuards(forbiddenOps);
 
           try {
             const inspected = inspectContainedAudioFile(audioDir, sc.filename);
@@ -511,33 +518,18 @@ async function main() {
       // 6b. Deterministic simulation for BOTH external and internal symlinks (always runs on every OS)
       for (const sc of symlinkCases) {
         const targetCandidate = path.resolve(canonicalAudio, sc.filename);
+        const expectedCandidateCmp = normalizeCmp(targetCandidate);
         const forbiddenOps = [];
 
-        fs.lstatSync = function (p, ...args) {
-          if (path.resolve(String(p)).toLowerCase() === targetCandidate.toLowerCase()) {
+        fs.lstatSync = function patchedLstat(p) {
+          const observed = String(p);
+          if (normalizeCmp(observed) === expectedCandidateCmp) {
             return { isSymbolicLink: () => true, isFile: () => false };
           }
-          return origLstat.call(fs, p, ...args);
+          forbiddenOps.push({ op: 'lstatSync', observed });
+          throw new Error(`Unexpected fs.lstatSync during symlink simulation: ${observed}`);
         };
-        fs.realpathSync = function (p, ...args) {
-          const resolved = path.resolve(String(p));
-          if (resolved.toLowerCase() !== canonicalAudio.toLowerCase()) {
-            forbiddenOps.push({ op: 'realpathSync', p: resolved });
-          }
-          return origRealpath.call(fs, p, ...args);
-        };
-        fs.statSync = function (p, ...args) {
-          forbiddenOps.push({ op: 'statSync', p: String(p) });
-          return origStat.call(fs, p, ...args);
-        };
-        fs.openSync = function (p, ...args) {
-          forbiddenOps.push({ op: 'openSync', p: String(p) });
-          return origOpen.call(fs, p, ...args);
-        };
-        fs.readFileSync = function (p, ...args) {
-          forbiddenOps.push({ op: 'readFileSync', p: String(p) });
-          return origReadFile.call(fs, p, ...args);
-        };
+        installSymlinkTargetGuards(forbiddenOps);
 
         try {
           const inspected = inspectContainedAudioFile(audioDir, sc.filename);
