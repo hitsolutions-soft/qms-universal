@@ -277,6 +277,7 @@ public sealed class UpdaterTestHarness : IDisposable
         var (rawManifest, sig, _) = TestEd25519KeyPair.CreateSignedManifest(
             SigningKeyPair,
             packageBytes,
+            Clock.UtcNow.AddMinutes(-5),
             releaseVersion,
             channel,
             minimumUpdaterVersion,
