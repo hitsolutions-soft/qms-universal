@@ -404,16 +404,19 @@
   <script>
     const params = new URLSearchParams(window.location.search);
     const isClientRole = String(params.get('role') || '').toLowerCase() === 'client';
-    let serverUrl = params.get('server') || (isClientRole ? '' : 'http://localhost:5000');
-    let cleanServerUrl = String(serverUrl || '').replace(/\/$/, '');
-    // Never keep a loopback "configured" URL for client workstations unless user opts in later.
-    try {
-      if (isClientRole && cleanServerUrl && isLoopbackHost(new URL(cleanServerUrl).hostname)) {
-        cleanServerUrl = '';
-        serverUrl = '';
-      }
-    } catch (_) {}
-    let healthUrl = cleanServerUrl ? (cleanServerUrl + '/api/health') : '';
+    const DEFAULT_LOCAL_SERVER_URL = 'http://localhost:5000';
+    const BLOCKED_URL_SCHEMES = new Set([
+      'javascript', 'data', 'file', 'vbscript', 'blob',
+      'ftp', 'ftps', 'ws', 'wss', 'about', 'mailto',
+      'tel', 'chrome', 'edge', 'view-source'
+    ]);
+
+    // Provenance-based trusted destination registry: maps canonical WHATWG origin -> { url, source, allowLoopback }.
+    // Raw URL query parameters (e.g. ?server=...) are NEVER added to this registry and NEVER trusted.
+    const trustedServerOrigins = new Map();
+    let cleanServerUrl = '';
+    let healthUrl = '';
+    let trustedAllowLoopback = !isClientRole;
 
     let checkInterval = null;
     let isRedirecting = false;
@@ -431,7 +434,17 @@
 
     function isLoopbackHost(host) {
       const h = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
-      return !h || h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '0.0.0.0';
+      if (!h) return true;
+      if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '0:0:0:0:0:0:0:1' || h === '0.0.0.0' || h === '::') {
+        return true;
+      }
+      if (/^127\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(h)) {
+        return true;
+      }
+      if (/^(?:::|(?:0:){1,5}:?)ffff:(?:127\.|7f[0-9a-f]{2}:[0-9a-f]{1,4}$)/.test(h)) {
+        return true;
+      }
+      return false;
     }
 
     function allowSameMachineChecked() {
@@ -439,66 +452,488 @@
       return Boolean(el && el.checked);
     }
 
-    function isValidHostnameOrIp(host) {
+    function isValidIpv4(host) {
       const h = String(host || '').trim();
+      if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)) return false;
+      const parts = h.split('.');
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (part.length > 1 && part.startsWith('0')) return false;
+        const n = Number(part);
+        if (!Number.isInteger(n) || n < 0 || n > 255) return false;
+      }
+      return true;
+    }
+
+    function isValidIpv6(host) {
+      const h = String(host || '').trim().replace(/^\[|\]$/g, '');
+      if (!h || !h.includes(':') || h.length > 45) return false;
+      if (!/^[0-9a-fA-F:.]+$/.test(h)) return false;
+      if (h.includes(':::')) return false;
+      if (h.split('::').length > 2) return false;
+      try {
+        const parsed = new URL('http://[' + h + ']');
+        return parsed.hostname.startsWith('[') && parsed.hostname.endsWith(']');
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function isValidDnsHostname(host) {
+      const h = String(host || '').trim();
+      if (!h || h.length > 253) return false;
+      if (h.startsWith('.') || h.endsWith('.') || h.includes('..')) return false;
+      // Reject pure numeric, hex-integer, or dotted-numeric strings (which WHATWG URL coerces to IPv4).
+      if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h) || /^\d+(?:\.\d+)+$/.test(h)) return false;
+      const labels = h.split('.');
+      for (let i = 0; i < labels.length; i++) {
+        const label = labels[i];
+        if (!label || label.length > 63) return false;
+        if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(label)) return false;
+      }
+      // Reject multi-label names whose final label is all-numeric (not a valid DNS TLD/suffix).
+      if (labels.length > 1 && /^\d+$/.test(labels[labels.length - 1])) return false;
+      return true;
+    }
+
+    function isValidHostnameOrIp(host) {
+      const h = String(host || '').trim().replace(/^\[|\]$/g, '');
       if (!h) return false;
-      if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return true; // IPv4
-      if (/^[a-zA-Z0-9._-]+$/.test(h)) return true; // hostname
-      // IPv6 (already unbracketed)
-      if (h.includes(':') && /^[0-9a-fA-F:]+$/.test(h)) return true;
-      return false;
+      if (h.includes(':')) return isValidIpv6(h);
+      if (/^\d+(?:\.\d+)*$/.test(h)) return isValidIpv4(h);
+      return isValidDnsHostname(h);
     }
 
     function formatHostForUrl(host) {
-      const h = String(host || '').trim();
-      if (h.includes(':') && !h.startsWith('[')) return '[' + h + ']';
+      const h = String(host || '').trim().replace(/^\[|\]$/g, '');
+      if (h.includes(':')) return '[' + h + ']';
       return h;
     }
 
-    function parseServerParts(urlOrHost, portHint) {
-      const raw = String(urlOrHost || '').trim();
-      if (!raw) return { error: 'Enter a QMS server address.' };
-      let host = raw;
-      let port = Number(portHint) || 0;
-      let protocol = 'http:';
-      try {
-        if (/^https?:\/\//i.test(raw)) {
-          const u = new URL(raw);
-          host = u.hostname;
-          protocol = u.protocol;
-          port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
-        } else if (raw.startsWith('[') && raw.includes(']:')) {
-          // [IPv6]:port
-          const end = raw.indexOf(']');
-          host = raw.slice(1, end);
-          port = Number(raw.slice(end + 2)) || port;
-        } else if (raw.includes('/') && !raw.includes('://')) {
-          return { error: 'Invalid URL. Use http://host:port or host + port.' };
-        } else if (raw.includes(':') && raw.indexOf(':') === raw.lastIndexOf(':')) {
-          // host:port (IPv4 / hostname only — IPv6 needs brackets or full URL)
-          const parts = raw.split(':');
-          host = parts[0];
-          port = Number(parts[1]) || port;
+    function parseValidPort(rawPort) {
+      const s = String(rawPort || '').trim();
+      if (!/^\d{1,5}$/.test(s)) return 0;
+      if (s.startsWith('0')) return 0;
+      const n = Number(s);
+      return (Number.isInteger(n) && n >= 1 && n <= 65535) ? n : 0;
+    }
+
+    /**
+     * Centralized strict server base-URL validator and canonicalizer.
+     * - Allows only http: and https:
+     * - Rejects credentials, control characters, whitespace, backslashes, non-root paths, queries, and fragments
+     * - Strictly validates IPv4, IPv6, DNS hostnames, and ports
+     * - Enforces loopback policy via options.allowLoopback
+     */
+    function validateServerBaseUrl(rawUrl, options) {
+      const opts = options || {};
+      const allowLoopback = Boolean(opts.allowLoopback);
+      const requireExplicitPort = Boolean(opts.requireExplicitPort);
+
+      if (typeof rawUrl !== 'string') {
+        return { ok: false, code: 'INVALID_TYPE', error: 'Enter a valid QMS server URL.' };
+      }
+      if (/[\u0000-\u001F\u007F\\]/.test(rawUrl)) {
+        return { ok: false, code: 'INVALID_CHARACTERS', error: 'Server URL contains invalid control characters or backslashes.' };
+      }
+      const trimmed = rawUrl.trim();
+      if (!trimmed) {
+        return { ok: false, code: 'EMPTY_URL', error: 'Enter a QMS server address.' };
+      }
+      if (/\s/.test(trimmed)) {
+        return { ok: false, code: 'INVALID_CHARACTERS', error: 'Server URL must not contain whitespace.' };
+      }
+      if (trimmed.startsWith('//')) {
+        return { ok: false, code: 'UNSUPPORTED_SCHEME', error: 'Protocol-relative URLs are not allowed. Use http:// or https://.' };
+      }
+      if (trimmed.includes('?') || trimmed.includes('#')) {
+        return { ok: false, code: 'UNEXPECTED_COMPONENTS', error: 'Server base URL must not contain query strings or fragments.' };
+      }
+      if (!/^https?:\/\//i.test(trimmed)) {
+        return { ok: false, code: 'UNSUPPORTED_SCHEME', error: 'Only http:// and https:// server addresses are allowed.' };
+      }
+
+      // Inspect raw authority before WHATWG URL normalization catches or rewrites shorthand/octal/hex IPv4 or credentials.
+      const afterScheme = trimmed.replace(/^https?:\/\//i, '');
+      const firstSlash = afterScheme.indexOf('/');
+      const rawAuthority = firstSlash === -1 ? afterScheme : afterScheme.slice(0, firstSlash);
+      const rawPath = firstSlash === -1 ? '' : afterScheme.slice(firstSlash);
+
+      if (!rawAuthority) {
+        return { ok: false, code: 'MISSING_HOST', error: 'Hostname, IPv4, or IPv6 address is required.' };
+      }
+      if (rawAuthority.includes('@')) {
+        return { ok: false, code: 'CREDENTIALS_FORBIDDEN', error: 'Credentials are not allowed in the QMS server URL.' };
+      }
+      if (rawPath !== '' && rawPath !== '/') {
+        return { ok: false, code: 'UNEXPECTED_PATH', error: 'Server base URL must not include a path.' };
+      }
+
+      let rawHost = '';
+      let rawPortStr = '';
+      if (rawAuthority.startsWith('[')) {
+        const closeBracket = rawAuthority.indexOf(']');
+        if (closeBracket === -1) {
+          return { ok: false, code: 'MALFORMED_IPV6', error: 'Invalid bracketed IPv6 address.' };
         }
-      } catch (e) {
-        return { error: 'Invalid URL syntax. Example: http://192.168.1.10:5100' };
+        rawHost = rawAuthority.slice(1, closeBracket);
+        const remainder = rawAuthority.slice(closeBracket + 1);
+        if (remainder) {
+          if (!remainder.startsWith(':')) {
+            return { ok: false, code: 'MALFORMED_AUTHORITY', error: 'Invalid server URL authority syntax.' };
+          }
+          rawPortStr = remainder.slice(1);
+          if (!rawPortStr) {
+            return { ok: false, code: 'INVALID_PORT', error: 'HTTP port must be between 1 and 65535.' };
+          }
+        }
+        if (!isValidIpv6(rawHost)) {
+          return { ok: false, code: 'INVALID_HOST', error: 'Please enter a valid IPv6 address.' };
+        }
+      } else {
+        const firstColon = rawAuthority.indexOf(':');
+        if (firstColon !== -1) {
+          if (rawAuthority.indexOf(':', firstColon + 1) !== -1) {
+            return { ok: false, code: 'MALFORMED_IPV6', error: 'IPv6 addresses in URLs must be enclosed in brackets, e.g. http://[fd00::10]:5000.' };
+          }
+          rawHost = rawAuthority.slice(0, firstColon);
+          rawPortStr = rawAuthority.slice(firstColon + 1);
+          if (!rawPortStr) {
+            return { ok: false, code: 'INVALID_PORT', error: 'HTTP port must be between 1 and 65535.' };
+          }
+        } else {
+          rawHost = rawAuthority;
+        }
+        if (!isValidHostnameOrIp(rawHost) || rawHost.includes(':')) {
+          return { ok: false, code: 'INVALID_HOST', error: 'Please enter a valid IP address or hostname.' };
+        }
       }
-      host = String(host || '').trim().replace(/^\[|\]$/g, '');
-      if (!host) return { error: 'Hostname, IPv4, or IPv6 address is required.' };
-      if (!isValidHostnameOrIp(host)) {
-        return { error: 'Please enter a valid IP address or hostname.' };
+
+      let explicitPort = 0;
+      if (rawPortStr) {
+        explicitPort = parseValidPort(rawPortStr);
+        if (!explicitPort) {
+          return { ok: false, code: 'INVALID_PORT', error: 'HTTP port must be between 1 and 65535 (use the Main Server\'s actual port).' };
+        }
+      } else if (requireExplicitPort) {
+        return { ok: false, code: 'PORT_REQUIRED', error: 'HTTP port must be between 1 and 65535 (use the Main Server\'s actual port).' };
       }
-      if (!port || port < 1 || port > 65535) {
-        return { error: 'HTTP port must be between 1 and 65535 (use the Main Server\'s actual port).' };
+
+      let parsed;
+      try {
+        parsed = new URL(trimmed);
+      } catch (_) {
+        return { ok: false, code: 'INVALID_SYNTAX', error: 'Invalid URL syntax. Example: http://192.168.1.10:5100' };
       }
-      if (isLoopbackHost(host) && !allowSameMachineChecked()) {
-        return { error: 'Do not use localhost / 127.0.0.1 on a client PC. Use Search Network, or enter the Main Server LAN IP. Check "Allow same-machine server" only if the Main Server runs on this PC.' };
+
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { ok: false, code: 'UNSUPPORTED_SCHEME', error: 'Only http:// and https:// server addresses are allowed.' };
+      }
+      if (parsed.username || parsed.password) {
+        return { ok: false, code: 'CREDENTIALS_FORBIDDEN', error: 'Credentials are not allowed in the QMS server URL.' };
+      }
+      if ((parsed.pathname && parsed.pathname !== '/') || parsed.search || parsed.hash) {
+        return { ok: false, code: 'UNEXPECTED_COMPONENTS', error: 'Server base URL must not contain paths, query strings, or fragments.' };
+      }
+
+      const canonicalHost = String(parsed.hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+      if (!canonicalHost || !isValidHostnameOrIp(canonicalHost)) {
+        return { ok: false, code: 'INVALID_HOST', error: 'Please enter a valid IP address or hostname.' };
+      }
+
+      const loopback = isLoopbackHost(canonicalHost);
+      if (loopback && !allowLoopback) {
+        return {
+          ok: false,
+          code: 'LOOPBACK_NOT_ALLOWED',
+          error: 'Do not use localhost / 127.0.0.1 on a client PC. Use Search Network, or enter the Main Server LAN IP. Check "Allow same-machine server" only if the Main Server runs on this PC.'
+        };
+      }
+
+      const safeProtocol = parsed.protocol === 'https:' ? 'https:' : 'http:';
+      const effectivePort = explicitPort || (safeProtocol === 'https:' ? 443 : 80);
+      const formattedHost = formatHostForUrl(canonicalHost);
+      const portSuffix = explicitPort ? (':' + effectivePort) : '';
+      const canonicalUrl = safeProtocol + '//' + formattedHost + portSuffix;
+
+      return {
+        ok: true,
+        protocol: safeProtocol,
+        host: canonicalHost,
+        port: effectivePort,
+        hasExplicitPort: Boolean(explicitPort),
+        isLoopback: loopback,
+        originKey: parsed.origin,
+        url: canonicalUrl
+      };
+    }
+
+    function registerTrustedServerUrl(candidateUrl, source, options) {
+      const opts = options || {};
+      const validated = validateServerBaseUrl(candidateUrl, {
+        allowLoopback: Boolean(opts.allowLoopback)
+      });
+      if (!validated.ok) return null;
+      // Server Mode only trusts loopback local backend origins or same-origin HTTP(S).
+      if (!isClientRole && source !== 'same-origin' && !validated.isLoopback) {
+        return null;
+      }
+      trustedServerOrigins.set(validated.originKey, {
+        url: validated.url,
+        source: String(source || 'trusted'),
+        allowLoopback: Boolean(opts.allowLoopback)
+      });
+      return validated.url;
+    }
+
+    function resolveTrustedDestination(candidateUrl, options) {
+      const opts = options || {};
+      const validated = validateServerBaseUrl(candidateUrl, {
+        allowLoopback: Boolean(opts.allowLoopback)
+      });
+      if (!validated.ok) return null;
+      const entry = trustedServerOrigins.get(validated.originKey);
+      if (!entry) return null;
+      if (validated.isLoopback && !entry.allowLoopback && !opts.allowLoopback) {
+        return null;
+      }
+      return entry.url;
+    }
+
+    function navigateToTrustedServer(candidateUrl, options) {
+      const safeTrustedUrl = resolveTrustedDestination(candidateUrl, options);
+      if (!safeTrustedUrl) {
+        return false;
+      }
+      window.location.href = safeTrustedUrl;
+      return true;
+    }
+
+    function setActiveTrustedServer(trustedUrl) {
+      if (!trustedUrl) {
+        cleanServerUrl = '';
+        healthUrl = '';
+        return;
+      }
+      cleanServerUrl = trustedUrl;
+      healthUrl = trustedUrl + '/api/health';
+    }
+
+    function deriveTrustedUrlFromElectronConfig(cfg) {
+      if (!cfg || typeof cfg !== 'object' || cfg.success === false || cfg.error) {
+        return null;
+      }
+      const allowLoopback = !isClientRole
+        || Boolean(cfg.allowSameMachine || cfg.localWorkstationEnabled);
+
+      if (!isClientRole) {
+        const port = parseValidPort(cfg.serverPort) || 5000;
+        return {
+          url: 'http://127.0.0.1:' + port,
+          allowLoopback: true
+        };
+      }
+
+      if (cfg.serverUrl) {
+        const checked = validateServerBaseUrl(String(cfg.serverUrl), { allowLoopback });
+        if (checked.ok) {
+          return { url: checked.url, allowLoopback };
+        }
+      }
+      if (cfg.serverHost) {
+        const host = String(cfg.serverHost).trim();
+        const port = parseValidPort(cfg.serverPort);
+        if (host && port && isValidHostnameOrIp(host)) {
+          const candidate = 'http://' + formatHostForUrl(host) + ':' + port;
+          const checked = validateServerBaseUrl(candidate, { allowLoopback });
+          if (checked.ok) {
+            return { url: checked.url, allowLoopback };
+          }
+        }
+      }
+      return null;
+    }
+
+    async function initializeTrustedServerOrigin() {
+      // 1. Electron trusted main-process configuration (authoritative in desktop client & server modes).
+      if (window.electronAPI && typeof window.electronAPI.getConfig === 'function') {
+        try {
+          const cfg = await window.electronAPI.getConfig();
+          const derived = deriveTrustedUrlFromElectronConfig(cfg);
+          if (derived) {
+            trustedAllowLoopback = Boolean(derived.allowLoopback);
+            const registered = registerTrustedServerUrl(derived.url, 'electron-config', {
+              allowLoopback: derived.allowLoopback
+            });
+            if (registered) {
+              setActiveTrustedServer(registered);
+              return registered;
+            }
+          }
+          if (!isClientRole) {
+            const fallback = registerTrustedServerUrl(DEFAULT_LOCAL_SERVER_URL, 'local-default', {
+              allowLoopback: true
+            });
+            setActiveTrustedServer(fallback);
+            return fallback;
+          }
+          setActiveTrustedServer('');
+          return null;
+        } catch (_) {
+          if (!isClientRole) {
+            const fallback = registerTrustedServerUrl(DEFAULT_LOCAL_SERVER_URL, 'local-default', {
+              allowLoopback: true
+            });
+            setActiveTrustedServer(fallback);
+            return fallback;
+          }
+          setActiveTrustedServer('');
+          return null;
+        }
+      }
+
+      // 2. Standalone browser loaded over HTTP(S): trust same-origin ONLY (never ?server=).
+      if (window.location && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+        const sameOrigin = registerTrustedServerUrl(window.location.origin, 'same-origin', {
+          allowLoopback: true
+        });
+        if (sameOrigin) {
+          trustedAllowLoopback = true;
+          setActiveTrustedServer(sameOrigin);
+          return sameOrigin;
+        }
+      }
+
+      // 3. Standalone browser loaded over file:// (no Electron IPC):
+      //    - Client mode has no trusted configuration -> remain unconfigured.
+      //    - Server mode falls back ONLY to fixed local loopback default (never ?server=).
+      if (!isClientRole) {
+        trustedAllowLoopback = true;
+        const fallback = registerTrustedServerUrl(DEFAULT_LOCAL_SERVER_URL, 'local-default', {
+          allowLoopback: true
+        });
+        setActiveTrustedServer(fallback);
+        return fallback;
+      }
+
+      setActiveTrustedServer('');
+      return null;
+    }
+
+    function parseServerParts(urlOrHost, portHint) {
+      const rawInput = String(urlOrHost || '');
+      if (/[\u0000-\u001F\u007F\\]/.test(rawInput)) {
+        return { error: 'Server address contains invalid control characters or backslashes.' };
+      }
+      const raw = rawInput.trim();
+      if (!raw) return { error: 'Enter a QMS server address.' };
+      if (/\s/.test(raw)) {
+        return { error: 'Server address must not contain whitespace.' };
+      }
+      if (raw.includes('@')) {
+        return { error: 'Credentials are not allowed in the QMS server URL.' };
+      }
+      if (raw.includes('?') || raw.includes('#')) {
+        return { error: 'Server base URL must not contain query strings or fragments.' };
+      }
+      if (raw.startsWith('//')) {
+        return { error: 'Only http:// and https:// server addresses are allowed.' };
+      }
+
+      // Reject explicit non-HTTP(S) schemes before interpreting host:port shorthand
+      // (while still allowing bare IPv6 addresses like fd00::10 paired with portHint).
+      const schemeWithSlashes = raw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):\/\//);
+      if (schemeWithSlashes) {
+        const schemeName = schemeWithSlashes[1].toLowerCase();
+        if (schemeName !== 'http' && schemeName !== 'https') {
+          return { error: 'Only http:// and https:// server addresses are allowed.' };
+        }
+      } else if (!isValidIpv6(raw)) {
+        const leadingScheme = raw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$/);
+        if (leadingScheme) {
+          const prefixLower = leadingScheme[1].toLowerCase();
+          const rest = leadingScheme[2];
+          if (BLOCKED_URL_SCHEMES.has(prefixLower) || !/^\d{1,5}$/.test(rest)) {
+            return { error: 'Only http:// and https:// server addresses are allowed.' };
+          }
+        }
+      }
+
+      const allowSame = allowSameMachineChecked();
+      let candidateUrl = '';
+      if (/^https?:\/\//i.test(raw)) {
+        candidateUrl = raw;
+      } else if (raw.startsWith('[')) {
+        const end = raw.indexOf(']');
+        if (end === -1) {
+          return { error: 'Invalid bracketed IPv6 address. Example: [fd00::10]:5000' };
+        }
+        const host = raw.slice(1, end);
+        const remainder = raw.slice(end + 1);
+        let port = 0;
+        if (remainder) {
+          if (!remainder.startsWith(':')) {
+            return { error: 'Invalid URL. Use http://host:port or host + port.' };
+          }
+          port = parseValidPort(remainder.slice(1));
+          if (!port) {
+            return { error: 'HTTP port must be between 1 and 65535 (use the Main Server\'s actual port).' };
+          }
+        } else {
+          port = parseValidPort(portHint);
+          if (!port) {
+            return { error: 'HTTP port must be between 1 and 65535 (use the Main Server\'s actual port).' };
+          }
+        }
+        if (!isValidIpv6(host)) {
+          return { error: 'Please enter a valid IPv6 address.' };
+        }
+        candidateUrl = 'http://[' + host + ']:' + port;
+      } else if (raw.includes('/')) {
+        return { error: 'Invalid URL. Use http://host:port or host + port.' };
+      } else if (raw.includes(':') && raw.indexOf(':') !== raw.lastIndexOf(':')) {
+        // Bare IPv6 address paired with separate port input.
+        const port = parseValidPort(portHint);
+        if (!isValidIpv6(raw)) {
+          return { error: 'Please enter a valid IPv6 address.' };
+        }
+        if (!port) {
+          return { error: 'HTTP port must be between 1 and 65535 (use the Main Server\'s actual port).' };
+        }
+        candidateUrl = 'http://[' + raw + ']:' + port;
+      } else if (raw.includes(':')) {
+        // host:port shorthand (IPv4 or DNS hostname + numeric port).
+        const parts = raw.split(':');
+        const host = parts[0];
+        const port = parseValidPort(parts[1]);
+        if (!port) {
+          return { error: 'HTTP port must be between 1 and 65535 (use the Main Server\'s actual port).' };
+        }
+        if (!isValidHostnameOrIp(host) || host.includes(':')) {
+          return { error: 'Please enter a valid IP address or hostname.' };
+        }
+        candidateUrl = 'http://' + host + ':' + port;
+      } else {
+        const port = parseValidPort(portHint);
+        if (!isValidHostnameOrIp(raw) || raw.includes(':')) {
+          return { error: 'Please enter a valid IP address or hostname.' };
+        }
+        if (!port) {
+          return { error: 'HTTP port must be between 1 and 65535 (use the Main Server\'s actual port).' };
+        }
+        candidateUrl = 'http://' + raw + ':' + port;
+      }
+
+      const validated = validateServerBaseUrl(candidateUrl, { allowLoopback: allowSame });
+      if (!validated.ok) {
+        return { error: validated.error };
       }
       return {
-        host,
-        port,
-        url: protocol + '//' + formatHostForUrl(host) + ':' + port,
-        allowSameMachine: isLoopbackHost(host) && allowSameMachineChecked()
+        host: validated.host,
+        port: validated.port,
+        url: validated.url,
+        originKey: validated.originKey,
+        allowSameMachine: validated.isLoopback && allowSame
       };
     }
 
@@ -540,13 +975,23 @@
       if (window.electronAPI && window.electronAPI.getConfig) {
         window.electronAPI.getConfig().then(function (cfg) {
           if (!cfg || cfg.success === false || cfg.error) return;
-          if (cfg.serverHost && !isLoopbackHost(cfg.serverHost)) {
-            document.getElementById('cfgServerHost').value = cfg.serverHost;
-          }
-          if (cfg.serverPort) document.getElementById('cfgServerPort').value = String(cfg.serverPort);
-          if (cfg.serverUrl && cfg.serverHost && !isLoopbackHost(cfg.serverHost)) {
-            document.getElementById('cfgFullUrl').value = cfg.serverUrl;
-            document.getElementById('dbHost').textContent = cfg.serverUrl;
+          const allowLoopback = Boolean(cfg.allowSameMachine || cfg.localWorkstationEnabled);
+          const derived = deriveTrustedUrlFromElectronConfig(cfg);
+          if (derived) {
+            const validated = validateServerBaseUrl(derived.url, { allowLoopback });
+            if (validated.ok) {
+              document.getElementById('cfgServerHost').value = validated.host;
+              document.getElementById('cfgServerPort').value = String(validated.port);
+              document.getElementById('cfgFullUrl').value = validated.url;
+              document.getElementById('dbHost').textContent = validated.url;
+            }
+          } else {
+            if (cfg.serverHost && (!isLoopbackHost(cfg.serverHost) || allowLoopback) && isValidHostnameOrIp(cfg.serverHost)) {
+              document.getElementById('cfgServerHost').value = cfg.serverHost;
+            }
+            if (parseValidPort(cfg.serverPort)) {
+              document.getElementById('cfgServerPort').value = String(parseValidPort(cfg.serverPort));
+            }
           }
           if (cfg.allowSameMachine) {
             document.getElementById('cfgAllowSameMachine').checked = true;
@@ -596,16 +1041,17 @@
     function selectDiscoveredServer(idx) {
       const server = discoveredServers[idx];
       if (!server || !server.baseUrl) return;
-      try {
-        const u = new URL(server.baseUrl);
-        document.getElementById('cfgServerHost').value = u.hostname;
-        document.getElementById('cfgServerPort').value = u.port || String(server.confirmedPort || server.advertisedPort || '');
-        document.getElementById('cfgFullUrl').value = server.baseUrl;
-        document.getElementById('clientFormStatus').style.display = 'block';
-        document.getElementById('clientFormStatus').style.color = '#38bdf8';
-        document.getElementById('clientFormStatus').textContent = 'Selected ' + server.baseUrl + '. Click Test & Save to connect.';
-        toggleClientForm(true);
-      } catch (_) {}
+      const validated = validateServerBaseUrl(String(server.baseUrl), {
+        allowLoopback: allowSameMachineChecked()
+      });
+      if (!validated.ok) return;
+      document.getElementById('cfgServerHost').value = validated.host;
+      document.getElementById('cfgServerPort').value = String(validated.port || parseValidPort(server.confirmedPort || server.advertisedPort) || '');
+      document.getElementById('cfgFullUrl').value = validated.url;
+      document.getElementById('clientFormStatus').style.display = 'block';
+      document.getElementById('clientFormStatus').style.color = '#38bdf8';
+      document.getElementById('clientFormStatus').textContent = 'Selected ' + validated.url + '. Click Test & Save to connect.';
+      toggleClientForm(true);
     }
 
     async function runLanDiscovery() {
@@ -762,30 +1208,40 @@
 
     async function checkHealth() {
       if (isRedirecting) return;
-      if (isClientRole && !healthUrl) {
+      const allowLoopback = !isClientRole || allowSameMachineChecked() || trustedAllowLoopback;
+      const trustedTarget = resolveTrustedDestination(cleanServerUrl, { allowLoopback });
+      if (!trustedTarget) {
         updateUI({
           reachable: false,
           dbConnected: false,
           dbState: 'UNKNOWN',
-          lastError: 'QMS Server Address is not configured yet. Use Search Network or enter the Main Server LAN address.',
+          lastError: isClientRole
+            ? 'QMS Server Address is not configured yet. Use Search Network or enter the Main Server LAN address.'
+            : 'No trusted QMS server origin is configured.',
           host: 'Not configured',
           socketAvailable: null
         });
         setIcon('error');
-        document.getElementById('autoRetryText').textContent = 'Searching the LAN or enter the Main Server address below.';
+        document.getElementById('autoRetryText').textContent = isClientRole
+          ? 'Searching the LAN or enter the Main Server address below.'
+          : 'Waiting for trusted local QMS server configuration.';
         return;
       }
+
+      const safeHealthUrl = trustedTarget + '/api/health';
 
       // Client: prefer Electron IPC so Socket.IO and DB status are independently verified.
       if (isClientRole && window.electronAPI && window.electronAPI.testServerConnection) {
         try {
-          const result = await window.electronAPI.testServerConnection(cleanServerUrl);
+          const result = await window.electronAPI.testServerConnection(trustedTarget, {
+            allowSameMachine: allowLoopback
+          });
           updateUI({
             reachable: Boolean(result && result.reachable),
             dbConnected: Boolean(result && result.dbConnected),
             dbState: (result && result.dbConnected) ? 'CONNECTED' : ((result && result.reachable) ? 'DISCONNECTED' : 'UNKNOWN'),
             lastError: (result && result.success) ? null : ((result && result.message) || 'Connection check failed.'),
-            host: cleanServerUrl,
+            host: trustedTarget,
             socketAvailable: (result && typeof result.socketAvailable === 'boolean') ? result.socketAvailable : null
           });
           if (result && result.success && result.dbConnected) {
@@ -795,7 +1251,9 @@
             document.getElementById('subtitle').textContent = 'Loading Hospital Queue Management System...';
             document.getElementById('autoRetryText').innerHTML = 'Redirecting to application...';
             if (checkInterval) clearInterval(checkInterval);
-            setTimeout(function () { window.location.href = cleanServerUrl; }, 1000);
+            setTimeout(function () {
+              navigateToTrustedServer(trustedTarget, { allowLoopback });
+            }, 1000);
           } else if (result && result.reachable && !result.dbConnected) {
             setIcon('connecting');
             document.getElementById('title').textContent = 'Waiting for Main Server Database...';
@@ -807,8 +1265,8 @@
             reachable: false,
             dbConnected: false,
             dbState: 'UNKNOWN',
-            lastError: 'Cannot reach QMS server at ' + (cleanServerUrl || '(not set)') + '. ' + (err.message || ''),
-            host: cleanServerUrl || 'Not configured',
+            lastError: 'Cannot reach QMS server at ' + (trustedTarget || '(not set)') + '. ' + (err.message || ''),
+            host: trustedTarget || 'Not configured',
             socketAvailable: false
           });
           setIcon('error');
@@ -819,7 +1277,7 @@
       try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 5000);
-        const res = await fetch(healthUrl, { signal: controller.signal });
+        const res = await fetch(safeHealthUrl, { signal: controller.signal });
         clearTimeout(timeout);
         const data = await res.json();
 
@@ -828,7 +1286,7 @@
         const lastError = (data.localDatabase && data.localDatabase.lastError) || (data.db ? data.db.lastError : null);
         const isOffline = Boolean(data.db && data.db.isOfflineMode);
         const host = isClientRole
-          ? cleanServerUrl
+          ? trustedTarget
           : (data.db ? (data.db.host || '127.0.0.1') : '127.0.0.1');
 
         updateUI({
@@ -850,7 +1308,7 @@
           document.getElementById('autoRetryText').innerHTML = 'Redirecting to application...';
           if (checkInterval) clearInterval(checkInterval);
           setTimeout(() => {
-            window.location.href = cleanServerUrl;
+            navigateToTrustedServer(trustedTarget, { allowLoopback });
           }, 1000);
         } else if (dbState === 'CONNECTING') {
           setIcon('connecting');
@@ -864,9 +1322,9 @@
           dbConnected: false,
           dbState: 'UNKNOWN',
           lastError: isClientRole
-            ? ('Cannot reach QMS server at ' + (cleanServerUrl || '(not set)') + '. Check LAN connectivity and that the Main Server is running.')
-            : ('Express server not responding at ' + cleanServerUrl),
-          host: isClientRole ? (cleanServerUrl || 'Not configured') : '127.0.0.1',
+            ? ('Cannot reach QMS server at ' + (trustedTarget || '(not set)') + '. Check LAN connectivity and that the Main Server is running.')
+            : ('Express server not responding at ' + trustedTarget),
+          host: isClientRole ? (trustedTarget || 'Not configured') : '127.0.0.1',
           socketAvailable: false
         });
         setIcon('error');
@@ -951,10 +1409,16 @@
           throw new Error((saveResult && saveResult.error) || 'Failed to save server configuration.');
         }
 
-        cleanServerUrl = parsed.url;
-        healthUrl = cleanServerUrl + '/api/health';
-        document.getElementById('cfgFullUrl').value = parsed.url;
-        document.getElementById('dbHost').textContent = parsed.url;
+        trustedAllowLoopback = Boolean(parsed.allowSameMachine);
+        const savedTrustedUrl = registerTrustedServerUrl(parsed.url, 'user-validated-save', {
+          allowLoopback: Boolean(parsed.allowSameMachine)
+        });
+        if (!savedTrustedUrl) {
+          throw new Error('Validated server destination could not be registered.');
+        }
+        setActiveTrustedServer(savedTrustedUrl);
+        document.getElementById('cfgFullUrl').value = savedTrustedUrl;
+        document.getElementById('dbHost').textContent = savedTrustedUrl;
         status.style.color = '#2ecc71';
         status.textContent = result.message || 'Connected and saved.';
         setIcon('connected');
@@ -962,7 +1426,7 @@
           reachable: true,
           dbConnected: true,
           socketAvailable: Boolean(result.socketAvailable),
-          host: parsed.url
+          host: savedTrustedUrl
         });
 
         document.getElementById('autoRetryText').innerHTML = 'Configuration saved. Opening QMS...';
@@ -970,7 +1434,9 @@
           setTimeout(function () { window.electronAPI.relaunchApp(); }, 700);
         } else {
           isRedirecting = true;
-          setTimeout(function () { window.location.href = parsed.url; }, 700);
+          setTimeout(function () {
+            navigateToTrustedServer(savedTrustedUrl, { allowLoopback: Boolean(parsed.allowSameMachine) });
+          }, 700);
         }
       } catch (err) {
         status.style.color = '#e74c3c';
@@ -984,10 +1450,16 @@
 
     async function startOfflineMode() {
       const btn = document.getElementById('btnOffline');
+      const allowLoopback = !isClientRole;
+      const trustedTarget = resolveTrustedDestination(cleanServerUrl, { allowLoopback });
+      if (!trustedTarget) {
+        alert('Offline mode requires a trusted local QMS server origin.');
+        return;
+      }
       btn.disabled = true;
       btn.innerHTML = '<span class="spinner"></span> Connecting Local Database...';
       try {
-        const res = await fetch(cleanServerUrl + '/api/system/offline-mode', {
+        const res = await fetch(trustedTarget + '/api/system/offline-mode', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' }
         });
@@ -999,7 +1471,9 @@
           document.getElementById('subtitle').textContent = 'Loading Organization QMS with local storage...';
           document.getElementById('autoRetryText').innerHTML = 'Launching app...';
           if (checkInterval) clearInterval(checkInterval);
-          setTimeout(() => { window.location.href = cleanServerUrl; }, 1000);
+          setTimeout(() => {
+            navigateToTrustedServer(trustedTarget, { allowLoopback });
+          }, 1000);
         } else {
           alert('Failed to connect local database: ' + (data.error || 'Unknown error'));
           btn.disabled = false;
@@ -1037,8 +1511,13 @@
       document.getElementById('clientConfigCard').style.display = 'none';
     }
 
-    checkHealth();
-    checkInterval = setInterval(checkHealth, 5000);
+    async function startConnectionMonitor() {
+      await initializeTrustedServerOrigin();
+      await checkHealth();
+      checkInterval = setInterval(checkHealth, 5000);
+    }
+
+    startConnectionMonitor();
   </script>
 </body>
 </html>

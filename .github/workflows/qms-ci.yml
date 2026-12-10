@@ -48,6 +48,7 @@ jobs:
             "tests/peshawarUnifiedInstallerUpgradeSafety.test.js",
             "tests/phase1bcSecurityAndDiscovery.test.js",
             "tests/supabaseEnvScrubbing.test.js",
+            "tests/dbErrorUrlSecurity.test.js",
             "tests/m24dStageA1Security.test.js",
             "tests/qmsUniversalSyncReliability.test.js",
             "tests/m3UpdaterPackaging.test.js",
