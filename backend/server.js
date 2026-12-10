@@ -1225,7 +1225,10 @@ const { UrduAudioGenerator } = require("./services/urduAudioGenerator");
 const audioGenerator = new UrduAudioGenerator(audioDir, ensureDirectoryExists);
 
 // ✅ Extracted to dedicated service module: backend/services/voiceAnnouncementSystem.js
-const { CentralizedVoiceAnnouncementSystem } = require("./services/voiceAnnouncementSystem");
+const {
+  CentralizedVoiceAnnouncementSystem,
+  createVoiceStatusHandler,
+} = require("./services/voiceAnnouncementSystem");
 const {
   createLanguageResolver,
   getEnglishAnnouncementMessage,
@@ -3262,18 +3265,10 @@ app.post('/api/settings/upload-video', authenticateToken, requireAdmin,
   require('./routes/media').handleProcessedUpload);
 
 // ✅ FIXED: VOICE SYSTEM ENDPOINTS WITH MP3 SUPPORT
-app.get("/api/voice/status/:ticket/:counter", (req, res) => {
-  try {
-    const { ticket, counter } = req.params;
-    const status = centralizedVoiceSystem.getAudioStatus(
-      ticket,
-      parseInt(counter)
-    );
-    res.json({ success: true, ...status });
-  } catch (error) {
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
+app.get(
+  "/api/voice/status/:ticket/:counter",
+  createVoiceStatusHandler(centralizedVoiceSystem)
+);
 
 app.post("/api/voice/generate", async (req, res) => {
   try {
