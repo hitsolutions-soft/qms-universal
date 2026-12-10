@@ -65,7 +65,7 @@
     "audio:sync-new-ur": "node backend/scripts/sync-new-ur-pack.js"
   },
   "devDependencies": {
-    "electron": "^41.7.1",
+    "electron": "^42.11.16",
     "electron-builder": "^26.15.0"
   },
   "build": {
