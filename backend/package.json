@@ -48,7 +48,7 @@
     "setimmediate": "^1.0.5",
     "socket.io": "^4.8.1",
     "tmp": "^0.2.7",
-    "unzipper": "^0.10.14",
+    "unzipper": "^0.12.4",
     "usb": "^2.16.0",
     "uuid": "^8.3.2"
   },
