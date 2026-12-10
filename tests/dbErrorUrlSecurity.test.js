@@ -403,23 +403,62 @@ async function main() {
 
   await run('Blocks automatic redirect to https://attacker.example even if attacker health endpoint returns QMS Connected JSON', async () => {
     // 1. Standalone browser file:// without role=client (Server Mode fallback) + malicious ?server=
+    const attackerFetchHandler = async (url) => {
+      let isAttackerOrigin = false;
+      try {
+        isAttackerOrigin = new URL(url).origin === 'https://attacker.example';
+      } catch {
+        isAttackerOrigin = false;
+      }
+      if (isAttackerOrigin) {
+        return {
+          ok: true,
+          json: async () => ({
+            app: 'hospital-qms',
+            service: 'HitzQMS',
+            database: 'Connected',
+            databaseStatus: 'CONNECTED',
+            db: { connected: true, state: 'CONNECTED' }
+          })
+        };
+      }
+      throw new Error('Local server down');
+    };
+
+    // Verify mock matches only exact https://attacker.example origin and safely rejects lookalikes, credential tricks, and malformed URLs.
+    for (const exactUrl of [
+      'https://attacker.example',
+      'https://attacker.example/',
+      'https://attacker.example/api/health',
+      'https://attacker.example:443/api/health'
+    ]) {
+      const res = await attackerFetchHandler(exactUrl);
+      assert.strictEqual(res.ok, true, `Mock should match exact attacker origin for "${exactUrl}"`);
+      const body = await res.json();
+      assert.strictEqual(body.database, 'Connected');
+    }
+    for (const nonMatchingUrl of [
+      'https://attacker.example.evil.test/api/health',
+      'https://attacker.example-evil.test/api/health',
+      'https://sub.attacker.example/api/health',
+      'https://attacker.example@evil.test/api/health',
+      'https://attacker.example:secret@evil.test/api/health',
+      'https://attacker.example:8443/api/health',
+      'http://attacker.example/api/health',
+      '//attacker.example/api/health',
+      'not-a-valid-url',
+      ''
+    ]) {
+      await assert.rejects(
+        () => attackerFetchHandler(nonMatchingUrl),
+        /^Error: Local server down$/,
+        `Mock must not match or crash on "${nonMatchingUrl}"`
+      );
+    }
+
     const sbServer = loadDbErrorSandbox({
       pageUrl: 'file:///C:/Program%20Files/HitzQMS/resources/app/db-error.html?server=https%3A%2F%2Fattacker.example',
-      fetchHandler: async (url) => {
-        if (url.startsWith('https://attacker.example')) {
-          return {
-            ok: true,
-            json: async () => ({
-              app: 'hospital-qms',
-              service: 'HitzQMS',
-              database: 'Connected',
-              databaseStatus: 'CONNECTED',
-              db: { connected: true, state: 'CONNECTED' }
-            })
-          };
-        }
-        throw new Error('Local server down');
-      }
+      fetchHandler: attackerFetchHandler
     });
     await sbServer.flushMicrotasks();
     await sbServer.runPendingTimeouts();
