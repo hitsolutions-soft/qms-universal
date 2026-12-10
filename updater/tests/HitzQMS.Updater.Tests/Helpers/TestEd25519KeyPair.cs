@@ -42,6 +42,7 @@ public sealed class TestEd25519KeyPair
     public static (byte[] RawManifestBytes, byte[] SignatureBytes, ReleaseManifest Manifest) CreateSignedManifest(
         TestEd25519KeyPair keyPair,
         byte[] packageBytes,
+        DateTimeOffset releaseTimestampUtc,
         string releaseVersion = "2.1.0",
         string channel = "stable",
         string minimumUpdaterVersion = "1.0.0",
@@ -64,7 +65,7 @@ public sealed class TestEd25519KeyPair
             Sha512 = sha512,
             PackageSizeBytes = sizeOverride ?? packageBytes.LongLength,
             AuthenticodePublisher = new AuthenticodePublisherIdentity(publisherSubject, publisherThumbprintSha256),
-            ReleaseTimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-5),
+            ReleaseTimestampUtc = releaseTimestampUtc,
             Classification = classification
         };
 

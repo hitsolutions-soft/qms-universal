@@ -1,6 +1,8 @@
 using System.Text;
 using HitzQMS.Updater.Core.Models;
+using HitzQMS.Updater.Core.Security;
 using HitzQMS.Updater.Tests.Helpers;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace HitzQMS.Updater.Tests;
@@ -55,7 +57,10 @@ public sealed class ManifestVerificationTests
         using var harness = new UpdaterTestHarness();
         var rogueKey = new TestEd25519KeyPair("rogue-key");
         var packageBytes = Encoding.UTF8.GetBytes("rogue-installer");
-        var (raw, sig, _) = TestEd25519KeyPair.CreateSignedManifest(rogueKey, packageBytes);
+        var (raw, sig, _) = TestEd25519KeyPair.CreateSignedManifest(
+            rogueKey,
+            packageBytes,
+            harness.Clock.UtcNow.AddMinutes(-5));
 
         harness.MockServerState.LatestManifestRawBytes = raw;
         harness.MockServerState.LatestManifestSignatureBytes = sig;
@@ -129,5 +134,55 @@ public sealed class ManifestVerificationTests
         Assert.Equal(UpdateOutcome.RejectedManifestValidation, result.Outcome);
         Assert.Equal("MANIFEST_SCHEMA_INVALID", result.ErrorCode);
         Assert.Empty(harness.ProcessRunner.Invocations);
+    }
+
+    [Fact]
+    public void Signed_Test_Manifest_Uses_Injected_Test_Clock_And_Passes_Timestamp_Validation()
+    {
+        using var harness = new UpdaterTestHarness();
+        // Use a deterministic clock years away from real wall-clock time so any accidental
+        // DateTimeOffset.UtcNow usage in test manifest generation immediately fails validation.
+        var fixedUtcNow = new DateTimeOffset(2020, 1, 15, 2, 30, 0, TimeSpan.Zero);
+        harness.Clock.UtcNow = fixedUtcNow;
+        harness.Clock.LocalNow = fixedUtcNow.ToOffset(TimeSpan.FromHours(5));
+
+        harness.SeedValidSignedRelease(releaseVersion: "2.1.0");
+
+        var verifier = new Ed25519ManifestVerifier(Options.Create(harness.Options), harness.Clock);
+        var envelope = new SignedManifestEnvelope(
+            harness.MockServerState.LatestManifestRawBytes!,
+            harness.MockServerState.LatestManifestSignatureBytes!,
+            harness.MockServerState.LatestManifestKeyId,
+            "https://mock-updates.hitzqms.invalid/functions/v1/updater-manifest");
+
+        var validResult = verifier.VerifyAndParse(
+            envelope,
+            ReleaseManifest.UniversalProductId,
+            "stable",
+            harness.Options.MaxPackageSizeBytes);
+
+        Assert.True(validResult.IsValid, validResult.FailureReason);
+        Assert.NotNull(validResult.Manifest);
+        Assert.Equal(fixedUtcNow.AddMinutes(-5), validResult.Manifest!.ReleaseTimestampUtc);
+
+        // Confirm the production 24-hour future-timestamp restriction remains enforced.
+        var (futureRaw, futureSig, _) = TestEd25519KeyPair.CreateSignedManifest(
+            harness.SigningKeyPair,
+            Encoding.UTF8.GetBytes("future-timestamp-installer"),
+            fixedUtcNow.AddHours(25));
+        var futureEnvelope = new SignedManifestEnvelope(
+            futureRaw,
+            futureSig,
+            harness.SigningKeyPair.KeyId,
+            "https://mock-updates.hitzqms.invalid/functions/v1/updater-manifest");
+
+        var futureResult = verifier.VerifyAndParse(
+            futureEnvelope,
+            ReleaseManifest.UniversalProductId,
+            "stable",
+            harness.Options.MaxPackageSizeBytes);
+
+        Assert.False(futureResult.IsValid);
+        Assert.Equal("MANIFEST_SCHEMA_INVALID", futureResult.FailureCode);
     }
 }
