@@ -1,14 +1,21 @@
-﻿# ==============================================================================
-# HitzQMS — Pre-upgrade backup (non-destructive)
-# Copies runtime/config markers and optionally pg_dump. Never deletes sources.
+# ==============================================================================
+# HitzQMS -- Pre-upgrade backup (non-destructive, verified)
+# Copies runtime/config markers, DPAPI vault, and produces a verified complete
+# PostgreSQL backup (including public.qms_supervisor_override_* via superuser).
+# Never deletes sources. Never describes a partial dump as a complete backup.
+# Exits non-zero (13) on failed or unverified backups unless -SkipPgDump or
+# explicit -AllowUnverifiedBackup (or QMS_ALLOW_UNVERIFIED_BACKUP=1) is given.
 # ==============================================================================
 [CmdletBinding()]
 param(
-    [string]$ProgramDataDir = "C:\ProgramData\HospitalQMS-IBCC-Lahore",
+    [string]$ProgramDataDir = "C:\ProgramData\HitzQMS",
     [string]$BackupRoot = "",
     [string]$PgBinDir = "",
     [string]$InstallerVersion = "",
-    [switch]$SkipPgDump
+    [string]$SuperuserName = "postgres",
+    [string]$SuperuserPassword = "",
+    [switch]$SkipPgDump,
+    [switch]$AllowUnverifiedBackup
 )
 
 $ErrorActionPreference = "Continue"
@@ -29,8 +36,12 @@ function Log([string]$msg) {
 
 Log "Pre-upgrade backup starting. Target=$BackupRoot InstallerVersion=$InstallerVersion"
 
+$fileSha256 = [ordered]@{}
 $preserveNames = @(
+    ".env",
     "qms-runtime.json",
+    "qms-config.json",
+    "branch-identity.json",
     "credentials.json",
     "installation-mode.txt",
     "setup-operator.txt",
@@ -41,7 +52,9 @@ foreach ($name in $preserveNames) {
     $src = Join-Path $ProgramDataDir $name
     if (Test-Path -LiteralPath $src) {
         try {
-            Copy-Item -LiteralPath $src -Destination (Join-Path $BackupRoot $name) -Force
+            $dst = Join-Path $BackupRoot $name
+            Copy-Item -LiteralPath $src -Destination $dst -Force
+            $fileSha256[$name] = (Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash.ToLowerInvariant()
             Log "Copied $name"
         } catch {
             Log "WARN: could not copy ${name}: $($_.Exception.Message)"
@@ -51,59 +64,375 @@ foreach ($name in $preserveNames) {
     }
 }
 
-# Snapshot PG_VERSION marker only (never copy full pgdata here — too large; dump is preferred)
+# Non-destructive copy of DPAPI vault file if present (never alters or removes live vault)
+$vaultSrc = Join-Path $ProgramDataDir "vault\branch_installation.dpapi"
+if (Test-Path -LiteralPath $vaultSrc) {
+    try {
+        $vaultBackupDir = Join-Path $BackupRoot "vault"
+        New-Item -ItemType Directory -Force -Path $vaultBackupDir | Out-Null
+        $vaultDst = Join-Path $vaultBackupDir "branch_installation.dpapi"
+        Copy-Item -LiteralPath $vaultSrc -Destination $vaultDst -Force
+        $fileSha256["vault/branch_installation.dpapi"] = (Get-FileHash -LiteralPath $vaultDst -Algorithm SHA256).Hash.ToLowerInvariant()
+        $isElevatedAdmin = $false
+        try {
+            $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+            $isElevatedAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        } catch {}
+        if ($isElevatedAdmin) {
+            & icacls.exe "$vaultBackupDir" /inheritance:r /grant:r "SYSTEM:(OI)(CI)(F)" "BUILTIN\Administrators:(OI)(CI)(F)" 2>&1 | Out-Null
+        }
+        Log "Copied DPAPI vault backup (live vault untouched)"
+    } catch {
+        Log "WARN: DPAPI vault backup copy failed (live vault untouched): $($_.Exception.Message)"
+    }
+}
+
+# Snapshot PG_VERSION marker only (never copy full pgdata here -- too large; dump is preferred)
 $pgVersion = Join-Path $ProgramDataDir "pgdata\PG_VERSION"
+$pgMajorVersion = $null
 if (Test-Path -LiteralPath $pgVersion) {
     try {
         New-Item -ItemType Directory -Force -Path (Join-Path $BackupRoot "pgdata-marker") | Out-Null
-        Copy-Item -LiteralPath $pgVersion -Destination (Join-Path $BackupRoot "pgdata-marker\PG_VERSION") -Force
-        Log "Copied pgdata/PG_VERSION marker"
+        $pgVerDst = Join-Path $BackupRoot "pgdata-marker\PG_VERSION"
+        Copy-Item -LiteralPath $pgVersion -Destination $pgVerDst -Force
+        $pgMajorVersion = (Get-Content -LiteralPath $pgVerDst -Raw -ErrorAction SilentlyContinue).Trim()
+        $fileSha256["pgdata-marker/PG_VERSION"] = (Get-FileHash -LiteralPath $pgVerDst -Algorithm SHA256).Hash.ToLowerInvariant()
+        Log "Copied pgdata/PG_VERSION marker ($pgMajorVersion)"
     } catch {
         Log "WARN: PG_VERSION copy failed: $($_.Exception.Message)"
     }
 }
 
 $dumpOk = $false
-if (-not $SkipPgDump -and $PgBinDir) {
-    $pgDump = Join-Path $PgBinDir "pg_dump.exe"
+$verified = $false
+$failureReason = $null
+$backupCompleteness = if ($SkipPgDump) { "skipped" } else { "failed" }
+$dumpFileName = $null
+$dumpSha256 = $null
+$dumpSizeBytes = 0
+$dumpFooterVerified = $false
+$coreTablesVerified = $false
+$dumpUser = $null
+$databaseName = $null
+$databasePort = $null
+$excludedTables = @()
+$supervisorOverrideTablesInDb = @()
+$supervisorOverrideTablesIncluded = @()
+$tableRowCounts = [ordered]@{}
+$appliedMigrations = @()
+$highestAppliedMigration = $null
+$highestAppliedMigrationNumber = 0
+$syncProtocolState = $null
+
+if (-not $SkipPgDump) {
+    $pgDump = if ($PgBinDir) { Join-Path $PgBinDir "pg_dump.exe" } else { "" }
+    $psqlExe = if ($PgBinDir) { Join-Path $PgBinDir "psql.exe" } else { "" }
     $credsPath = Join-Path $ProgramDataDir "credentials.json"
-    if ((Test-Path -LiteralPath $pgDump) -and (Test-Path -LiteralPath $credsPath)) {
+    $pgCredsPath = Join-Path $ProgramDataDir "pg-credentials.json"
+
+    if (-not $PgBinDir -or -not (Test-Path -LiteralPath $pgDump)) {
+        $backupCompleteness = "failed"
+        $failureReason = "pg_dump.exe missing at '$pgDump'"
+        Log "ERROR: $failureReason"
+    } elseif (-not (Test-Path -LiteralPath $credsPath)) {
+        $backupCompleteness = "failed"
+        $failureReason = "credentials.json missing at '$credsPath'"
+        Log "ERROR: $failureReason"
+    } else {
         try {
             $creds = Get-Content -LiteralPath $credsPath -Raw | ConvertFrom-Json
-            $env:PGPASSWORD = [string]$creds.password
-            $outSql = Join-Path $BackupRoot "hospital_qms.pre-upgrade.sql"
             $hostName = if ($creds.host) { [string]$creds.host } else { "127.0.0.1" }
-            $port = if ($creds.port) { [int]$creds.port } else { 5433 }
+            $port = if ($creds.port) { [int]$creds.port } else { 5435 }
             $db = if ($creds.database) { [string]$creds.database } else { "hospital_qms" }
-            $user = if ($creds.user) { [string]$creds.user } else { "qms_app" }
-            Log "Attempting pg_dump of $db on ${hostName}:$port (password redacted)"
-            & $pgDump -h $hostName -p $port -U $user -d $db -F p -f $outSql 2>> $logPath
-            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $outSql)) {
+            $appUser = if ($creds.user) { [string]$creds.user } else { "qms_app" }
+            $appPass = [string]$creds.password
+            $databaseName = $db
+            $databasePort = $port
+
+            # Resolve superuser password: explicit param -> pg-credentials.json -> install-pg default (same as appPass)
+            $suPass = $SuperuserPassword
+            if (-not $suPass -and (Test-Path -LiteralPath $pgCredsPath)) {
+                try {
+                    $pgCreds = Get-Content -LiteralPath $pgCredsPath -Raw | ConvertFrom-Json
+                    if ($pgCreds.superuserPassword) { $suPass = [string]$pgCreds.superuserPassword }
+                    elseif ($pgCreds.postgresPassword) { $suPass = [string]$pgCreds.postgresPassword }
+                } catch {}
+            }
+            if (-not $suPass) {
+                $suPass = $appPass
+            }
+
+            $outSqlComplete = Join-Path $BackupRoot "hospital_qms.pre-upgrade.sql"
+            $outSqlPartial = Join-Path $BackupRoot "hospital_qms.pre-upgrade.partial.sql"
+
+            # 1. Attempt COMPLETE backup as PostgreSQL superuser (includes public.qms_supervisor_override_*)
+            $env:PGPASSWORD = $suPass
+            Log "Attempting COMPLETE pg_dump of $db on ${hostName}:$port as superuser '$SuperuserName' (password redacted)"
+            & $pgDump -h $hostName -p $port -U $SuperuserName -d $db -F p -f $outSqlComplete 2>> $logPath
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $outSqlComplete) -and ((Get-Item -LiteralPath $outSqlComplete).Length -gt 0)) {
+                $dumpSizeBytes = (Get-Item -LiteralPath $outSqlComplete).Length
+                $allTablesVerified = $true
+                if (Test-Path -LiteralPath $psqlExe) {
+                    $countSql = @"
+DO `$`$
+DECLARE r RECORD; c BIGINT;
+BEGIN
+  FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename LOOP
+    EXECUTE format('SELECT COUNT(*) FROM public.%I', r.tablename) INTO c;
+    RAISE NOTICE 'TABLE_COUNT|%|%', r.tablename, c;
+  END LOOP;
+END `$`$;
+"@
+                    $countLines = & $psqlExe -h $hostName -p $port -U $SuperuserName -d $db -v ON_ERROR_STOP=1 -c $countSql 2>&1
+                    foreach ($line in $countLines) {
+                        $s = [string]$line
+                        if ($s -match 'TABLE_COUNT\|([^|]+)\|(\d+)') {
+                            $tbl = $Matches[1].Trim()
+                            $cnt = [int64]$Matches[2]
+                            $tableRowCounts["public.$tbl"] = $cnt
+                            if ($tbl -like 'qms_supervisor_override_*') {
+                                $supervisorOverrideTablesInDb += "public.$tbl"
+                            }
+                        }
+                    }
+
+                    # Capture applied schema_migrations list for restore & downgrade verification
+                    $migRows = & $psqlExe -q -t -A -h $hostName -p $port -U $SuperuserName -d $db -c "SELECT filename FROM public.schema_migrations ORDER BY filename;" 2>$null
+                    if ($LASTEXITCODE -eq 0 -and $migRows) {
+                        foreach ($mr in $migRows) {
+                            $mf = ([string]$mr).Trim()
+                            if (-not $mf) { continue }
+                            $appliedMigrations += $mf
+                            if ($mf -match '^(\d+)_') {
+                                $mn = [int]$Matches[1]
+                                if ($mn -gt $highestAppliedMigrationNumber -or ($mn -eq $highestAppliedMigrationNumber -and $mf -gt $highestAppliedMigration)) {
+                                    $highestAppliedMigrationNumber = $mn
+                                    $highestAppliedMigration = $mf
+                                }
+                            }
+                        }
+                    }
+
+                    # Capture Head Office sync protocol state (non-fatal if pre-055)
+                    $syncSql = @"
+DO `$`$
+DECLARE
+  v_has_v2 BOOLEAN := FALSE;
+  v_proto INT := 1;
+  v_req INT := 1;
+  v_wm TEXT := '';
+  v_last BIGINT := 0;
+BEGIN
+  IF to_regclass('public.head_office_sync_progress') IS NOT NULL THEN
+    SELECT COALESCE(MAX(last_delivered_outbox_id), 0) INTO v_last FROM public.head_office_sync_progress;
+    SELECT EXISTS (
+      SELECT 1 FROM pg_attribute
+       WHERE attrelid = 'public.head_office_sync_progress'::regclass
+         AND attname = 'sync_protocol_version' AND NOT attisdropped
+    ) INTO v_has_v2;
+    IF v_has_v2 THEN
+      EXECUTE 'SELECT COALESCE(MAX(sync_protocol_version), 1), COALESCE(MAX(required_protocol_version), 1), COALESCE(MAX(watermarks_reconciled_at)::text, '''') FROM public.head_office_sync_progress'
+        INTO v_proto, v_req, v_wm;
+    END IF;
+    RAISE NOTICE 'SYNC_STATE|%|%|%|%', v_proto, v_req, v_wm, v_last;
+  END IF;
+END `$`$;
+"@
+                    $syncLines = & $psqlExe -h $hostName -p $port -U $SuperuserName -d $db -c $syncSql 2>&1
+                    foreach ($sl in $syncLines) {
+                        $ss = [string]$sl
+                        if ($ss -match 'SYNC_STATE\|(\d+)\|(\d+)\|([^|]*)\|(\d+)') {
+                            $syncProtocolState = [ordered]@{
+                                syncProtocolVersion     = [int]$Matches[1]
+                                requiredProtocolVersion = [int]$Matches[2]
+                                watermarksReconciledAt  = if ($Matches[3].Trim()) { $Matches[3].Trim() } else { $null }
+                                lastDeliveredOutboxId   = [int64]$Matches[4]
+                            }
+                        }
+                    }
+                }
+
+                # Structural + cryptographic verification of the SQL dump
+                $dumpContent = [System.IO.File]::ReadAllText($outSqlComplete, [System.Text.Encoding]::UTF8)
+                $dumpFooterVerified = ($dumpContent -match '-- PostgreSQL database dump complete')
+                $hasSchemaMigDef = ($dumpContent -match 'CREATE TABLE\s+(?:public\.)?schema_migrations\b')
+                $hasOutboxDef = ($dumpContent -match 'CREATE TABLE\s+(?:public\.)?sync_outbox\b')
+                $coreTablesVerified = ($tableRowCounts.Count -eq 0) -or ($hasSchemaMigDef -and $hasOutboxDef)
+
+                $missingOverrideTables = @()
+                foreach ($ovTbl in $supervisorOverrideTablesInDb) {
+                    $escapedTbl = [regex]::Escape($ovTbl)
+                    if ($dumpContent -match ("CREATE TABLE\s+" + $escapedTbl + "\b")) {
+                        $supervisorOverrideTablesIncluded += $ovTbl
+                    } else {
+                        $missingOverrideTables += $ovTbl
+                        $allTablesVerified = $false
+                    }
+                }
+
+                $dumpSha256 = (Get-FileHash -LiteralPath $outSqlComplete -Algorithm SHA256).Hash.ToLowerInvariant()
                 $dumpOk = $true
-                Log "pg_dump completed: $outSql"
+                $dumpUser = $SuperuserName
+                $dumpFileName = "hospital_qms.pre-upgrade.sql"
+                $fileSha256[$dumpFileName] = $dumpSha256
+
+                if (-not $dumpFooterVerified) {
+                    $backupCompleteness = "corrupt_truncated_dump"
+                    $failureReason = "pg_dump output is missing '-- PostgreSQL database dump complete' footer (truncated dump)"
+                    Log "ERROR: $failureReason"
+                } elseif (-not $coreTablesVerified) {
+                    $backupCompleteness = "incomplete_missing_core_tables"
+                    $failureReason = "pg_dump output is missing core table definitions (schema_migrations/sync_outbox)"
+                    Log "ERROR: $failureReason"
+                } elseif (-not $allTablesVerified) {
+                    $backupCompleteness = "partial_missing_override_tables"
+                    $excludedTables = $missingOverrideTables
+                    $failureReason = "pg_dump completed but missing override table definitions: $($missingOverrideTables -join ', ')"
+                    Log "ERROR: $failureReason"
+                } else {
+                    $backupCompleteness = "complete"
+                    $excludedTables = @()
+                    $verified = $true
+                    Log "COMPLETE pg_dump verified: $outSqlComplete (sha256=$dumpSha256, bytes=$dumpSizeBytes, tables=$($tableRowCounts.Count), overrideTables=$($supervisorOverrideTablesIncluded.Count), highestMigration=#$highestAppliedMigrationNumber)"
+                }
             } else {
-                Log "WARN: pg_dump exit=$LASTEXITCODE (config backup retained; DB dump unavailable)"
+                # Clean up any empty/truncated complete dump file before partial fallback
+                if (Test-Path -LiteralPath $outSqlComplete) {
+                    Remove-Item -LiteralPath $outSqlComplete -Force -ErrorAction SilentlyContinue
+                }
+                Log "WARN: Superuser pg_dump as '$SuperuserName' failed (exit=$LASTEXITCODE). Attempting fallback partial dump as '$appUser' excluding superuser-only public.qms_supervisor_override_* tables."
+
+                $env:PGPASSWORD = $appPass
+                $knownOverrideTables = @(
+                    "public.qms_supervisor_override_authorizations",
+                    "public.qms_supervisor_override_keys",
+                    "public.qms_supervisor_override_nonces",
+                    "public.qms_supervisor_override_active_overrides"
+                )
+                & $pgDump -h $hostName -p $port -U $appUser -d $db -F p --exclude-table="public.qms_supervisor_override_*" -f $outSqlPartial 2>> $logPath
+                if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $outSqlPartial) -and ((Get-Item -LiteralPath $outSqlPartial).Length -gt 0)) {
+                    $dumpOk = $true
+                    $dumpUser = $appUser
+                    $dumpFileName = "hospital_qms.pre-upgrade.partial.sql"
+                    $dumpSizeBytes = (Get-Item -LiteralPath $outSqlPartial).Length
+                    $dumpSha256 = (Get-FileHash -LiteralPath $outSqlPartial -Algorithm SHA256).Hash.ToLowerInvariant()
+                    $fileSha256[$dumpFileName] = $dumpSha256
+                    $backupCompleteness = "partial_excluding_superuser_override_tables"
+                    $excludedTables = $knownOverrideTables
+                    $failureReason = "Only a partial pg_dump excluding superuser-only override tables could be created"
+                    Log "WARN: PARTIAL pg_dump written to $outSqlPartial (sha256=$dumpSha256). NOT A COMPLETE BACKUP -- excluded tables: $($excludedTables -join ', ')"
+                } else {
+                    if (Test-Path -LiteralPath $outSqlPartial) {
+                        Remove-Item -LiteralPath $outSqlPartial -Force -ErrorAction SilentlyContinue
+                    }
+                    $backupCompleteness = "failed"
+                    $failureReason = "pg_dump failed for both superuser '$SuperuserName' and app role '$appUser' (exit=$LASTEXITCODE)"
+                    Log "ERROR: $failureReason (config backup retained; DB dump unavailable)"
+                }
             }
         } catch {
-            Log "WARN: pg_dump failed: $($_.Exception.Message)"
+            $backupCompleteness = "failed"
+            $failureReason = "pg_dump exception: $($_.Exception.Message)"
+            Log "ERROR: $failureReason"
         } finally {
             Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
         }
-    } else {
-        Log "Skip pg_dump (pg_dump.exe or credentials.json missing)"
     }
 }
 
-$manifest = [ordered]@{
-    createdAt = (Get-Date).ToString("o")
-    installerVersion = $InstallerVersion
-    programDataDir = $ProgramDataDir
-    backupRoot = $BackupRoot
-    pgDumpSucceeded = $dumpOk
-    note = "Non-destructive backup. Source ProgramData was not deleted or relocated."
+$restoreInstructionsPath = Join-Path $BackupRoot "RESTORE_INSTRUCTIONS.txt"
+$restoreDumpName = if ($dumpFileName) { $dumpFileName } else { "hospital_qms.pre-upgrade.sql" }
+$restoreDumpFullPath = Join-Path $BackupRoot $restoreDumpName
+$restoreLines = @(
+    "HitzQMS Pre-Upgrade Backup & Restore Instructions",
+    "=================================================",
+    "Created At          : $((Get-Date).ToString('o'))",
+    "Installer Version   : $InstallerVersion",
+    "Verified Complete   : $verified",
+    "Backup Completeness : $backupCompleteness",
+    "Highest Migration   : #$highestAppliedMigrationNumber ($highestAppliedMigration)",
+    "Dump File           : $(if ($dumpFileName) { $dumpFileName } else { 'NONE' })",
+    "Dump User           : $(if ($dumpUser) { $dumpUser } else { 'NONE' })",
+    "Dump SHA-256        : $(if ($dumpSha256) { $dumpSha256 } else { 'NONE' })",
+    "Excluded Tables     : $(if ($excludedTables.Count -gt 0) { $excludedTables -join ', ' } else { 'None (all public tables included)' })",
+    "",
+    "1. Recommended Verified Safe Restore (schema-checked, staged verification before cutover):",
+    "   & `"installer\postgresql\restore-verified-backup.ps1`" -BackupRoot `"$BackupRoot`" -PgBinDir `"$PgBinDir`" -ProgramDataDir `"$ProgramDataDir`" -VerifyOnly",
+    "   To perform staged cutover after verification succeeds, replace -VerifyOnly with -ApplyCutover.",
+    "",
+    "2. Manual Database Restore (run as PostgreSQL superuser 'postgres' into a clean target database):",
+    "   `$env:PGPASSWORD = '<postgres_password>'",
+    "   & `"$PgBinDir\psql.exe`" -h 127.0.0.1 -p <port> -U postgres -d postgres -v ON_ERROR_STOP=1 -c `"CREATE DATABASE hospital_qms_restored OWNER qms_app;`"",
+    "   & `"$PgBinDir\psql.exe`" -h 127.0.0.1 -p <port> -U postgres -d hospital_qms_restored -v ON_ERROR_STOP=1 -f `"$restoreDumpFullPath`"",
+    "   After verifying row counts in hospital_qms_restored, stop HitzQMS-Backend and swap databases via ALTER DATABASE ... RENAME TO.",
+    "",
+    "3. Configuration & DPAPI Vault Preservation:",
+    "   Live files under $ProgramDataDir (.env, credentials.json, qms-runtime.json, vault\branch_installation.dpapi) were NOT modified by this backup.",
+    "   Note: vault\branch_installation.dpapi is protected with Windows CurrentUser DPAPI under NT AUTHORITY\SYSTEM on this machine."
+)
+if ($excludedTables.Count -gt 0) {
+    $restoreLines += @(
+        "",
+        "WARNING -- PARTIAL BACKUP:",
+        "   This dump excluded superuser-only tables: $($excludedTables -join ', ')."
+    )
 }
-$manifest | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $BackupRoot "manifest.json") -Encoding UTF8
-Log "Backup finished. dumpOk=$dumpOk"
-# Always succeed if config copies were attempted — upgrade may continue with warning if dump failed
-Write-Output "BACKUP_OK|$BackupRoot|dump=$dumpOk"
-exit 0
+Set-Content -Path $restoreInstructionsPath -Value ($restoreLines -join "`r`n") -Encoding UTF8
+
+$manifest = [ordered]@{
+    schemaVersion                    = "2.0"
+    createdAt                        = (Get-Date).ToString("o")
+    installerVersion                 = $InstallerVersion
+    programDataDir                   = $ProgramDataDir
+    backupRoot                       = $BackupRoot
+    databaseName                     = $databaseName
+    databasePort                     = $databasePort
+    pgMajorVersion                   = $pgMajorVersion
+    pgDumpSucceeded                  = $dumpOk
+    verified                         = $verified
+    backupCompleteness               = $backupCompleteness
+    failureReason                    = $failureReason
+    dumpFile                         = $dumpFileName
+    dumpSizeBytes                    = $dumpSizeBytes
+    dumpFooterVerified               = $dumpFooterVerified
+    coreTablesVerified               = $coreTablesVerified
+    dumpUser                         = $dumpUser
+    dumpSha256                       = $dumpSha256
+    excludedTables                   = @($excludedTables)
+    supervisorOverrideTablesInDb     = @($supervisorOverrideTablesInDb)
+    supervisorOverrideTablesIncluded = @($supervisorOverrideTablesIncluded)
+    tableCount                       = $tableRowCounts.Count
+    tableRowCounts                   = $tableRowCounts
+    appliedMigrationsCount           = $appliedMigrations.Count
+    appliedMigrations                = @($appliedMigrations)
+    highestAppliedMigration          = $highestAppliedMigration
+    highestAppliedMigrationNumber    = $highestAppliedMigrationNumber
+    syncProtocolState                = $syncProtocolState
+    fileSha256                       = $fileSha256
+    restoreInstructionsPath          = $restoreInstructionsPath
+    note                             = "Non-destructive backup. Source ProgramData was not deleted or relocated. Partial or unverified backups are explicitly labeled and block upgrades unless explicitly authorized."
+}
+$manifestJson = $manifest | ConvertTo-Json -Depth 6
+[System.IO.File]::WriteAllText((Join-Path $BackupRoot "manifest.json"), $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
+Log "Backup finished. dumpOk=$dumpOk verified=$verified completeness=$backupCompleteness"
+
+if ($verified) {
+    Write-Output "BACKUP_OK|$BackupRoot|dump=$dumpOk|completeness=$backupCompleteness|verified=True"
+    exit 0
+}
+
+if ($SkipPgDump) {
+    Write-Output "BACKUP_OK|$BackupRoot|dump=False|completeness=skipped|verified=False"
+    exit 0
+}
+
+$explicitOverride = $AllowUnverifiedBackup -or ($env:QMS_ALLOW_UNVERIFIED_BACKUP -eq '1')
+if ($explicitOverride) {
+    Log "WARN: Backup verification did not succeed (completeness=$backupCompleteness, reason=$failureReason), but explicit -AllowUnverifiedBackup / QMS_ALLOW_UNVERIFIED_BACKUP=1 override was authorized."
+    Write-Output "BACKUP_OVERRIDE_ACCEPTED|$BackupRoot|dump=$dumpOk|completeness=$backupCompleteness|verified=False"
+    exit 0
+}
+
+Log "ERROR: Blocking upgrade because pre-upgrade backup failed or could not be verified (completeness=$backupCompleteness, reason=$failureReason)."
+Write-Output "BACKUP_FAILED|$BackupRoot|dump=$dumpOk|completeness=$backupCompleteness|verified=False|reason=$failureReason"
+exit 13

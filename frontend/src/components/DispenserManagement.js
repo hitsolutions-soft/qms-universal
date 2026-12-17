@@ -1724,7 +1724,12 @@ const DispenserManagement = () => {
                               <span>{dispenser.name || dispenser.dispenserId}</span>
                               {rowFeedbackOnly && (
                                 <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: '#ccfbf1', color: '#0f766e' }}>
-                                  Feedback
+                                  Feedback Only
+                                </span>
+                              )}
+                              {rowMode === 'hybrid' && (
+                                <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: '#e0f2fe', color: '#0369a1' }}>
+                                  Hybrid
                                 </span>
                               )}
                             </div>
@@ -1826,15 +1831,17 @@ const DispenserManagement = () => {
                           >
                             <Wifi size={14} />
                           </button>
-                          <button
-                            className="disp-btn-action-outline"
-                            style={{ height: 34, minHeight: 34, padding: '0 10px' }}
-                            onClick={() => handleCheckPrinterConnection(dispenser)}
-                            disabled={checkingPrinterId === (dispenser.dispenserId || dispenser.id)}
-                            title="Check Printer Connection on target device"
-                          >
-                            <Printer size={14} className={checkingPrinterId === (dispenser.dispenserId || dispenser.id) ? "spin-icon" : ""} />
-                          </button>
+                          {!rowFeedbackOnly && (
+                            <button
+                              className="disp-btn-action-outline"
+                              style={{ height: 34, minHeight: 34, padding: '0 10px' }}
+                              onClick={() => handleCheckPrinterConnection(dispenser)}
+                              disabled={checkingPrinterId === (dispenser.dispenserId || dispenser.id)}
+                              title="Check Printer Connection on target device"
+                            >
+                              <Printer size={14} className={checkingPrinterId === (dispenser.dispenserId || dispenser.id) ? "spin-icon" : ""} />
+                            </button>
+                          )}
                           <button
                             className="disp-btn-action-outline"
                             style={{ height: 34, minHeight: 34, padding: '0 10px' }}
@@ -1872,7 +1879,9 @@ const DispenserManagement = () => {
 
       {/* ================= MODAL 1: REGISTER / EDIT DISPENSER ================= */}
       {showModal && (() => {
-        const isFeedbackMode = String(formData.deviceMode || 'ticket').toLowerCase() === 'feedback';
+        const normalizedDeviceMode = String(formData.deviceMode || 'ticket').toLowerCase();
+        const isFeedbackMode = normalizedDeviceMode === 'feedback';
+        const isHybridMode = normalizedDeviceMode === 'hybrid';
         return (
         <div className="disp-modal-backdrop" onClick={() => setShowModal(false)}>
           <div className="disp-modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
@@ -1934,6 +1943,16 @@ const DispenserManagement = () => {
                 {isFeedbackMode ? <MessageSquareHeart size={14} /> : <Printer size={14} />}
                 <span>{isFeedbackMode ? 'Feedback Kiosk' : 'Screen & Printing'}</span>
               </button>
+              {isHybridMode && (
+                <button
+                  type="button"
+                  className={`disp-tab-item ${modalTab === 'feedback' ? 'active' : ''}`}
+                  onClick={() => setModalTab('feedback')}
+                >
+                  <MessageSquareHeart size={14} />
+                  <span>Feedback Kiosk</span>
+                </button>
+              )}
             </div>
 
             <form onSubmit={handleSaveDispenser}>
@@ -2221,13 +2240,17 @@ const DispenserManagement = () => {
                   </div>
                 )}
 
-                {/* TAB 3: FEEDBACK KIOSK SETTINGS (Feedback Mode) OR SCREEN & PRINTING (Ticket / Hybrid Mode) */}
-                {modalTab === 'kiosk' && isFeedbackMode && (
+                {/* TAB 3/4: FEEDBACK KIOSK SETTINGS (Feedback Mode or Hybrid Mode Feedback Tab) */}
+                {((modalTab === 'kiosk' && isFeedbackMode) || (modalTab === 'feedback' && isHybridMode)) && (
                   <div>
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: 12, background: '#F0FDFA', border: '1px solid #99F6E4', borderRadius: 8, marginBottom: 16 }}>
                       <MessageSquareHeart size={18} style={{ color: '#0F766E', flexShrink: 0, marginTop: 2 }} />
                       <div style={{ fontSize: 12, color: '#115E59', lineHeight: 1.45 }}>
-                        <strong>Feedback-Only Kiosk Mode</strong> — Ticket generation, receipt printing, printer routing, and queue counter controls are completely disabled on this device.
+                        {isHybridMode ? (
+                          <><strong>Hybrid Kiosk Feedback Configuration</strong> — Configure the bilingual questionnaire and kiosk behavior shown when visitors tap &ldquo;Give Feedback&rdquo; on this ticket dispenser.</>
+                        ) : (
+                          <><strong>Feedback-Only Kiosk Mode</strong> — Ticket generation, receipt printing, printer routing, and queue counter controls are completely disabled on this device.</>
+                        )}
                       </div>
                     </div>
 
@@ -2256,7 +2279,7 @@ const DispenserManagement = () => {
                           ))}
                       </select>
                       <div style={{ fontSize: 11, color: '#64748B', marginTop: 4 }}>
-                        Only published questionnaires appear here. Create or publish forms under Feedback Management → Questionnaires.
+                        Only published questionnaires appear here. Create or publish forms under Settings → Feedback → Questionnaires.
                       </div>
                     </div>
 

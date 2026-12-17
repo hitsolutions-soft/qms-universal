@@ -80,11 +80,11 @@ tally('getTodayKarachiDateString matches Asia/Karachi calendar day', () => {
 tally('localDAL performDailyQueueReset no longer uses UTC toISOString slice for sequence_date', () => {
   const fs = require('fs');
   const src = fs.readFileSync(path.join(__dirname, '..', 'backend', 'config', 'localDAL.js'), 'utf8');
-  const fnStart = src.indexOf('async performDailyQueueReset()');
+  const fnStart = src.indexOf('async performDailyQueueReset(');
   assert.ok(fnStart > 0);
   const fnBody = src.slice(fnStart, fnStart + 4500);
-  assert.ok(/toKarachiDateString\(d\.sequence_date\)/.test(fnBody));
-  assert.ok(/getTodayKarachiDateString\(/.test(fnBody));
+  assert.ok(/TO_CHAR\(d\.sequence_date,\s*'YYYY-MM-DD'\)|toKarachiDateString\(d\.sequence_date\)/.test(fnBody));
+  assert.ok(/getTodayBounds\(|getTodayKarachiDateString\(/.test(fnBody));
   assert.ok(!/sequence_date instanceof Date \? d\.sequence_date\.toISOString\(\)\.slice\(0,\s*10\)/.test(fnBody));
 });
 

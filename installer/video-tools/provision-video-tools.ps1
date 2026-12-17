@@ -6,7 +6,7 @@
 .DESCRIPTION
   Copies verified video-tool binaries from the installer package into the stable
   runtime directory C:\QMS-VideoTools, validates -version exit codes, and records
-  diagnostics in C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json.
+  diagnostics in C:\ProgramData\HitzQMS\qms-runtime.json.
 
   Does NOT delete user media, databases, credentials, or backups.
   Safe for fresh, upgrade, and repair Main Server installs.
@@ -20,10 +20,9 @@ param(
 
   [string]$InstallerVersion = '',
 
-  # Lahore owns this packaged script and its standalone default.
-  [string]$RuntimeJsonPath = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json',
+  [string]$RuntimeJsonPath = 'C:\ProgramData\HitzQMS\qms-runtime.json',
 
-  [string]$LogDir = 'C:\ProgramData\HospitalQMS-IBCC-Lahore',
+  [string]$LogDir = 'C:\ProgramData\HitzQMS',
 
   [switch]$SkipRuntimeUpdate
 )

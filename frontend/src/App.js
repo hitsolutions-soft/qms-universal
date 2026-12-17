@@ -169,13 +169,13 @@ function AppContent() {
         }
       />
 
-      {/* Existing Screen / Tablet Standalone Feedback-Only Route (No Ticket Dispenser Required) */}
+      {/* Public Standalone Feedback Station Route (existing tablet / kiosk browser) */}
       <Route path="/feedback-station/:questionnaireId?" element={<FeedbackDispenser mode="station" />} />
       
       {/* Public Display routes - No authentication required for display clients */}
       <Route path="/waiting/:displayId?" element={<WaitingArea />} />
       <Route path="/waiting-area/:displayId?" element={<WaitingArea />} />
-      <Route path="/display/:displayId" element={<DisplayScreen />} />
+      <Route path="/display/:displayId?" element={<DisplayScreen />} />
       <Route path="/reception/:displayId?" element={<ReceptionDisplay />} />
       <Route path="/department/:deptCode" element={<DepartmentDisplay />} />
       <Route path="/waiting/counter/:counterId" element={<IndividualWaitingScreen />} />

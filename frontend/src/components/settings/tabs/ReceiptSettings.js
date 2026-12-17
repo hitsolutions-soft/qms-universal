@@ -43,6 +43,7 @@ const DEFAULT_SETTINGS = {
   customFooter: '',
   showFooter: true,
   showWaitingInfo: true,
+  showQrTracking: true,
   borderStyle: 'dashed'
 };
 
@@ -132,7 +133,7 @@ const ReceiptSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
         paperWidth: currentCustomization.paperWidth,
         receiptTemplate: currentCustomization.template,
         ticketNumber: 'A001',
-        departmentName: 'OPD General',
+        departmentName: 'General Services',
         departmentCode: 'A',
         isTestPrint: true
       });
@@ -236,7 +237,7 @@ const ReceiptSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
         }
 
         const printSettings = resolveDispenserPrintSettings(dispenser.settings || {});
-        notify(`Submitting hardware test print for dispenser "${dispenser.dispenserName || dispenser.dispenserId}" (${printSettings.printMode || 'server_printer'})...`, 'info');
+        notify(`Submitting hardware test print for dispenser "${dispenser.name || dispenser.dispenserName || dispenser.dispenserId}" (${printSettings.printMode || 'server_printer'})...`, 'info');
 
         const res = await apiService.post('/receipt-templates/test-print', {
           dispenserId: dispenser.dispenserId || dispenser.id,
@@ -685,6 +686,16 @@ const ReceiptSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
                 />
                 Print Footer & Helpline
               </label>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12px', color: '#334155', gridColumn: '1 / -1' }}>
+                <input
+                  type="checkbox"
+                  checked={customization.showQrTracking !== false}
+                  onChange={(e) => handleChange('showQrTracking', e.target.checked)}
+                  style={{ accentColor: '#0284c7' }}
+                />
+                Print QR Code for Live Queue Tracking &amp; Feedback (when HTTPS Portal URL is configured)
+              </label>
             </div>
 
             {/* Date/Time Format */}
@@ -756,7 +767,7 @@ const ReceiptSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
                   const printerLabel = dSet.printerName ? `Target: ${dSet.printerName}` : 'Default Printer';
                   return (
                     <option key={d.id || d.dispenserId} value={d.dispenserId || d.id}>
-                      {d.dispenserName || d.dispenserId} ({d.dispenserCode || d.dispenserId}) — [{routeLabel} | {printerLabel}]
+                      {d.name || d.dispenserName || d.dispenserId} ({d.dispenserId || d.dispenserCode}) — [{routeLabel} | {printerLabel}]
                     </option>
                   );
                 })}
@@ -953,7 +964,7 @@ const ReceiptSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
                     margin: customization.contentSpacing === 'compact' ? '2px 0' : '4px 0',
                     textAlign: customization.alignment
                   }}>
-                    OPD General
+                    General Services
                   </div>
                 )}
 

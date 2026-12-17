@@ -203,6 +203,21 @@ async function buildReportDataset(dal, body = {}) {
   let totalServiceTime = 0;
   let validServiceCount = 0;
 
+  const resolveServiceStart = (t) => {
+    const served = t.servedAt || t.served_at || null;
+    const called = t.calledAt || t.called_at || null;
+    const completed = t.completedAt || t.completed_at || null;
+    if (served && completed) {
+      const sMs = new Date(served).getTime();
+      const cMs = new Date(completed).getTime();
+      if (Number.isFinite(sMs) && Number.isFinite(cMs) && sMs < cMs) {
+        return served;
+      }
+      if (called) return called;
+    }
+    return served || called;
+  };
+
   for (const t of completedTickets) {
     const gen = t.generatedAt || t.generated_at;
     const call = t.calledAt || t.called_at || t.servedAt || t.served_at;
@@ -211,7 +226,7 @@ async function buildReportDataset(dal, body = {}) {
       totalWaitTime += waitMins;
       validWaitCount++;
     }
-    const startServ = t.servedAt || t.served_at || t.calledAt || t.called_at;
+    const startServ = resolveServiceStart(t);
     const endServ = t.completedAt || t.completed_at;
     const servMins = calculateDurationMinutes(startServ, endServ);
     if (servMins !== null) {
@@ -252,7 +267,7 @@ async function buildReportDataset(dal, body = {}) {
         deptWaitTotal += waitMins;
         deptWaitCount++;
       }
-      const startServ = t.servedAt || t.served_at || t.calledAt || t.called_at;
+      const startServ = resolveServiceStart(t);
       const endServ = t.completedAt || t.completed_at;
       const servMins = calculateDurationMinutes(startServ, endServ);
       if (servMins !== null) {
@@ -285,7 +300,7 @@ async function buildReportDataset(dal, body = {}) {
     let cntServTotal = 0;
     let cntServCount = 0;
     for (const t of cntCompleted) {
-      const startServ = t.servedAt || t.served_at || t.calledAt || t.called_at;
+      const startServ = resolveServiceStart(t);
       const endServ = t.completedAt || t.completed_at;
       const servMins = calculateDurationMinutes(startServ, endServ);
       if (servMins !== null) {
@@ -352,7 +367,7 @@ async function buildReportDataset(dal, body = {}) {
     const served = t.servedAt || t.served_at;
     const completed = t.completedAt || t.completed_at;
     const wait = calculateDurationMinutes(gen, call || served);
-    const service = calculateDurationMinutes(served || call, completed);
+    const service = calculateDurationMinutes(resolveServiceStart(t), completed);
     return {
       ticketNumber: t.ticketNumber || t.ticket_number || '',
       status: (t.queueClosedAt || t.queue_closed_at) ? 'Closed without service' : (t.status || ''),

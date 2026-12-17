@@ -59,6 +59,18 @@ dal.getUserById = async (id) => ({
 });
 dal.updateUser = async () => {};
 
+// Since Phase 1A PostgreSQL is the authoritative, fail-closed store for head_office_config.
+// Back the sync routes with an in-memory row instead of a live database.
+const { installInMemoryHeadOfficeDal } = require('./helpers/inMemoryHeadOfficeDal');
+installInMemoryHeadOfficeDal(dal, {
+  enabled: true,
+  auto_sync_enabled: true,
+  pairing_status: 'registered',
+  connection_mode: 'dpapi_gateway'
+});
+const branchVault = require('../backend/services/branchVault');
+let sandboxAnchorCreated = false;
+
 let testCount = 0;
 let passedCount = 0;
 let failedCount = 0;
@@ -232,6 +244,8 @@ async function runAllAudits() {
     pub.syncOnce = async () => {
       throw new Error('Adversarial network simulation crash');
     };
+    // A stopped publisher deliberately ignores immediate triggers; exercise a started one.
+    pub.start(60000, { skipInitialSync: true });
 
     try {
       pub.requestImmediateSync('error_test');
@@ -286,7 +300,8 @@ async function runAllAudits() {
   });
 
   await runAsyncAuditTest('/api/sync/status aggregates totalCount and honest status values', async () => {
-    const res = await sendHttp(app, 'GET', '/api/sync/status');
+    // /api/sync/* is admin-only (status included) since the sync route hardening.
+    const res = await sendHttp(app, 'GET', '/api/sync/status', { Authorization: `Bearer ${adminToken}` });
     assert.strictEqual(res.status, 200);
     assert.strictEqual(typeof res.body.pendingCount, 'number');
     assert.strictEqual(typeof res.body.deliveredCount, 'number');
@@ -319,11 +334,32 @@ async function runAllAudits() {
   });
 
   await runAsyncAuditTest('POST /api/sync/always-on updates process.env and starts publisher on enable', async () => {
-    const res = await sendHttp(app, 'POST', '/api/sync/always-on', { Authorization: `Bearer ${adminToken}` }, { enabled: true });
-    assert.strictEqual(res.status, 200);
-    assert.strictEqual(process.env.QMS_DISABLE_CLOUD_SYNC, '0');
-    assert.strictEqual(res.body.alwaysOn, true);
-    assert.strictEqual(res.body.status.isPaused, false);
+    // Enabling requires an enrolled branch. Enroll throwaway credentials into this suite's sandbox
+    // vault the way a real branch does (this also records the universal_initialized anchor), and
+    // keep the started publisher off the network.
+    branchVault.saveCredentials({
+      installationId: '11111111-1111-4111-8111-111111111111',
+      branchId: '22222222-2222-4222-8222-222222222222',
+      apiKey: 'inst_live_' + 'a'.repeat(32),
+      endpoint: 'https://portal.example.org/functions/v1/branch-sync-ingest'
+    });
+    sandboxAnchorCreated = true;
+    const pub = headOfficeSyncPublisher;
+    const origCheck = pub.checkConnectivity;
+    const origSyncOnce = pub.syncOnce;
+    pub.checkConnectivity = async () => false;
+    pub.syncOnce = async () => ({ status: 'offline' });
+    try {
+      const res = await sendHttp(app, 'POST', '/api/sync/always-on', { Authorization: `Bearer ${adminToken}` }, { enabled: true });
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(process.env.QMS_DISABLE_CLOUD_SYNC, '0');
+      assert.strictEqual(res.body.alwaysOn, true);
+      assert.strictEqual(res.body.status.isPaused, false, `Expected unpaused, got pauseReason=${res.body.status.pauseReason}`);
+    } finally {
+      pub.stop();
+      pub.checkConnectivity = origCheck;
+      pub.syncOnce = origSyncOnce;
+    }
   });
 
   // --------------------------------------------------------------------------
@@ -343,6 +379,10 @@ async function runAllAudits() {
 
   await runAsyncAuditTest('POST /api/sync/trigger returns 400 when paused', async () => {
     const orig = process.env.QMS_DISABLE_CLOUD_SYNC;
+    const pub = headOfficeSyncPublisher;
+    const origConfigured = pub.isConfigured;
+    // Credentials are checked first; isolate the paused branch of the handler.
+    pub.isConfigured = () => true;
     process.env.QMS_DISABLE_CLOUD_SYNC = '1';
     try {
       const res = await sendHttp(app, 'POST', '/api/sync/trigger', { Authorization: `Bearer ${adminToken}` }, {});
@@ -351,6 +391,7 @@ async function runAllAudits() {
       assert.match(res.body.error, /paused/i);
     } finally {
       process.env.QMS_DISABLE_CLOUD_SYNC = orig;
+      pub.isConfigured = origConfigured;
     }
   });
 
@@ -487,6 +528,13 @@ async function runAllAudits() {
   console.log(`🏁 Independent Audit Complete: ${passedCount} Passed, ${failedCount} Failed out of ${testCount} Tests`);
   console.log('====================================================================\n');
 
+  if (sandboxAnchorCreated) {
+    // Remove the isolated HKCU\Software\HitzQMS-Isolated\<hash> anchor created by saveCredentials().
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'test';
+    try { branchVault.deleteTestMigrationAnchorForTest(); } catch (_) {}
+    process.env.NODE_ENV = prevNodeEnv;
+  }
   try { fs.rmSync(testRuntimeDir, { recursive: true, force: true }); } catch (_) {}
 
   if (failedCount > 0) {

@@ -1,16 +1,17 @@
 # ==============================================================================
-# Hospital QMS -- Automated Unattended Backend Scheduled Task Registration
-# Registers HospitalQMS-Backend as a Windows Scheduled Task starting at boot
+# HitzQMS Universal -- Automated Unattended Backend Scheduled Task Registration
+# Registers HitzQMS-Backend as a Windows Scheduled Task starting at boot
 # Running under NT AUTHORITY\SYSTEM with no execution time limit and auto-restart.
 # Configures Windows Firewall for LAN clients on selected backend HTTP port.
 # ==============================================================================
 [CmdletBinding()]
 param(
     [string]$InstallDir = "",
-    [string]$TaskName = "HospitalQMS-IBCC-Lahore-Backend",
+    [string]$TaskName = "HitzQMS-Backend",
+    [string]$ServiceName = "HitzQMS-PostgreSQL",
     [int]$HttpPort = 0,
-    [string]$RuntimeConfigPath = "C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json",
-    [string]$LogPath = "C:\ProgramData\HospitalQMS-IBCC-Lahore\backend-service.log"
+    [string]$RuntimeConfigPath = "C:\ProgramData\HitzQMS\qms-runtime.json",
+    [string]$LogPath = "C:\ProgramData\HitzQMS\backend-service.log"
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,13 +26,14 @@ if (Test-Path $endpointScript) {
     . $endpointScript
 }
 
-# Ensure ProgramData directory exists (IBCC Lahore — never Branch 1 HospitalQMS)
-$programData = "C:\ProgramData\HospitalQMS-IBCC-Lahore"
+# Ensure universal ProgramData directory exists
+$programData = Split-Path -Parent $RuntimeConfigPath
+if (-not $programData) { $programData = "C:\ProgramData\HitzQMS" }
 if (-not (Test-Path $programData)) {
     New-Item -ItemType Directory -Force -Path $programData | Out-Null
 }
 
-$consolidatedLog = "C:\ProgramData\HospitalQMS-IBCC-Lahore\install.log"
+$consolidatedLog = Join-Path $programData "install.log"
 
 function Redact-Secrets([string]$text) {
     if (-not $text) { return $text }
@@ -58,8 +60,8 @@ function Log-Message([string]$msg, [switch]$IsWarning, [switch]$IsError) {
     } catch {}
 }
 
-if ($TaskName -ne 'HospitalQMS-IBCC-Lahore-Backend') {
-    throw "Refusing to manage non-Lahore scheduled task '$TaskName'."
+if (-not $TaskName -or $TaskName -notmatch '^[A-Za-z0-9._-]+$') {
+    throw "Invalid scheduled task name '$TaskName'."
 }
 
 # Trap unexpected terminating PowerShell exceptions and guarantee logging to persistent logs
@@ -83,9 +85,9 @@ if (-not $isAdmin) {
 # Resolve installation directory
 if (-not $InstallDir) {
     $candidates = @(
-        "C:\Program Files\Hospital-QMS",
-        "C:\Program Files\Hospital Queue Management System",
         "C:\Program Files\HitzQMS",
+        "C:\Program Files\Hospital-QMS",
+        (Resolve-Path "$scriptDir\..\..\..").Path,
         (Resolve-Path "$scriptDir\..\..").Path,
         (Resolve-Path "$scriptDir\..").Path
     )
@@ -98,14 +100,13 @@ if (-not $InstallDir) {
 }
 
 if (-not $InstallDir) {
-    $InstallDir = "C:\Program Files\Hospital-QMS"
+    $InstallDir = "C:\Program Files\HitzQMS"
 }
 
 # Process cleanup below is allowed to match only this exact installation root
-# and this exact Lahore ProgramData root. Never infer ownership from a broad
-# name such as hospital-qms.exe, ibcc-lahore, or start-backend-service alone.
+# and this exact ProgramData root.
 $script:InstallRootNorm = ([System.IO.Path]::GetFullPath($InstallDir)).TrimEnd('\').ToLowerInvariant().Replace('/', '\')
-$script:LahoreProgramDataNorm = ([System.IO.Path]::GetFullPath($programData)).TrimEnd('\').ToLowerInvariant().Replace('/', '\')
+$script:ProgramDataNorm = ([System.IO.Path]::GetFullPath($programData)).TrimEnd('\').ToLowerInvariant().Replace('/', '\')
 function Test-QmsPathUnderInstallRoot([string]$Candidate) {
     if (-not $Candidate) { return $false }
     $candidateNorm = $Candidate.ToLowerInvariant().Replace('/', '\')
@@ -115,8 +116,9 @@ function Test-QmsPathUnderInstallRoot([string]$Candidate) {
 # Resolve permanent launcher batch script (never register transient Temp paths in Task Scheduler)
 $permanentCandidates = @(
     (Join-Path $InstallDir "resources\installer\backend\start-backend-service.bat"),
-    "C:\Program Files\Hospital-QMS\resources\installer\backend\start-backend-service.bat",
-    "C:\ProgramData\HospitalQMS-IBCC-Lahore\start-backend-service.bat"
+    (Join-Path $InstallDir "installer\backend\start-backend-service.bat"),
+    "C:\Program Files\HitzQMS\resources\installer\backend\start-backend-service.bat",
+    (Join-Path $programData "start-backend-service.bat")
 )
 
 $launcherBat = $null
@@ -131,7 +133,7 @@ if (-not $launcherBat) {
     $tempBat = Join-Path $scriptDir "start-backend-service.bat"
     if (Test-Path $tempBat) {
         if ($tempBat -match '(?i)\\Temp\\|\\tmp\\|AppData\\Local\\Temp') {
-            $permanentDest = "C:\ProgramData\HospitalQMS-IBCC-Lahore\start-backend-service.bat"
+            $permanentDest = Join-Path $programData "start-backend-service.bat"
             Copy-Item -Path $tempBat -Destination $permanentDest -Force
             $launcherBat = $permanentDest
             Log-Message "Copied start-backend-service.bat from transient Temp to permanent location: $launcherBat"
@@ -198,12 +200,7 @@ if (Test-Path $RuntimeConfigPath) {
     } catch {}
 }
 
-if ($HttpPort -gt 0 -and $HttpPort -ne 5000 -and $HttpPort -ne 5100) {
-    $check = Test-PortBindable $HttpPort
-    if ($check.IsAvailable) { $SelectedHttpPort = $HttpPort }
-}
-
-if (-not $SelectedHttpPort -and $existingHttpPort) {
+if ($existingHttpPort) {
     $check = Test-PortBindable $existingHttpPort
     if ($check.IsAvailable) {
         $SelectedHttpPort = $existingHttpPort
@@ -216,14 +213,20 @@ if (-not $SelectedHttpPort -and $existingHttpPort) {
             $ownerProc = Get-CimInstance Win32_Process -Filter "ProcessId = $($check.OwnerPid)" -ErrorAction SilentlyContinue
             if ($ownerProc -and $ownerProc.CommandLine) { $ownerCmd = $ownerProc.CommandLine }
         } catch {}
-        $foreignRuntime = $ownerCmd -match '\.lahore-dev|\.peshawar-dev|\\ProgramData\\HospitalQMS\\'
-        if (-not $foreignRuntime -and $proc -and ($proc.ProcessName -match "node" -or $proc.ProcessName -match "Hospital-QMS")) {
+        $foreignRuntime = $ownerCmd -match '\.lahore-dev|\.peshawar-dev|\.qms-dev|\\ProgramData\\HospitalQMS\\'
+        $isQmsBackendCmd = $ownerCmd -match 'backend\\server\.js|start-backend-service\.bat'
+        if (-not $foreignRuntime -and $isQmsBackendCmd -and $proc -and ($proc.ProcessName -match "node" -or $proc.ProcessName -match "Hospital-QMS")) {
             $SelectedHttpPort = $existingHttpPort
             Log-Message "Port $existingHttpPort in use by existing QMS backend process (reusing)."
         } elseif ($foreignRuntime) {
-            Log-Message "Port $existingHttpPort belongs to another branch or the development runtime. Selecting a different Lahore HTTP port."
+            Log-Message "Port $existingHttpPort belongs to another installation or development runtime. Selecting a different HitzQMS HTTP port."
         }
     }
+}
+
+if (-not $SelectedHttpPort -and $HttpPort -gt 0 -and $HttpPort -ne 5000 -and $HttpPort -ne 5100) {
+    $check = Test-PortBindable $HttpPort
+    if ($check.IsAvailable) { $SelectedHttpPort = $HttpPort }
 }
 
 if (-not $SelectedHttpPort) {
@@ -256,8 +259,13 @@ try {
         try { $detectedLanIp = Get-QmsLanIPv4 } catch { $detectedLanIp = "127.0.0.1" }
     }
     $detectedDbPort = 5435
+    $earlyCredsPath = Join-Path $programData "credentials.json"
     if (Get-Command Resolve-QmsDatabasePort -ErrorAction SilentlyContinue) {
-        try { $detectedDbPort = Resolve-QmsDatabasePort -RuntimePath $RuntimeConfigPath } catch { $detectedDbPort = 5435 }
+        try {
+            $detectedDbPort = Resolve-QmsDatabasePort -RuntimePath $RuntimeConfigPath -CredentialsPath $earlyCredsPath -ServiceName $ServiceName
+        } catch {
+            $detectedDbPort = 5435
+        }
     }
 
     if (-not $runtimeObj) {
@@ -305,11 +313,9 @@ try {
 # 2. Configure Windows Firewall for Selected Backend Port
 # -----------------------------------------------------------------------------
 Log-Message "Configuring Windows Firewall for the HitzQMS backend on port $SelectedHttpPort..."
-$ruleName = "HitzQMS IBCC Lahore Backend (Port $SelectedHttpPort)"
+$ruleName = "HitzQMS Backend (Port $SelectedHttpPort)"
 try {
-    # Remove only rules created by this Lahore installer. Other QMS branches
-    # may use similarly named rules on the same machine.
-    Remove-NetFirewallRule -DisplayName "HitzQMS IBCC Lahore Backend*" -ErrorAction SilentlyContinue | Out-Null
+    Remove-NetFirewallRule -DisplayName "HitzQMS Backend*" -ErrorAction SilentlyContinue | Out-Null
 } catch {}
 
 $firewallConfigured = $false
@@ -350,10 +356,55 @@ if (-not $firewallConfigured) {
 try {
     & schtasks.exe /query /tn "$TaskName" 2>&1 | Out-Null
     if ($LASTEXITCODE -eq 0) {
-        Log-Message "Removing existing scheduled task '$TaskName'..."
+        Log-Message "Stopping and removing existing scheduled task '$TaskName'..."
+        & schtasks.exe /end /tn "$TaskName" 2>&1 | Out-Null
         & schtasks.exe /delete /tn "$TaskName" /f 2>&1 | Out-Null
     }
 } catch {}
+
+# Cleanly stop any prior wrapper loop (cmd.exe start-backend-service.bat) or backend process
+# belonging to this installation root, ProgramData directory, or a prior Universal/Hospital-QMS install
+# (strictly excluding isolated dev runtimes and Branch 1 C:\ProgramData\HospitalQMS).
+function Stop-QmsProcessTree {
+    param([int]$RootPid)
+    if ($RootPid -le 0) { return }
+    try {
+        $children = @(Get-CimInstance Win32_Process -Filter ("ParentProcessId = {0}" -f $RootPid) -ErrorAction SilentlyContinue)
+        foreach ($child in $children) {
+            Stop-QmsProcessTree -RootPid ([int]$child.ProcessId)
+        }
+    } catch {}
+    Stop-Process -Id $RootPid -Force -ErrorAction SilentlyContinue
+}
+
+function Test-IsStoppableUniversalBackendProcess {
+    param($ProcObj)
+    if (-not $ProcObj) { return $false }
+    $cmd = if ($ProcObj.CommandLine) { $ProcObj.CommandLine.ToLowerInvariant().Replace('/', '\') } else { '' }
+    $ex = if ($ProcObj.ExecutablePath) { $ProcObj.ExecutablePath.ToLowerInvariant().Replace('/', '\') } else { '' }
+    if ($cmd -match '\.lahore-dev|\.peshawar-dev|\.qms-dev|\\programdata\\hospitalqms\\') { return $false }
+    $isBackendCmd = ($cmd -match 'backend\\server\.js') -or ($cmd -match 'start-backend-service\.bat')
+    if (-not $isBackendCmd) { return $false }
+    $isInstallRef = $cmd.Contains($script:InstallRootNorm + '\') -or (Test-QmsPathUnderInstallRoot $ex)
+    $isDataRef = $cmd.Contains($script:ProgramDataNorm + '\')
+    $isKnownProdDir = $cmd.Contains('c:\program files\hitzqms\') -or
+        $cmd.Contains('c:\program files\hospital-qms\') -or
+        $ex.StartsWith('c:\program files\hitzqms\') -or
+        $ex.StartsWith('c:\program files\hospital-qms\')
+    return ($isInstallRef -or $isDataRef -or $isKnownProdDir)
+}
+
+try {
+    $priorProcs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        Test-IsStoppableUniversalBackendProcess $_
+    }
+    foreach ($pp in @($priorProcs)) {
+        Log-Message "Stopping prior HitzQMS backend/wrapper PID $($pp.ProcessId) ($($pp.Name)) before re-registration..."
+        Stop-QmsProcessTree -RootPid ([int]$pp.ProcessId)
+    }
+} catch {
+    Log-Message "Note while stopping prior wrapper loops: $_" -IsWarning
+}
 
 $taskRegistered = $false
 try {
@@ -363,6 +414,7 @@ try {
     $settings = New-ScheduledTaskSettingsSet `
         -AllowStartIfOnBatteries `
         -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable `
         -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -RestartCount 999 `
         -RestartInterval (New-TimeSpan -Minutes 1) `
@@ -421,23 +473,77 @@ if (Test-Path $launcherBat) {
     }
 }
 
-$credsPath = "C:\ProgramData\HospitalQMS-IBCC-Lahore\credentials.json"
+$credsPath = Join-Path $programData "credentials.json"
 if (Test-Path $credsPath) {
     try {
-        & icacls.exe "$credsPath" /grant:r "SYSTEM:(F)" "Administrators:(F)" 2>&1 | Out-Null
+        & icacls.exe "$credsPath" /grant:r "SYSTEM:(F)" "BUILTIN\Administrators:(F)" 2>&1 | Out-Null
         Log-Message "Granted full control on $credsPath to scheduled task identity (SYSTEM)."
     } catch {
         Log-Message "Could not update ACL on $($credsPath): $_" -IsWarning
     }
 }
 
+# Ensure DPAPI vault directory exists and is strictly owned by SYSTEM & Administrators.
+# Never overwrite, delete, or alter existing vault files (preserves branch credentials on upgrade).
+$vaultDir = Join-Path $programData "vault"
+try {
+    if (-not (Test-Path $vaultDir)) {
+        New-Item -ItemType Directory -Force -Path $vaultDir | Out-Null
+    }
+    & icacls.exe "$vaultDir" /inheritance:r /grant:r "SYSTEM:(OI)(CI)(F)" "BUILTIN\Administrators:(OI)(CI)(F)" 2>&1 | Out-Null
+    Log-Message "Secured DPAPI vault directory $vaultDir (SYSTEM and Administrators only; existing credentials preserved)."
+} catch {
+    Log-Message "Note securing vault directory $($vaultDir): $_" -IsWarning
+}
+
+# Preserve existing .env (including QMS_DISABLE_CLOUD_SYNC=0) and ensure SYSTEM can read/update it.
+$envFilePath = Join-Path $programData ".env"
+if (Test-Path $envFilePath) {
+    try {
+        & icacls.exe "$envFilePath" /grant:r "SYSTEM:(F)" "BUILTIN\Administrators:(F)" 2>&1 | Out-Null
+        Log-Message "Preserved existing runtime environment file $envFilePath (SYSTEM & Administrators access verified)."
+    } catch {
+        Log-Message "Note updating ACL on $($envFilePath): $_" -IsWarning
+    }
+}
+
+# Ensure SYSTEM & Administrators have full control on ProgramData root and runtime directories
+# (vault/ and sync-state/ retain /inheritance:r so Users NEVER inherit access into protected security state).
+try {
+    & icacls.exe "$programData" /grant "SYSTEM:(OI)(CI)(F)" "BUILTIN\Administrators:(OI)(CI)(F)" 2>&1 | Out-Null
+    if (Test-Path $RuntimeConfigPath) {
+        & icacls.exe "$RuntimeConfigPath" /grant "SYSTEM:(F)" "BUILTIN\Administrators:(F)" 2>&1 | Out-Null
+    }
+} catch {
+    Log-Message "Note updating root ACL on $($programData): $_" -IsWarning
+}
+
+$syncStateDir = Join-Path $programData "sync-state"
+if (Test-Path $syncStateDir) {
+    try {
+        & icacls.exe "$syncStateDir" /inheritance:r /grant:r "SYSTEM:(OI)(CI)(F)" "BUILTIN\Administrators:(OI)(CI)(F)" 2>&1 | Out-Null
+        Log-Message "Verified protected ACL on $syncStateDir (SYSTEM and Administrators only)."
+    } catch {
+        Log-Message "Note securing sync-state directory $($syncStateDir): $_" -IsWarning
+    }
+}
+
+# Ensure SYSTEM has full access to runtime ProgramData directories (uploads, manual_tickets, logs)
+foreach ($subDir in @("uploads", "manual_tickets", "media-processing")) {
+    $subPath = Join-Path $programData $subDir
+    try {
+        if (-not (Test-Path $subPath)) { New-Item -ItemType Directory -Force -Path $subPath | Out-Null }
+        & icacls.exe "$subPath" /grant "SYSTEM:(OI)(CI)(F)" "BUILTIN\Administrators:(OI)(CI)(F)" 2>&1 | Out-Null
+    } catch {}
+}
+
 # -----------------------------------------------------------------------------
-# 5. UDP discovery firewall (41234) — LocalSubnet, Domain/Private (+ optional Public)
+# 5. UDP discovery firewall (41234) — LocalSubnet, Domain/Private
 # -----------------------------------------------------------------------------
 $discoveryPort = 41234
-$udpRuleName = "HitzQMS IBCC Lahore LAN Discovery (UDP $discoveryPort)"
+$udpRuleName = "HitzQMS LAN Discovery (UDP $discoveryPort)"
 try {
-    Remove-NetFirewallRule -DisplayName "HitzQMS IBCC Lahore LAN Discovery*" -ErrorAction SilentlyContinue | Out-Null
+    Remove-NetFirewallRule -DisplayName "HitzQMS LAN Discovery*" -ErrorAction SilentlyContinue | Out-Null
 } catch {}
 try {
     New-NetFirewallRule `
@@ -479,75 +585,261 @@ try {
 # -----------------------------------------------------------------------------
 # 6. Start Scheduled Task & Verify Backend Health (blocking readiness gate)
 # -----------------------------------------------------------------------------
-# Stop prior Lahore QMS backend listeners on the selected port so health reflects THIS install.
+# Stop prior HitzQMS backend listeners on the selected port and wait for release
+# so the health gate strictly verifies THIS newly registered SYSTEM backend task.
 try {
     $listeners = Get-NetTCPConnection -LocalPort $SelectedHttpPort -State Listen -ErrorAction SilentlyContinue
+    $stoppedAny = $false
     foreach ($l in @($listeners)) {
         $op = Get-CimInstance Win32_Process -Filter "ProcessId = $($l.OwningProcess)" -ErrorAction SilentlyContinue
         if (-not $op) { continue }
-        $cmd = if ($op.CommandLine) { $op.CommandLine.ToLower().Replace('/', '\') } else { '' }
-        $ex = if ($op.ExecutablePath) { $op.ExecutablePath.ToLower().Replace('/', '\') } else { '' }
-        $isInstallRootReferenced = $cmd.Contains($script:InstallRootNorm + '\') -or (Test-QmsPathUnderInstallRoot $ex)
-        $isLahoreDataReferenced = $cmd.Contains($script:LahoreProgramDataNorm + '\')
-        $isBackendCommand = ($cmd -match 'backend\\server\.js') -or ($cmd -match 'start-backend-service\.bat')
-        $isLahoreQms = (($isInstallRootReferenced -or $isLahoreDataReferenced) -and $isBackendCommand)
-        if ($isLahoreQms) {
-            Log-Message "Stopping prior Lahore QMS backend PID $($l.OwningProcess) on port $SelectedHttpPort before readiness gate..."
-            Stop-Process -Id $l.OwningProcess -Force -ErrorAction SilentlyContinue
+        if (Test-IsStoppableUniversalBackendProcess $op) {
+            Log-Message "Stopping prior HitzQMS backend PID $($l.OwningProcess) ($($op.Name)) on port $SelectedHttpPort before readiness gate..."
+            Stop-QmsProcessTree -RootPid ([int]$l.OwningProcess)
+            $stoppedAny = $true
         } else {
-            Log-Message "Preserving unrelated process PID $($l.OwningProcess) on port $SelectedHttpPort."
+            Log-Message "Preserving unrelated process PID $($l.OwningProcess) ($($op.Name)) on port $SelectedHttpPort."
+        }
+    }
+    if ($stoppedAny) {
+        $releaseDeadline = (Get-Date).AddSeconds(10)
+        while ((Get-Date) -lt $releaseDeadline) {
+            $portCheck = Test-PortBindable $SelectedHttpPort
+            if ($portCheck.IsAvailable) {
+                Log-Message "Confirmed port $SelectedHttpPort is released and ready for '$TaskName'."
+                break
+            }
+            Start-Sleep -Milliseconds 300
         }
     }
 } catch {
     Log-Message "Note while clearing prior QMS listeners: $_" -IsWarning
 }
 
-try {
-    & schtasks.exe /run /tn "$TaskName" 2>&1 | Out-Null
-    Log-Message "Initiated startup run for scheduled task '$TaskName'."
-} catch {
-    Log-Message "Could not immediately run task '$TaskName': $_" -IsWarning
-}
-
+# Verify local PostgreSQL is ready BEFORE launching the scheduled task to avoid concurrent
+# writes to qms-runtime.json / backend-service.log between installer and start-backend-service.bat.
 if (Get-Command Invoke-QmsPostgresReady -ErrorAction SilentlyContinue) {
     try {
-        $pgReady = Invoke-QmsPostgresReady -HttpPort $SelectedHttpPort -RuntimePath $RuntimeConfigPath
+        $pgReady = Invoke-QmsPostgresReady -HttpPort $SelectedHttpPort -RuntimePath $RuntimeConfigPath -CredentialsPath $credsPath -ServiceName $ServiceName -LogPath $LogPath -MaxWaitSeconds 30
         if ($pgReady.Listening) {
             Log-Message "Local PostgreSQL is accepting connections on 127.0.0.1:$($pgReady.Port). Advertised LAN address: $($pgReady.LanIp):$SelectedHttpPort"
         } else {
-            Log-Message "Local PostgreSQL was not yet accepting connections on the detected port. Health gate will confirm." -IsWarning
+            Log-Message "Local PostgreSQL was not yet accepting connections on port $($pgReady.Port). Starting backend task; health gate will verify recovery or surface failure." -IsWarning
         }
     } catch {
         Log-Message "PostgreSQL readiness check note: $_" -IsWarning
     }
 }
 
+$taskStartTriggered = $false
+try {
+    $runOut = & schtasks.exe /run /tn "$TaskName" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $taskStartTriggered = $true
+        Log-Message "Initiated startup run for scheduled task '$TaskName'."
+    } else {
+        Log-Message "schtasks /run returned exit=$LASTEXITCODE ($(Redact-Secrets ($runOut | Out-String).Trim())). Falling back to Start-ScheduledTask..." -IsWarning
+    }
+} catch {
+    Log-Message "Could not run task '$TaskName' via schtasks: $_. Falling back to Start-ScheduledTask..." -IsWarning
+}
+
+if (-not $taskStartTriggered) {
+    try {
+        Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+        $taskStartTriggered = $true
+        Log-Message "Initiated startup run for scheduled task '$TaskName' via Start-ScheduledTask."
+    } catch {
+        $fatal = "Failed to start scheduled task '$TaskName': $($_.Exception.Message). Existing database was NOT deleted."
+        Log-Message $fatal -IsError
+        throw $fatal
+    }
+}
+
+function Invoke-QmsHealthProbe {
+    param(
+        [Parameter(Mandatory = $true)][string]$Url,
+        [int]$TimeoutMs = 4000
+    )
+    $req = [System.Net.HttpWebRequest]::Create($Url)
+    $req.Method = 'GET'
+    $req.Timeout = $TimeoutMs
+    $req.ReadWriteTimeout = $TimeoutMs
+    $req.KeepAlive = $false
+    $httpResp = $null
+    try {
+        $httpResp = [System.Net.HttpWebResponse]$req.GetResponse()
+        $statusCode = [int]$httpResp.StatusCode
+        $stream = $httpResp.GetResponseStream()
+        $rawBody = ''
+        if ($stream) {
+            $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
+            try { $rawBody = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        }
+        $parsed = $null
+        if ($rawBody) { try { $parsed = $rawBody | ConvertFrom-Json } catch {} }
+        return @{ Reachable = $true; StatusCode = $statusCode; Body = $parsed; RawBody = $rawBody; Error = $null }
+    } catch {
+        # PowerShell 5.1 wraps .NET method WebException inside MethodInvocationException.InnerException
+        $we = $null
+        if ($_.Exception -is [System.Net.WebException]) {
+            $we = $_.Exception
+        } elseif ($_.Exception -and $_.Exception.InnerException -is [System.Net.WebException]) {
+            $we = $_.Exception.InnerException
+        }
+        if ($we -and $we.Response) {
+            $errResp = $null
+            try {
+                $errResp = [System.Net.HttpWebResponse]$we.Response
+                $statusCode = [int]$errResp.StatusCode
+                $stream = $errResp.GetResponseStream()
+                $rawBody = ''
+                if ($stream) {
+                    $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
+                    try { $rawBody = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                }
+                $parsed = $null
+                if ($rawBody) { try { $parsed = $rawBody | ConvertFrom-Json } catch {} }
+                return @{ Reachable = $true; StatusCode = $statusCode; Body = $parsed; RawBody = $rawBody; Error = $we.Message }
+            } catch {}
+            finally {
+                if ($errResp) { try { $errResp.Close() } catch {} }
+            }
+        }
+        $errMsg = if ($we) { $we.Message } else { $_.Exception.Message }
+        return @{ Reachable = $false; StatusCode = 0; Body = $null; RawBody = ''; Error = $errMsg }
+    } finally {
+        if ($httpResp) { try { $httpResp.Close() } catch {} }
+    }
+}
+
 $healthUrl = "http://127.0.0.1:$SelectedHttpPort/api/health"
-$healthDeadline = (Get-Date).AddSeconds(90)
+$healthStartedAt = Get-Date
+$healthDeadline = $healthStartedAt.AddSeconds(90)
 $healthOk = $false
 $lastHealthError = ''
+$lastLoggedStage = ''
+$lastHealthRaw = ''
+$consecutiveAuthFailures = 0
+$consecutiveTaskStoppedPolls = 0
+$fatalMigrationCodes = @('UNSUPPORTED_NEWER_MIGRATIONS', 'MIGRATION_CHECKSUM_MISMATCH', 'MIGRATION_PRIVILEGE_ERROR', 'MIGRATION_STATE_MISSING')
+
 Log-Message "Waiting for backend readiness at $healthUrl (up to 90s)..."
 while ((Get-Date) -lt $healthDeadline) {
-    try {
-        $resp = Invoke-RestMethod -Uri $healthUrl -TimeoutSec 3 -ErrorAction Stop
-        $dbOk = $false
-        if ($resp.db -and ($resp.db.connected -eq $true)) { $dbOk = $true }
-        elseif ($resp.databaseStatus -eq 'CONNECTED') { $dbOk = $true }
-        elseif ($resp.database -eq 'Connected') { $dbOk = $true }
-        elseif ($resp.status -eq 'ok') { $dbOk = $true }
-        if ($resp -and ($resp.service -eq 'HitzQMS' -or $resp.app -eq 'hospital-qms') -and $dbOk) {
+    $probe = Invoke-QmsHealthProbe -Url $healthUrl -TimeoutMs 4000
+    $resp = $probe.Body
+
+    if ($probe.Reachable -and $probe.StatusCode -eq 200 -and $resp) {
+        $isQms = ($resp.service -eq 'HitzQMS' -or $resp.app -eq 'hospital-qms' -or $resp.productName -eq 'HitzQMS')
+        $dbOk = ($resp.db -and ($resp.db.connected -eq $true)) -or ($resp.databaseStatus -eq 'CONNECTED')
+        $migrationsOk = ($resp.migrationsReady -eq $true)
+        $startupOk = ($null -eq $resp.startupReady) -or ($resp.startupReady -eq $true)
+        if ($isQms -and $dbOk -and $migrationsOk -and $startupOk) {
             $healthOk = $true
-            Log-Message "Backend health OK: version=$($resp.version) port=$SelectedHttpPort dbConnected=true"
+            $appliedInfo = if ($resp.migration -and $null -ne $resp.migration.appliedCount) { "$($resp.migration.appliedCount)/$($resp.migration.totalFiles)" } else { "verified" }
+            $dbPortInfo = if ($resp.db -and $resp.db.port) { $resp.db.port } else { "unknown" }
+            Log-Message "Backend health OK: version=$($resp.version) port=$SelectedHttpPort dbPort=$dbPortInfo dbConnected=true migrationsReady=true migrations=$appliedInfo"
             break
         }
-        $lastHealthError = "health responded but database not connected (status=$($resp.status))"
-    } catch {
-        $lastHealthError = $_.Exception.Message
+        $lastHealthError = "HTTP 200 returned without full readiness (status=$($resp.status), dbConnected=$dbOk, migrationsReady=$migrationsOk, startupReady=$startupOk)"
+    } elseif ($probe.Reachable -and $resp) {
+        $lastHealthRaw = $probe.RawBody
+        $dbState = if ($resp.db -and $resp.db.state) { [string]$resp.db.state } else { [string]$resp.databaseStatus }
+        $dbPort = if ($resp.db -and $resp.db.port) { [string]$resp.db.port } else { '?' }
+        $dbErr = if ($resp.db -and $resp.db.lastError) { [string]$resp.db.lastError } else { '' }
+        $isAuthFail = ($resp.db -and $resp.db.isAuthFailure -eq $true)
+        $dbExhausted = ($resp.db -and $resp.db.retriesExhausted -eq $true)
+        $migStatus = if ($resp.migration -and $resp.migration.status) { [string]$resp.migration.status } else { '' }
+        $migFatalCode = if ($resp.migration -and $resp.migration.fatalCode) { [string]$resp.migration.fatalCode } else { '' }
+        $migErr = if ($resp.migration -and $resp.migration.error) { [string]$resp.migration.error } else { '' }
+        $migExhausted = ($resp.migration -and $resp.migration.retriesExhausted -eq $true)
+
+        $stageKey = "$($probe.StatusCode)|$($resp.status)|$dbState|$dbPort|$isAuthFail|$migStatus|$migFatalCode"
+        if ($stageKey -ne $lastLoggedStage) {
+            $lastLoggedStage = $stageKey
+            $detailSuffix = if ($migErr) { " migrationError=$migErr" } elseif ($dbErr) { " dbError=$dbErr" } else { '' }
+            Log-Message "Backend startup status: HTTP $($probe.StatusCode) status=$($resp.status) (dbState=$dbState, dbPort=$dbPort, authFail=$isAuthFail, migration=$migStatus$detailSuffix)"
+        }
+
+        $lastHealthError = "HTTP $($probe.StatusCode) $($resp.status): $($resp.message)"
+        if ($dbErr -and $lastHealthError -notlike "*$dbErr*") { $lastHealthError += " [dbError: $dbErr]" }
+        if ($migErr -and $lastHealthError -notlike "*$migErr*") { $lastHealthError += " [migrationError: $migErr]" }
+
+        # Fail fast on non-recoverable schema, auth, or exhausted migration failures (never mask behind timeout)
+        if ($resp.status -eq 'incompatible_schema' -or ($migFatalCode -and ($fatalMigrationCodes -contains $migFatalCode))) {
+            Log-Message "Non-recoverable schema/migration block reported by backend ($migFatalCode); aborting readiness wait immediately." -IsError
+            break
+        }
+        if ($isAuthFail) {
+            $consecutiveAuthFailures++
+            if ($dbExhausted -or $consecutiveAuthFailures -ge 3) {
+                Log-Message "Persistent PostgreSQL authentication failure reported by backend on port ${dbPort} ($dbErr); aborting readiness wait." -IsError
+                break
+            }
+        } else {
+            $consecutiveAuthFailures = 0
+        }
+        if ($resp.status -eq 'migration_failed' -and $migExhausted) {
+            Log-Message "Backend startup migration retries exhausted ($migErr); aborting readiness wait." -IsError
+            break
+        }
+    } else {
+        $lastHealthError = if ($probe.Error) { $probe.Error } else { "HTTP $($probe.StatusCode) unreachable" }
+        # Check if scheduled task terminated prematurely after initial 12s launch grace
+        if (((Get-Date) - $healthStartedAt).TotalSeconds -ge 12) {
+            try {
+                $tState = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+                $tInfo = Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue
+                if ($tState -and $tState.State -ne 'Running' -and $tInfo -and $tInfo.LastTaskResult -ne 0 -and $tInfo.LastTaskResult -ne 267009) {
+                    $consecutiveTaskStoppedPolls++
+                    if ($consecutiveTaskStoppedPolls -ge 3) {
+                        $lastHealthError = "Scheduled task '$TaskName' exited with LastTaskResult=$($tInfo.LastTaskResult) (State=$($tState.State)) before backend became reachable."
+                        Log-Message $lastHealthError -IsError
+                        break
+                    }
+                } else {
+                    $consecutiveTaskStoppedPolls = 0
+                }
+            } catch {}
+        }
     }
     Start-Sleep -Seconds 2
 }
 
 if (-not $healthOk) {
+    # Capture accurate diagnostics for immediate root-cause visibility (all secrets redacted)
+    try {
+        $tState = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        $tInfo = Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue
+        if ($tState) {
+            $lastResHex = if ($tInfo) { ('0x{0:X8}' -f ($tInfo.LastTaskResult -band 0xFFFFFFFF)) } else { 'N/A' }
+            Log-Message "DIAG ScheduledTask '$TaskName': State=$($tState.State), LastTaskResult=$lastResHex, LastRunTime=$($tInfo.LastRunTime)" -IsError
+        }
+    } catch {}
+    try {
+        $pgSvc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+        if ($pgSvc) {
+            Log-Message "DIAG PostgreSQL Service '$ServiceName': Status=$($pgSvc.Status)" -IsError
+        } else {
+            Log-Message "DIAG PostgreSQL Service '$ServiceName': NOT FOUND" -IsError
+        }
+    } catch {}
+    if ($lastHealthRaw) {
+        $snippet = if ($lastHealthRaw.Length -gt 800) { $lastHealthRaw.Substring(0, 800) + '...' } else { $lastHealthRaw }
+        Log-Message "DIAG Last /api/health payload: $snippet" -IsError
+    }
+    if (Test-Path -LiteralPath $LogPath) {
+        try {
+            $tailLines = @(Get-Content -LiteralPath $LogPath -Tail 35 -ErrorAction SilentlyContinue)
+            if ($tailLines.Count -gt 0) {
+                Log-Message "DIAG Tail of ${LogPath}:" -IsError
+                foreach ($tl in $tailLines) {
+                    Write-Host ("  | " + (Redact-Secrets ([string]$tl)))
+                }
+            }
+        } catch {}
+    }
+
     $fatal = "Backend readiness gate FAILED: $healthUrl did not report healthy HitzQMS + database within 90s. Last error: $lastHealthError. Existing database was NOT deleted."
     Log-Message $fatal -IsError
     throw $fatal

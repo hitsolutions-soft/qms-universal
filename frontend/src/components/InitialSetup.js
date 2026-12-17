@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AlertTriangle } from 'lucide-react';
 import { settingsService } from '../services/settingsService';
 import { apiService } from '../services/apiService';
 import { workstationService } from '../services/workstationService';
@@ -622,11 +623,13 @@ const InitialSetup = ({ onSetupComplete }) => {
     migrationGuidance: [],
     lastError: ''
   });
-  // Derived from backend /sync/status.
-  // not_configured | enabled | paused | schema_incomplete | offline | auth_error | error | checking
-  const [cloudConfigStatus, setCloudConfigStatus] = useState('checking');
-  const [cloudStatusLabel, setCloudStatusLabel] = useState('Checking cloud status…');
-  const [cloudStatusMessage, setCloudStatusMessage] = useState('');
+  // Derived from backend /sync/status once an administrator is authenticated.
+  // available_after_setup | not_configured | enabled | paused | schema_incomplete | offline | auth_error | error | checking
+  const [cloudConfigStatus, setCloudConfigStatus] = useState('available_after_setup');
+  const [cloudStatusLabel, setCloudStatusLabel] = useState('Available After Setup');
+  const [cloudStatusMessage, setCloudStatusMessage] = useState(
+    'Not Configured. Head Office sync can be viewed and activated after administrator sign-in under Settings → Head Office Connection.'
+  );
   const [cloudAlreadyProvisioned, setCloudAlreadyProvisioned] = useState(false);
 
   // Step 7: Completed State & Routing
@@ -739,31 +742,67 @@ const InitialSetup = ({ onSetupComplete }) => {
     setCloudStatusMessage(message || '');
   }, []);
 
+  const hasAuthenticatedAdminSession = useCallback(() => {
+    const token = authStorage.getToken();
+    if (!token) return false;
+    if (typeof authStorage.isTokenExpired === 'function' && authStorage.isTokenExpired(0)) {
+      return false;
+    }
+    const user = authStorage.getUser();
+    return Boolean(user && user.role === 'admin');
+  }, []);
+
   const refreshCloudStatus = useCallback(async () => {
     if (installationMode !== 'server') return null;
+
+    // Never call authenticated Head Office sync-status endpoints before administrator authentication.
+    if (!hasAuthenticatedAdminSession()) {
+      setCloudAlreadyProvisioned(false);
+      setCloudConfigStatus('available_after_setup');
+      setCloudStatusLabel('Available After Setup');
+      setCloudStatusMessage(
+        'Not Configured. Sign in as administrator after setup to view Head Office sync status or activate Head Office connection.'
+      );
+      setCloudConfig((prev) => ({ ...prev, lastError: '' }));
+      return null;
+    }
+
     try {
       const data = await apiService.get('/sync/status');
       applyCloudStatusFromApi(data);
       if (data && Array.isArray(data.migrationGuidance)) {
         setCloudConfig((prev) => ({ ...prev, migrationGuidance: data.migrationGuidance }));
       }
-      if (data && (data.lastError || data.lastOutboxError)) {
-        setCloudConfig((prev) => ({
-          ...prev,
-          lastError: data.lastError || data.lastOutboxError || ''
-        }));
-      }
+      setCloudConfig((prev) => ({
+        ...prev,
+        lastError: (data && (data.lastError || data.lastOutboxError)) || ''
+      }));
       return data;
     } catch (err) {
+      const msg = err?.message || '';
+      const isAuthRequired =
+        err?.status === 401 ||
+        err?.code === 'AUTH_REQUIRED' ||
+        /access token required|authentication required/i.test(msg);
+      if (isAuthRequired) {
+        setCloudAlreadyProvisioned(false);
+        setCloudConfigStatus('available_after_setup');
+        setCloudStatusLabel('Available After Setup');
+        setCloudStatusMessage(
+          'Not Configured. Sign in as administrator after setup to view Head Office sync status.'
+        );
+        setCloudConfig((prev) => ({ ...prev, lastError: '' }));
+        return null;
+      }
       setCloudConfigStatus('error');
       setCloudStatusLabel('Status unavailable');
-      setCloudStatusMessage(err?.message || 'Could not read cloud sync status from server');
-      setCloudConfig((prev) => ({ ...prev, lastError: err?.message || '' }));
+      setCloudStatusMessage(msg || 'Could not read cloud sync status from server');
+      setCloudConfig((prev) => ({ ...prev, lastError: msg }));
       return null;
     }
-  }, [installationMode, applyCloudStatusFromApi]);
+  }, [installationMode, hasAuthenticatedAdminSession, applyCloudStatusFromApi]);
 
-  // Read real backend cloud provisioning (never infer from checkbox)
+  // Read real backend cloud provisioning ONLY when an administrator session is already authenticated
   useEffect(() => {
     if (installationMode !== 'server') return undefined;
     let cancelled = false;
@@ -1203,7 +1242,15 @@ const InitialSetup = ({ onSetupComplete }) => {
               data.productName === 'HitzQMS' ||
               data.databaseProvider === 'local_postgresql'
             );
-            const dbConnected = Boolean(data.database === 'Connected' || data.database === 'connected' || data.databaseStatus === 'CONNECTED' || (data.db && data.db.connected));
+            const dbConnected = Boolean(data.database === 'Connected' || data.database === 'connected' || data.databaseStatus === 'CONNECTED' || (data.db && data.db.connected) || (data.localDatabase && data.localDatabase.connected));
+            const migrationsReady = data.migrationsReady === undefined ? true : Boolean(data.migrationsReady);
+            const isInitializing = Boolean(
+              data.initializing ||
+              data.status === 'starting' ||
+              data.status === 'migrating' ||
+              (data.db && data.db.initializing) ||
+              (data.db && data.db.state === 'CONNECTING')
+            );
             if (!isQms) {
               result = {
                 success: false,
@@ -1211,7 +1258,14 @@ const InitialSetup = ({ onSetupComplete }) => {
                 errorType: 'incompatible_endpoint',
                 message: 'Endpoint responded, but does not identify as an authentic QMS server. Please verify the IP address and port.'
               };
-            } else if (!dbConnected) {
+            } else if ((!dbConnected || !migrationsReady) && isInitializing) {
+              result = {
+                success: false,
+                reachable: true,
+                errorType: 'database_initializing',
+                message: data.message || 'QMS main server is still initializing the local database. Please wait a moment and retry.'
+              };
+            } else if (!dbConnected || !migrationsReady) {
               result = {
                 success: false,
                 reachable: true,
@@ -1575,7 +1629,7 @@ const InitialSetup = ({ onSetupComplete }) => {
             deviceName: hospitalInfo.hospitalName || networkConfig.hostname || selectedRole,
             hostname: networkConfig.hostname,
             ipAddress: combinedLocal ? '127.0.0.1' : networkConfig.detectedIp,
-            softwareVersion: '2.0.0',
+            softwareVersion: '2.0.1',
             pairingCode: pairingCode || undefined
           });
           const notice = reg?.status === 'approved'
@@ -1764,7 +1818,7 @@ const InitialSetup = ({ onSetupComplete }) => {
           <main className="qms-wizard-main">
             {errorMsg && (
               <div className="qms-wizard-alert-error" role="alert">
-                <i className="fas fa-exclamation-triangle"></i>
+                <AlertTriangle size={18} aria-hidden="true" />
                 <span>{errorMsg}</span>
               </div>
             )}
@@ -2364,8 +2418,9 @@ const InitialSetup = ({ onSetupComplete }) => {
                                 <span className="qms-failure-title">
                                   {connectionErrorType === 'unreachable' && 'Server Unreachable'}
                                   {connectionErrorType === 'incompatible_endpoint' && 'Incompatible Endpoint'}
+                                  {connectionErrorType === 'database_initializing' && 'Database Initializing'}
                                   {connectionErrorType === 'database_unavailable' && 'Database Unavailable'}
-                                  {(!connectionErrorType || (connectionErrorType !== 'unreachable' && connectionErrorType !== 'incompatible_endpoint' && connectionErrorType !== 'database_unavailable')) && 'Cannot reach QMS server'}
+                                  {(!connectionErrorType || !['unreachable', 'incompatible_endpoint', 'database_initializing', 'database_unavailable'].includes(connectionErrorType)) && 'Cannot reach QMS server'}
                                 </span>
                                 {testErrorMessage && (
                                   <span className="qms-failure-explanation">{testErrorMessage}</span>
@@ -2714,7 +2769,7 @@ const InitialSetup = ({ onSetupComplete }) => {
                       </div>
                     </div>
 
-                    {/* Card 3b: Optional Lahore cloud sync (Main Server) */}
+                    {/* Card 3b: Optional Head Office cloud sync (Main Server) */}
                     {installationMode === 'server' && (
                       <div className="qms-review-card">
                         <div className="qms-review-card-icon-wrap">
@@ -2727,26 +2782,29 @@ const InitialSetup = ({ onSetupComplete }) => {
                           <div className="qms-review-body">
                             <p className="qms-step-intro" style={{ marginTop: 0 }}>
                               Local tickets, printing, and displays work offline using local PostgreSQL.
-                              Status below is read from the server; Head Office HTTPS sync can be configured
-                              after setup under Settings → Head Office Sync.
+                              Head Office HTTPS sync is optional and can be viewed or configured
+                              after setup under Settings → Head Office Connection.
                             </p>
                             <div className="qms-review-kv-row">
                               <span className="qms-review-key">Status</span>
-                              <span className="qms-review-val">
+                              <span className="qms-review-val" data-testid="setup-review-head-office-status">
                                 {cloudConfigStatus === 'checking'
                                   ? 'Checking cloud status…'
-                                  : cloudStatusLabel || 'Unknown'}
+                                  : cloudStatusLabel || 'Available After Setup'}
                               </span>
                             </div>
                             {cloudStatusMessage && (
                               <div className="qms-review-kv-row">
                                 <span className="qms-review-key">Detail</span>
-                                <span className="qms-review-val">{cloudStatusMessage}</span>
+                                <span className="qms-review-val" data-testid="setup-review-head-office-detail">
+                                  {cloudStatusMessage}
+                                </span>
                               </div>
                             )}
                             {cloudConfig.lastError &&
                               cloudConfigStatus !== 'enabled' &&
-                              cloudConfigStatus !== 'checking' && (
+                              cloudConfigStatus !== 'checking' &&
+                              cloudConfigStatus !== 'available_after_setup' && (
                                 <div className="qms-review-kv-row">
                                   <span className="qms-review-key">Last error</span>
                                   <span className="qms-review-val" style={{ color: '#b91c1c' }}>
@@ -3034,7 +3092,9 @@ const InitialSetup = ({ onSetupComplete }) => {
                                         ? cloudStatusLabel || 'Configuration failed'
                                         : cloudConfigStatus === 'checking'
                                           ? 'Checking…'
-                                          : 'Not configured — local offline mode'}
+                                          : cloudConfigStatus === 'available_after_setup'
+                                            ? cloudStatusLabel || 'Available After Setup'
+                                            : 'Not configured — local offline mode'}
                           </span>
                         </div>
                       )}

@@ -1,0 +1,20 @@
+# Build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+TestResults/
+publish/
+
+# Secrets, private keys, and local DPAPI vaults (NEVER commit)
+*.dpapi
+*.key
+*.pem
+*.sk
+*.pfx
+*.p12
+*.snk
+updater-credential*
+private-signing-key*

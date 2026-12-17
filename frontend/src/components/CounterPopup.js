@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { X, Loader2, CheckCircle2, ArrowRight } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { adminService } from '../services/adminService';
 import { useSettings } from '../context/SettingsContext';
@@ -143,7 +144,7 @@ const CounterPopup = ({ counter, onClose, getLocalizedText }) => {
             onClick={onClose}
             aria-label="Close counter preview"
           >
-            <i className="fas fa-times" aria-hidden="true"></i>
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
@@ -190,7 +191,7 @@ const CounterPopup = ({ counter, onClose, getLocalizedText }) => {
           <div className="queue-list">
             {loading ? (
               <div className="loading-queue">
-                <i className="fas fa-spinner fa-spin"></i>
+                <Loader2 size={18} className="spin" aria-hidden="true" />
                 Loading queue...
               </div>
             ) : queue.slice(0, Math.max(3, Math.min(25, Number(settings?.counterScreen?.queueLimit) || 8))).map((ticket, index) => (
@@ -209,7 +210,7 @@ const CounterPopup = ({ counter, onClose, getLocalizedText }) => {
             ))}
             {!loading && queue.length === 0 && (
               <div className="empty-queue">
-                <i className="fas fa-check-circle"></i>
+                <CheckCircle2 size={18} aria-hidden="true" />
                 {getLocalizedTextDefault('noPatients')}
               </div>
             )}
@@ -227,7 +228,7 @@ const CounterPopup = ({ counter, onClose, getLocalizedText }) => {
             }}
             disabled={!counterUuid}
           >
-            <i className="fas fa-arrow-right" aria-hidden="true"></i> Open Counter Interface
+            <ArrowRight size={16} aria-hidden="true" style={{ marginInlineEnd: 6 }} /> Open Counter Interface
           </button>
           <button 
             type="button"

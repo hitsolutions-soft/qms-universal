@@ -22,7 +22,7 @@
     "digit_8.mp3",
     "phrase_tashreef.mp3"
   ],
-  "segmentFingerprint": "C8EA25421BE952AB4353452BDC06CB84888008D05A69647119AC8CB5990B9018",
-  "composedAt": "2026-11-07T15:03:15.847Z",
+  "segmentFingerprint": "CDDDA19531B050A7BDB080236A69B974190F7164309D76EA4F3C9C66E2E3F0B8",
+  "composedAt": "2026-12-02T05:11:41.582Z",
   "sourcePack": "backend/audio/ur/segments"
 }

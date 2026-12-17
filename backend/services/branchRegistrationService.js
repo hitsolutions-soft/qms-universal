@@ -120,10 +120,14 @@ function deriveHeadOfficeEndpoints(rawUrl, options = {}) {
       portalUrl: parsed.origin,
       activateEndpoint: `${fnBase}/branch-activate`,
       ingestEndpoint: normalizedUrl,
+      watermarksEndpoint: `${fnBase}/branch-sync-watermarks`,
+      feedbackSyncEndpoint: `${fnBase}/branch-feedback-sync`,
       revokeEndpoint: `${fnBase}/branch-revoke`,
       rotateEndpoint: `${fnBase}/branch-rotate-key`,
       healthEndpoint: `${parsed.origin}/api/v1/health`,
-      explicitIngest: true
+      publicTrackingBaseUrl: parsed.origin,
+      explicitIngest: true,
+      explicitFunctionsUrl: true
     };
   }
 
@@ -133,10 +137,14 @@ function deriveHeadOfficeEndpoints(rawUrl, options = {}) {
       portalUrl: parsed.origin,
       activateEndpoint: normalizedUrl,
       ingestEndpoint: `${fnBase}/branch-sync-ingest`,
+      watermarksEndpoint: `${fnBase}/branch-sync-watermarks`,
+      feedbackSyncEndpoint: `${fnBase}/branch-feedback-sync`,
       revokeEndpoint: `${fnBase}/branch-revoke`,
       rotateEndpoint: `${fnBase}/branch-rotate-key`,
       healthEndpoint: `${parsed.origin}/api/v1/health`,
-      explicitIngest: false
+      publicTrackingBaseUrl: parsed.origin,
+      explicitIngest: false,
+      explicitFunctionsUrl: true
     };
   }
 
@@ -145,10 +153,14 @@ function deriveHeadOfficeEndpoints(rawUrl, options = {}) {
       portalUrl: parsed.origin,
       activateEndpoint: `${normalizedUrl}/branch-activate`,
       ingestEndpoint: `${normalizedUrl}/branch-sync-ingest`,
+      watermarksEndpoint: `${normalizedUrl}/branch-sync-watermarks`,
+      feedbackSyncEndpoint: `${normalizedUrl}/branch-feedback-sync`,
       revokeEndpoint: `${normalizedUrl}/branch-revoke`,
       rotateEndpoint: `${normalizedUrl}/branch-rotate-key`,
       healthEndpoint: `${parsed.origin}/api/v1/health`,
-      explicitIngest: false
+      publicTrackingBaseUrl: parsed.origin,
+      explicitIngest: false,
+      explicitFunctionsUrl: true
     };
   }
 
@@ -156,10 +168,173 @@ function deriveHeadOfficeEndpoints(rawUrl, options = {}) {
     portalUrl: normalizedUrl,
     activateEndpoint: `${normalizedUrl}/functions/v1/branch-activate`,
     ingestEndpoint: `${normalizedUrl}/functions/v1/branch-sync-ingest`,
+    watermarksEndpoint: `${normalizedUrl}/functions/v1/branch-sync-watermarks`,
+    feedbackSyncEndpoint: `${normalizedUrl}/functions/v1/branch-feedback-sync`,
     revokeEndpoint: `${normalizedUrl}/functions/v1/branch-revoke`,
     rotateEndpoint: `${normalizedUrl}/functions/v1/branch-rotate-key`,
     healthEndpoint: `${normalizedUrl}/api/v1/health`,
-    explicitIngest: false
+    publicTrackingBaseUrl: normalizedUrl,
+    explicitIngest: false,
+    explicitFunctionsUrl: false
+  };
+}
+
+/**
+ * Parse and validate a Head Office discovery payload returned from
+ * `/.well-known/qms-head-office.json` or `/api/branch/discover`.
+ * Every discovered HTTPS endpoint is strictly validated for HTTPS/TLS/SSRF safety.
+ */
+function parseAndValidateDiscoveryDocument(doc, fallbackEndpoints, options = {}) {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    return null;
+  }
+  const src = doc.endpoints && typeof doc.endpoints === 'object' ? { ...doc, ...doc.endpoints } : doc;
+  const pickStr = (...keys) => {
+    for (const k of keys) {
+      if (typeof src[k] === 'string' && src[k].trim()) return src[k].trim().replace(/\/+$/, '');
+    }
+    return null;
+  };
+
+  const activateEndpoint = pickStr('activate_endpoint', 'activateEndpoint', 'branch_activate_url', 'activate');
+  const ingestEndpoint = pickStr('ingest_endpoint', 'sync_endpoint', 'ingestEndpoint', 'branch_sync_ingest_url', 'ingest');
+  const watermarksEndpoint = pickStr('watermarks_endpoint', 'watermarksEndpoint', 'branch_sync_watermarks_url', 'watermarks');
+  const feedbackSyncEndpoint = pickStr('feedback_sync_endpoint', 'feedbackSyncEndpoint', 'branch_feedback_sync_url', 'feedbackSync');
+  const revokeEndpoint = pickStr('revoke_endpoint', 'revokeEndpoint', 'branch_revoke_url', 'revoke');
+  const rotateEndpoint = pickStr('rotate_endpoint', 'rotateEndpoint', 'branch_rotate_key_url', 'rotate');
+  const healthEndpoint = pickStr('health_endpoint', 'healthEndpoint', 'health');
+  const publicTrackingBaseUrl = pickStr('public_tracking_base_url', 'publicTrackingBaseUrl', 'public_base_url', 'publicBaseUrl');
+  const gatewayBaseUrl = pickStr('gateway_url', 'gatewayUrl', 'functions_base_url', 'functionsBaseUrl', 'api_base_url');
+
+  // Must expose at least one authoritative endpoint or gateway base URL to count as a valid discovery doc
+  if (!activateEndpoint && !ingestEndpoint && !gatewayBaseUrl) {
+    return null;
+  }
+
+  const discoveryValidateOpts = { ...options, allowDiscoveredSupabaseHost: true };
+  let derivedFromGateway = null;
+  if (gatewayBaseUrl) {
+    validateHeadOfficeUrl(gatewayBaseUrl, discoveryValidateOpts);
+    derivedFromGateway = deriveHeadOfficeEndpoints(gatewayBaseUrl, discoveryValidateOpts);
+  }
+
+  const resolvedActivate = activateEndpoint || derivedFromGateway?.activateEndpoint || fallbackEndpoints.activateEndpoint;
+  const resolvedIngest = ingestEndpoint || derivedFromGateway?.ingestEndpoint || fallbackEndpoints.ingestEndpoint;
+  const resolvedWatermarks = watermarksEndpoint || derivedFromGateway?.watermarksEndpoint ||
+    (resolvedIngest.endsWith('/branch-sync-ingest')
+      ? resolvedIngest.replace(/\/branch-sync-ingest$/, '/branch-sync-watermarks')
+      : fallbackEndpoints.watermarksEndpoint);
+  const resolvedFeedbackSync = feedbackSyncEndpoint || derivedFromGateway?.feedbackSyncEndpoint ||
+    (resolvedIngest.endsWith('/branch-sync-ingest')
+      ? resolvedIngest.replace(/\/branch-sync-ingest$/, '/branch-feedback-sync')
+      : fallbackEndpoints.feedbackSyncEndpoint);
+  const resolvedRevoke = revokeEndpoint || derivedFromGateway?.revokeEndpoint ||
+    (resolvedIngest.endsWith('/branch-sync-ingest')
+      ? resolvedIngest.replace(/\/branch-sync-ingest$/, '/branch-revoke')
+      : fallbackEndpoints.revokeEndpoint);
+  const resolvedRotate = rotateEndpoint || derivedFromGateway?.rotateEndpoint ||
+    (resolvedIngest.endsWith('/branch-sync-ingest')
+      ? resolvedIngest.replace(/\/branch-sync-ingest$/, '/branch-rotate-key')
+      : fallbackEndpoints.rotateEndpoint);
+  const resolvedHealth = healthEndpoint || fallbackEndpoints.healthEndpoint;
+  const resolvedPublicBase = publicTrackingBaseUrl || fallbackEndpoints.portalUrl;
+
+  // Fail closed if ANY discovered endpoint fails HTTPS/SSRF/anti-spoofing validation
+  validateHeadOfficeUrl(resolvedActivate, discoveryValidateOpts);
+  validateHeadOfficeUrl(resolvedIngest, discoveryValidateOpts);
+  validateHeadOfficeUrl(resolvedWatermarks, discoveryValidateOpts);
+  validateHeadOfficeUrl(resolvedFeedbackSync, discoveryValidateOpts);
+  validateHeadOfficeUrl(resolvedRevoke, discoveryValidateOpts);
+  validateHeadOfficeUrl(resolvedRotate, discoveryValidateOpts);
+  validateHeadOfficeUrl(resolvedHealth, discoveryValidateOpts);
+  validateHeadOfficeUrl(resolvedPublicBase, discoveryValidateOpts);
+
+  return {
+    portalUrl: fallbackEndpoints.portalUrl,
+    activateEndpoint: resolvedActivate,
+    ingestEndpoint: resolvedIngest,
+    watermarksEndpoint: resolvedWatermarks,
+    feedbackSyncEndpoint: resolvedFeedbackSync,
+    revokeEndpoint: resolvedRevoke,
+    rotateEndpoint: resolvedRotate,
+    healthEndpoint: resolvedHealth,
+    publicTrackingBaseUrl: resolvedPublicBase,
+    portalName: typeof doc.portal_name === 'string' ? doc.portal_name.trim().slice(0, 120) : (typeof doc.portalName === 'string' ? doc.portalName.trim().slice(0, 120) : null),
+    apiVersion: typeof doc.version === 'string' ? doc.version.trim().slice(0, 32) : (typeof doc.api_version === 'string' ? doc.api_version.trim().slice(0, 32) : null),
+    explicitIngest: false,
+    explicitFunctionsUrl: false,
+    discovered: true
+  };
+}
+
+/**
+ * Dynamically discover Head Office HTTPS endpoints from a Portal URL:
+ * 1. Probe `GET <portalUrl>/.well-known/qms-head-office.json`
+ * 2. Fallback probe `GET <portalUrl>/api/branch/discover`
+ * 3. Backward-compatible fallback to static `/functions/v1/*` derivation
+ *
+ * Security: Enforces strict HTTPS, TLS 1.2+, DNS pinning, SSRF BlockList, and zero redirects
+ * on both the portal origin and every discovered target endpoint.
+ */
+async function discoverHeadOfficeEndpoints(rawUrl, options = {}) {
+  const fallback = deriveHeadOfficeEndpoints(rawUrl, options);
+
+  // If admin directly supplied a /functions/v1/* gateway URL, skip portal discovery probes
+  if (fallback.explicitFunctionsUrl) {
+    return {
+      ...fallback,
+      discovered: false,
+      discoverySource: 'explicit_functions_url'
+    };
+  }
+
+  const parsedPortal = new URL(fallback.portalUrl);
+  await resolveAndValidateHost(parsedPortal.hostname, options);
+
+  const probePaths = [
+    { path: '/.well-known/qms-head-office.json', source: 'well_known' },
+    { path: '/api/branch/discover', source: 'api_branch_discover' }
+  ];
+
+  const discoveryTimeoutMs = Math.min(8000, Number(options.discoveryTimeoutMs || options.timeoutMs) || 5000);
+
+  for (const candidate of probePaths) {
+    const probeUrl = `${fallback.portalUrl}${candidate.path}`;
+    try {
+      const res = await requestJsonWithSecurity(probeUrl, {
+        method: 'GET',
+        timeoutMs: discoveryTimeoutMs,
+        ...options
+      });
+      if (res.statusCode >= 200 && res.statusCode < 300 && res.body && typeof res.body === 'object') {
+        const validated = parseAndValidateDiscoveryDocument(res.body, fallback, options);
+        if (validated) {
+          return {
+            ...validated,
+            discoverySource: candidate.source,
+            discoveryUrl: probeUrl
+          };
+        }
+      }
+    } catch (err) {
+      // Security policy violations (SSRF, redirect, HTTPS required, untrusted spoofed host) must fail closed immediately
+      if (
+        err.code === 'QMS_REDIRECT_BLOCKED' ||
+        err.code === 'QMS_HTTPS_REQUIRED' ||
+        err.code === 'QMS_UNTRUSTED_SUPABASE_HOST' ||
+        err.code === 'QMS_LAHORE_FORBIDDEN_PESHAWAR_SUPABASE' ||
+        String(err.code || '').startsWith('QMS_SSRF')
+      ) {
+        throw createServiceError(err.code, 400, err.message);
+      }
+      // Network/timeout/404/parse issues on a discovery probe fall through to the next candidate or static fallback
+    }
+  }
+
+  return {
+    ...fallback,
+    discovered: false,
+    discoverySource: 'static_fallback'
   };
 }
 
@@ -204,7 +379,11 @@ async function registerWithActivationCode({
   appVersion,
   requestOptions = {}
 }) {
-  const endpoints = deriveHeadOfficeEndpoints(portalUrl, requestOptions);
+  const endpoints = await discoverHeadOfficeEndpoints(portalUrl, requestOptions);
+  const discoveredTransportOpts = {
+    ...requestOptions,
+    allowDiscoveredSupabaseHost: Boolean(endpoints.discovered || requestOptions.allowDiscoveredSupabaseHost)
+  };
   const normalizedCode = normalizeActivationCode(activationCode);
   const normalizedInstallCode = normalizeInstallationCode(installationCode);
   const cleanInstallName = String(installationName || displayName || os.hostname() || 'QMS Branch Server')
@@ -212,7 +391,7 @@ async function registerWithActivationCode({
     .slice(0, 120);
 
   // Pre-flight DNS validation before sending activation code
-  await resolveAndValidateHost(new URL(endpoints.activateEndpoint).hostname, requestOptions);
+  await resolveAndValidateHost(new URL(endpoints.activateEndpoint).hostname, discoveredTransportOpts);
 
   let response;
   try {
@@ -223,14 +402,19 @@ async function registerWithActivationCode({
         installation_code: normalizedInstallCode,
         display_name: cleanInstallName,
         hostname: os.hostname(),
-        app_version: appVersion || '2.0.0',
+        app_version: appVersion || '2.0.1',
         local_branch_uuid: localBranchUuid || null
       },
       timeoutMs: requestOptions.timeoutMs || 15000,
-      ...requestOptions
+      ...discoveredTransportOpts
     });
   } catch (netErr) {
-    if (netErr.code === 'QMS_REDIRECT_BLOCKED' || String(netErr.code || '').startsWith('QMS_SSRF') || netErr.code === 'QMS_HTTPS_REQUIRED') {
+    if (
+      netErr.code === 'QMS_REDIRECT_BLOCKED' ||
+      String(netErr.code || '').startsWith('QMS_SSRF') ||
+      netErr.code === 'QMS_HTTPS_REQUIRED' ||
+      netErr.code === 'QMS_UNTRUSTED_SUPABASE_HOST'
+    ) {
       throw createServiceError(netErr.code, 400, netErr.message);
     }
     throw createServiceError(
@@ -294,8 +478,50 @@ async function registerWithActivationCode({
     );
   }
 
+  const returnedWatermarksEndpoint = String(
+    credSource.watermarks_endpoint ||
+    credSource.watermarksEndpoint ||
+    (returnedIngestEndpoint.endsWith('/branch-sync-ingest')
+      ? returnedIngestEndpoint.replace(/\/branch-sync-ingest$/, '/branch-sync-watermarks')
+      : '') ||
+    endpoints.watermarksEndpoint ||
+    ''
+  ).trim();
+  const returnedFeedbackEndpoint = String(
+    credSource.feedback_sync_endpoint ||
+    credSource.feedbackSyncEndpoint ||
+    endpoints.feedbackSyncEndpoint ||
+    ''
+  ).trim();
+  const returnedRevokeEndpoint = String(
+    credSource.revoke_endpoint ||
+    credSource.revokeEndpoint ||
+    endpoints.revokeEndpoint ||
+    ''
+  ).trim();
+  const returnedPublicTrackingBaseUrl = String(
+    credSource.public_tracking_base_url ||
+    credSource.publicTrackingBaseUrl ||
+    endpoints.publicTrackingBaseUrl ||
+    endpoints.portalUrl ||
+    ''
+  ).trim();
+
   // Strictly validate returned ingestion endpoint before committing to DPAPI vault
-  validateHeadOfficeUrl(returnedIngestEndpoint, requestOptions);
+  const postActivationValidateOpts = {
+    ...discoveredTransportOpts,
+    allowDiscoveredSupabaseHost: Boolean(endpoints.discovered || !new URL(endpoints.portalUrl).hostname.endsWith('.supabase.co'))
+  };
+  validateHeadOfficeUrl(returnedIngestEndpoint, postActivationValidateOpts);
+  if (returnedWatermarksEndpoint) {
+    validateHeadOfficeUrl(returnedWatermarksEndpoint, postActivationValidateOpts);
+  }
+  if (returnedFeedbackEndpoint) {
+    validateHeadOfficeUrl(returnedFeedbackEndpoint, postActivationValidateOpts);
+  }
+  if (returnedRevokeEndpoint) {
+    validateHeadOfficeUrl(returnedRevokeEndpoint, postActivationValidateOpts);
+  }
 
   const registeredAt = credSource.registered_at || credSource.registeredAt || new Date().toISOString();
   const resolvedBranchCode = credSource.branch_code || credSource.branchCode || null;
@@ -309,6 +535,11 @@ async function registerWithActivationCode({
     apiKey,
     endpoint: returnedIngestEndpoint.replace(/\/+$/, ''),
     portalUrl: endpoints.portalUrl,
+    ...(returnedWatermarksEndpoint ? { watermarksEndpoint: returnedWatermarksEndpoint.replace(/\/+$/, '') } : {}),
+    ...(returnedFeedbackEndpoint ? { feedbackSyncEndpoint: returnedFeedbackEndpoint.replace(/\/+$/, '') } : {}),
+    ...(returnedRevokeEndpoint ? { revokeEndpoint: returnedRevokeEndpoint.replace(/\/+$/, '') } : {}),
+    ...(returnedPublicTrackingBaseUrl ? { publicTrackingBaseUrl: returnedPublicTrackingBaseUrl.replace(/\/+$/, '') } : {}),
+    ...(postActivationValidateOpts.allowDiscoveredSupabaseHost ? { discoveredViaPortal: true } : {}),
     branchCode: resolvedBranchCode,
     branchName: resolvedBranchName,
     installationCode: resolvedInstallCode,
@@ -317,18 +548,21 @@ async function registerWithActivationCode({
   };
 
   try {
-    branchVault.saveCredentials(vaultPayload, requestOptions);
+    branchVault.saveCredentials(vaultPayload, postActivationValidateOpts);
   } catch (vaultErr) {
     const httpCode = vaultErr.code === 'DPAPI_SYSTEM_IDENTITY_REQUIRED' ? 403 : 400;
     throw createServiceError(vaultErr.code || 'QMS_VAULT_SAVE_FAILED', httpCode, vaultErr.message);
   }
 
-  // Clear prior revocation/auth errors on the publisher and verify live heartbeat
+  // Clear prior revocation/auth errors on the publisher and feedback worker, then verify live heartbeat
   if (typeof headOfficeSyncPublisher.clearRevocationState === 'function') {
     headOfficeSyncPublisher.clearRevocationState();
   }
+  if (typeof headOfficeFeedbackSyncWorker.clearRevocationState === 'function') {
+    headOfficeFeedbackSyncWorker.clearRevocationState();
+  }
 
-  const probeResult = await headOfficeSyncPublisher.probeConnection(null, requestOptions);
+  const probeResult = await headOfficeSyncPublisher.probeConnection(null, postActivationValidateOpts);
 
   return {
     branchId,
@@ -338,6 +572,8 @@ async function registerWithActivationCode({
     installationCode: resolvedInstallCode,
     installationName: resolvedInstallName,
     portalUrl: endpoints.portalUrl,
+    discoverySource: endpoints.discoverySource || 'static_fallback',
+    discovered: Boolean(endpoints.discovered),
     ingestEndpointDisplay: redactEndpointForDisplay(vaultPayload.endpoint),
     maskedApiKey: branchVault.maskSecret(apiKey),
     registeredAt,
@@ -604,9 +840,56 @@ async function testHeadOfficeConnection({ targetUrl = null, forceUnauthenticated
     throw createServiceError('QMS_INVALID_URL', 400, 'Please enter or configure a Head Office HTTPS URL to test.');
   }
 
-  const endpoints = deriveHeadOfficeEndpoints(targetUrl.trim(), requestOptions);
+  const endpoints = await discoverHeadOfficeEndpoints(targetUrl.trim(), requestOptions);
+  const probeTransportOpts = {
+    ...requestOptions,
+    allowDiscoveredSupabaseHost: Boolean(endpoints.discovered || requestOptions.allowDiscoveredSupabaseHost)
+  };
   const parsedTarget = validateHeadOfficeUrl(targetUrl.trim(), requestOptions);
   await resolveAndValidateHost(parsedTarget.hostname, requestOptions);
+
+  // If Portal discovery resolved separate gateway endpoints, verify the discovered ingestion gateway directly
+  if (endpoints.discovered) {
+    try {
+      const gwRes = await requestJsonWithSecurity(endpoints.ingestEndpoint, {
+        method: 'POST',
+        body: [],
+        timeoutMs: requestOptions.timeoutMs || 6000,
+        ...probeTransportOpts
+      });
+      const latencyMs = Date.now() - startTime;
+      const reachable = gwRes.statusCode === 200 || gwRes.statusCode === 401 || gwRes.statusCode === 403;
+      return {
+        success: reachable,
+        reachable,
+        authenticated: false,
+        discovered: true,
+        discoverySource: endpoints.discoverySource,
+        ingestEndpointDisplay: redactEndpointForDisplay(endpoints.ingestEndpoint),
+        activateEndpointDisplay: redactEndpointForDisplay(endpoints.activateEndpoint),
+        mode: 'reachability',
+        statusCode: gwRes.statusCode,
+        latencyMs,
+        message: reachable
+          ? `Head Office Portal discovered (${endpoints.discoverySource}) and HTTPS gateway is ready for branch activation.`
+          : `Head Office Portal discovered (${endpoints.discoverySource}), but gateway returned HTTP ${gwRes.statusCode}.`
+      };
+    } catch (netErr) {
+      if (netErr.code === 'QMS_REDIRECT_BLOCKED' || String(netErr.code || '').startsWith('QMS_SSRF') || netErr.code === 'QMS_HTTPS_REQUIRED') {
+        throw createServiceError(netErr.code, 400, netErr.message);
+      }
+      return {
+        success: false,
+        reachable: false,
+        authenticated: false,
+        discovered: true,
+        discoverySource: endpoints.discoverySource,
+        mode: 'reachability',
+        latencyMs: Date.now() - startTime,
+        message: redactSensitiveError(netErr.message)
+      };
+    }
+  }
 
   // If caller explicitly supplied the ingest endpoint URL, probe it directly with an empty payload
   // (HTTP 401 confirms the HTTPS gateway is online and enforcing x-branch-key auth).
@@ -724,59 +1007,353 @@ async function testHeadOfficeConnection({ targetUrl = null, forceUnauthenticated
 }
 
 /**
- * Safely disconnect this branch from Head Office:
- * - Stops background publisher & feedback pull worker
- * - Attempts bounded 5s remote revocation notification (never blocks local disconnect)
- * - Wipes DPAPI vault credentials from memory and disk
+ * Stop both background cloud workers and verify their actual runtime state.
+ * Never reports a worker as stopped merely because stop() was invoked.
  */
-async function disconnectInstallation({ attemptRemoteRevoke = true, requestOptions = {} } = {}) {
-  try { headOfficeSyncPublisher.stop(); } catch (_) {}
-  try { headOfficeFeedbackSyncWorker.stop(); } catch (_) {}
+function stopCloudWorkersSafely() {
+  const stopErrors = {};
+  try {
+    headOfficeSyncPublisher.stop();
+  } catch (err) {
+    stopErrors.publisherStop = redactSensitiveError(err.message);
+  }
+  try {
+    headOfficeFeedbackSyncWorker.stop();
+  } catch (err) {
+    stopErrors.feedbackWorkerStop = redactSensitiveError(err.message);
+  }
 
-  let remoteRevocationConfirmed = false;
+  const publisherRunning = Boolean(headOfficeSyncPublisher.isRunning);
+  const feedbackWorkerRunning = Boolean(headOfficeFeedbackSyncWorker.isRunning);
+  if (publisherRunning && !stopErrors.publisherStop) {
+    stopErrors.publisherStop = 'Head Office sync publisher remained running after stop() was invoked.';
+  }
+  if (feedbackWorkerRunning && !stopErrors.feedbackWorkerStop) {
+    stopErrors.feedbackWorkerStop = 'Head Office feedback sync worker remained running after stop() was invoked.';
+  }
 
-  if (attemptRemoteRevoke && branchVault.hasCredentials(requestOptions)) {
+  const publisherStopped = !publisherRunning && !stopErrors.publisherStop;
+  const feedbackWorkerStopped = !feedbackWorkerRunning && !stopErrors.feedbackWorkerStop;
+  const workersStopped = publisherStopped && feedbackWorkerStopped;
+
+  return {
+    publisherStopped,
+    feedbackWorkerStopped,
+    workersStopped,
+    publisherRunning,
+    feedbackWorkerRunning,
+    stopErrors: Object.keys(stopErrors).length > 0 ? stopErrors : null
+  };
+}
+
+/**
+ * Independently attempt bounded 5s remote installation revocation at Head Office.
+ * Never throws and never skips local credential invalidation.
+ */
+async function revokeRemoteInstallation({ creds = null, requestOptions = {} } = {}) {
+  let targetCreds = creds;
+  if (!targetCreds) {
+    if (!branchVault.hasCredentials(requestOptions)) {
+      return {
+        attempted: false,
+        remoteRevocationConfirmed: false,
+        remoteRevocationError: null,
+        statusCode: null
+      };
+    }
     try {
-      const creds = branchVault.getCredentials(requestOptions);
-      if (creds && creds.endpoint && creds.apiKey) {
-        const endpoints = deriveHeadOfficeEndpoints(creds.endpoint, requestOptions);
-        const revokeRes = await requestJsonWithSecurity(endpoints.revokeEndpoint, {
-          method: 'POST',
-          headers: {
-            'x-branch-key': creds.apiKey
-          },
-          body: {
-            installation_id: creds.installationId,
-            branch_id: creds.branchId,
-            reason: 'branch_administrator_disconnected'
-          },
-          timeoutMs: 5000,
-          ...requestOptions
-        });
-        remoteRevocationConfirmed = revokeRes.statusCode >= 200 && revokeRes.statusCode < 300;
-      }
-    } catch (_) {
-      remoteRevocationConfirmed = false;
+      targetCreds = branchVault.getCredentials(requestOptions);
+    } catch (readErr) {
+      return {
+        attempted: false,
+        remoteRevocationConfirmed: false,
+        remoteRevocationError: redactSensitiveError(readErr.message),
+        statusCode: null
+      };
     }
   }
 
+  if (!targetCreds || !targetCreds.endpoint || !targetCreds.apiKey) {
+    return {
+      attempted: false,
+      remoteRevocationConfirmed: false,
+      remoteRevocationError: null,
+      statusCode: null
+    };
+  }
+
   try {
-    branchVault.clearCredentials(requestOptions);
-  } catch (err) {
-    if (err.code === 'DPAPI_SYSTEM_IDENTITY_REQUIRED') {
-      throw createServiceError(err.code, 403, err.message);
+    const revokeOpts = {
+      ...requestOptions,
+      allowDiscoveredSupabaseHost: Boolean(targetCreds.discoveredViaPortal || requestOptions.allowDiscoveredSupabaseHost)
+    };
+    const endpoints = deriveHeadOfficeEndpoints(targetCreds.endpoint, revokeOpts);
+    const revokeUrl = targetCreds.revokeEndpoint || endpoints.revokeEndpoint;
+    const revokeRes = await requestJsonWithSecurity(revokeUrl, {
+      method: 'POST',
+      headers: {
+        'x-branch-key': targetCreds.apiKey
+      },
+      body: {
+        installation_id: targetCreds.installationId,
+        branch_id: targetCreds.branchId,
+        reason: 'branch_administrator_disconnected'
+      },
+      timeoutMs: 5000,
+      ...revokeOpts
+    });
+    // Wave 2.5B: interpret the Portal's structured branch-revoke response.
+    //   200 { success, revoked, already_revoked, revoked_at }  -> confirmed
+    //   401 INVALID_BRANCH_CREDENTIALS -> key already unusable (rotated away / unknown)
+    //   403 CROSS_BRANCH_ACCESS_REJECTED / INSTALLATION_MISMATCH -> identity mismatch
+    const body = revokeRes.body && typeof revokeRes.body === 'object' ? revokeRes.body : {};
+    const code = typeof body.code === 'string' ? body.code : null;
+    const confirmed = revokeRes.statusCode >= 200 && revokeRes.statusCode < 300 &&
+      body.success !== false && body.revoked !== false;
+    const credentialAlreadyUnusable = revokeRes.statusCode === 401 && code === 'INVALID_BRANCH_CREDENTIALS';
+    return {
+      attempted: true,
+      remoteRevocationConfirmed: confirmed,
+      alreadyRevoked: confirmed ? Boolean(body.already_revoked) : false,
+      revokedAt: confirmed ? (body.revoked_at || null) : null,
+      remoteCredentialAlreadyUnusable: credentialAlreadyUnusable,
+      code,
+      remoteRevocationError: confirmed
+        ? null
+        : redactSensitiveError(
+          `Head Office remote revocation returned HTTP ${revokeRes.statusCode}${code ? ` (${code})` : ''}.`
+        ),
+      statusCode: revokeRes.statusCode
+    };
+  } catch (netErr) {
+    return {
+      attempted: true,
+      remoteRevocationConfirmed: false,
+      remoteRevocationError: redactSensitiveError(netErr.message),
+      statusCode: null
+    };
+  }
+}
+
+/**
+ * Wave 2.5B — branch-initiated key rotation through the Portal `branch-rotate-key`
+ * endpoint (the Portal generates the replacement key server-side).
+ *
+ * Ordering is chosen so the branch can never be left holding only a retired key:
+ *  1. POST with the CURRENT key (no client-supplied key; Portal forbids it).
+ *  2. Validate the structured 200 response (identity must match the vault).
+ *  3. Commit the new key to the DPAPI vault immediately (one bounded retry).
+ *  4. Verify the new key with an authenticated heartbeat, then resume workers.
+ * A lost response (timeout/network) is NOT retried blindly: the current key is
+ * probed to tell "not rotated" (still accepted) from "rotated, key lost".
+ */
+async function rotateKeyWithHeadOffice({ reason = 'branch_initiated_rotation', requestOptions = {} } = {}) {
+  let current;
+  try {
+    current = branchVault.getCredentials(requestOptions);
+  } catch (vaultErr) {
+    const httpCode = vaultErr.code === 'DPAPI_SYSTEM_IDENTITY_REQUIRED' ? 403 : 400;
+    throw createServiceError(vaultErr.code || 'CREDENTIALS_UNAVAILABLE', httpCode, vaultErr.message);
+  }
+  if (!current || !current.apiKey || !current.endpoint) {
+    throw createServiceError('CREDENTIALS_UNAVAILABLE', 400, 'Branch installation credentials are not configured.');
+  }
+  if (
+    headOfficeSyncPublisher.isPermanentlyRevoked ||
+    (typeof headOfficeSyncPublisher._isRevokedCredential === 'function' && headOfficeSyncPublisher._isRevokedCredential(current))
+  ) {
+    throw createServiceError(
+      'INSTALLATION_REVOKED',
+      403,
+      'This installation was permanently revoked by Head Office. Re-activate with a new activation code.'
+    );
+  }
+
+  const rotateOpts = {
+    ...requestOptions,
+    allowDiscoveredSupabaseHost: Boolean(current.discoveredViaPortal || requestOptions.allowDiscoveredSupabaseHost)
+  };
+  const endpoints = deriveHeadOfficeEndpoints(current.endpoint, rotateOpts);
+  const rotateUrl = current.rotateEndpoint || endpoints.rotateEndpoint;
+
+  let res;
+  try {
+    res = await requestJsonWithSecurity(rotateUrl, {
+      method: 'POST',
+      headers: { 'x-branch-key': current.apiKey },
+      body: {
+        installation_id: current.installationId,
+        branch_id: current.branchId,
+        reason: String(reason || 'branch_initiated_rotation').slice(0, 200)
+      },
+      timeoutMs: 15000,
+      ...rotateOpts
+    });
+  } catch (netErr) {
+    // Outcome unknown: find out whether the current key is still accepted.
+    const probe = await headOfficeSyncPublisher.probeConnection(null, requestOptions).catch(() => null);
+    const stillValid = Boolean(probe && probe.success);
+    const err = createServiceError(
+      stillValid ? 'QMS_ROTATION_NOT_APPLIED' : 'QMS_ROTATION_OUTCOME_UNKNOWN',
+      502,
+      stillValid
+        ? `Head Office key rotation did not complete (${redactSensitiveError(netErr.message)}); the existing key is still valid and was kept.`
+        : 'Head Office key rotation response was lost and the existing key is no longer accepted. ' +
+          'Ask the Head Office administrator to reactivate this installation with a new key or issue a new activation code.'
+    );
+    err.currentKeyStillValid = stillValid;
+    throw err;
+  }
+
+  const body = res.body && typeof res.body === 'object' ? res.body : {};
+  if (res.statusCode !== 200 || body.success !== true || body.rotated !== true) {
+    const code = typeof body.code === 'string' ? body.code : null;
+    const lifecycle = typeof headOfficeSyncPublisher.classifyHeadOfficeLifecycleResponse === 'function'
+      ? headOfficeSyncPublisher.classifyHeadOfficeLifecycleResponse(res.statusCode, body)
+      : null;
+    const httpCode = [400, 401, 403, 409, 410, 413].includes(res.statusCode) ? res.statusCode : 502;
+    const err = createServiceError(
+      code || 'QMS_KEY_ROTATION_REJECTED',
+      httpCode,
+      redactSensitiveError(String(body.error || `Head Office key rotation failed (HTTP ${res.statusCode}).`)) +
+        ' Existing credentials were preserved.'
+    );
+    err.lifecycleState = lifecycle ? lifecycle.state : null;
+    throw err;
+  }
+
+  const newApiKey = typeof body.api_key === 'string' ? body.api_key.trim() : '';
+  if (!newApiKey.startsWith('inst_live_') || newApiKey.length < 32) {
+    throw createServiceError('QMS_ROTATION_INVALID_RESPONSE', 502, 'Head Office returned an invalid replacement key.');
+  }
+  const sameId = (a, b) => !a || !b || String(a).toLowerCase() === String(b).toLowerCase();
+  if (!sameId(body.installation_id, current.installationId) || !sameId(body.branch_id, current.branchId)) {
+    throw createServiceError(
+      'QMS_ROTATION_IDENTITY_MISMATCH',
+      502,
+      'Head Office rotation response does not match this branch installation; credentials were not changed.'
+    );
+  }
+
+  let committed = false;
+  let commitError = null;
+  for (let attempt = 0; attempt < 2 && !committed; attempt++) {
+    try {
+      branchVault.rotateCredentials(newApiKey, requestOptions);
+      committed = true;
+    } catch (rotErr) {
+      commitError = rotErr;
     }
-    throw createServiceError(err.code || 'QMS_VAULT_CLEAR_FAILED', 500, err.message);
+  }
+  if (!committed) {
+    const err = createServiceError(
+      'QMS_ROTATION_COMMIT_FAILED',
+      500,
+      'Head Office rotated the installation key but it could not be saved to the Windows DPAPI vault ' +
+        `(${redactSensitiveError(commitError && commitError.message)}). Ask the Head Office administrator to reactivate ` +
+        'this installation with a new key or issue a new activation code.'
+    );
+    throw err;
   }
 
   if (typeof headOfficeSyncPublisher.clearRevocationState === 'function') {
     headOfficeSyncPublisher.clearRevocationState();
   }
+  if (typeof headOfficeFeedbackSyncWorker.clearRevocationState === 'function') {
+    headOfficeFeedbackSyncWorker.clearRevocationState();
+  }
+  const probeResult = await headOfficeSyncPublisher.probeConnection(null, requestOptions).catch(() => null);
+
+  return {
+    mode: 'head_office',
+    rotatedAt: body.rotated_at || new Date().toISOString(),
+    branchId: current.branchId,
+    installationId: current.installationId,
+    branchCode: body.branch_code || null,
+    branchName: body.branch_name || null,
+    installationCode: body.installation_code || null,
+    maskedApiKey: branchVault.maskSecret(newApiKey),
+    previousApiKeyPrefix: body.previous_api_key_prefix || null,
+    verified: Boolean(probeResult && probeResult.success),
+    probeResult
+  };
+}
+
+/**
+ * Safely disconnect this branch from Head Office:
+ * - Blocks and stops both background cloud workers while verifying actual worker state
+ * - Attempts bounded 5s remote revocation notification independently (network errors never skip local invalidation)
+ * - Unconditionally invalidates and wipes DPAPI vault credentials from memory and disk
+ */
+async function disconnectInstallation({ attemptRemoteRevoke = true, requestOptions = {} } = {}) {
+  headOfficeSyncPublisher.setPolicyBlocked(true, 'disconnected');
+  const stopState = stopCloudWorkersSafely();
+
+  // Step 1: Independent remote revocation (cannot throw or prevent local credential invalidation)
+  let remoteRevocationConfirmed = false;
+  let remoteRevocationError = null;
+  let remoteRevocation = null;
+  if (attemptRemoteRevoke) {
+    const revokeOutcome = await revokeRemoteInstallation({ requestOptions });
+    remoteRevocation = revokeOutcome;
+    remoteRevocationConfirmed = Boolean(revokeOutcome.remoteRevocationConfirmed);
+    remoteRevocationError = revokeOutcome.remoteRevocationError || null;
+  }
+
+  // Step 2: Unconditional local DPAPI credential invalidation regardless of remote revocation outcome
+  let invalidationMarkerWritten = false;
+  try {
+    branchVault.clearCredentials({ ...requestOptions, reason: 'disconnect' });
+    invalidationMarkerWritten = branchVault.isVaultInvalidated(requestOptions);
+    if (branchVault.hasCredentials(requestOptions)) {
+      const stillUsableErr = createServiceError(
+        'VAULT_CREDENTIALS_STILL_USABLE',
+        500,
+        'Credentials remain usable after local disconnect invalidation attempt.'
+      );
+      stillUsableErr.remoteRevocationConfirmed = remoteRevocationConfirmed;
+      stillUsableErr.remoteRevocationError = remoteRevocationError;
+      stillUsableErr.credentialsInvalidated = false;
+      stillUsableErr.invalidationMarkerWritten = invalidationMarkerWritten;
+      stillUsableErr.stopState = stopState;
+      throw stillUsableErr;
+    }
+  } catch (err) {
+    if (err.code === 'VAULT_CREDENTIALS_STILL_USABLE') {
+      throw err;
+    }
+    const status = err.code === 'DPAPI_SYSTEM_IDENTITY_REQUIRED' ? 403 : 500;
+    const wrapped = createServiceError(err.code || 'QMS_VAULT_CLEAR_FAILED', status, err.message);
+    wrapped.remoteRevocationConfirmed = remoteRevocationConfirmed;
+    wrapped.remoteRevocationError = remoteRevocationError;
+    wrapped.credentialsInvalidated = false;
+    wrapped.invalidationMarkerWritten = Boolean(err && err.invalidationMarkerWritten) || branchVault.isVaultInvalidated(requestOptions);
+    wrapped.stopState = stopState;
+    throw wrapped;
+  }
+
+  if (typeof headOfficeSyncPublisher.clearRevocationState === 'function') {
+    headOfficeSyncPublisher.clearRevocationState();
+  }
+  if (typeof headOfficeFeedbackSyncWorker.clearRevocationState === 'function') {
+    headOfficeFeedbackSyncWorker.clearRevocationState();
+  }
   headOfficeSyncPublisher._isOnline = false;
 
   return {
-    success: true,
+    success: stopState.workersStopped,
     remoteRevocationConfirmed,
+    remoteRevocationError,
+    alreadyRevoked: Boolean(remoteRevocation && remoteRevocation.alreadyRevoked),
+    remoteRevokedAt: remoteRevocation ? remoteRevocation.revokedAt || null : null,
+    remoteCredentialAlreadyUnusable: Boolean(remoteRevocation && remoteRevocation.remoteCredentialAlreadyUnusable),
+    remoteRevocationCode: remoteRevocation ? remoteRevocation.code || null : null,
+    credentialsInvalidated: true,
+    invalidationMarkerWritten,
+    publisherStopped: stopState.publisherStopped,
+    feedbackWorkerStopped: stopState.feedbackWorkerStopped,
+    workersStopped: stopState.workersStopped,
+    stopErrors: stopState.stopErrors,
     message: remoteRevocationConfirmed
       ? 'Disconnected successfully. Local DPAPI credentials purged and remote revocation confirmed.'
       : 'Disconnected locally and purged Windows DPAPI credentials. Local operations continue uninterrupted.'
@@ -790,10 +1367,15 @@ module.exports = {
   normalizeInstallationCode,
   getDefaultInstallationCode,
   deriveHeadOfficeEndpoints,
+  discoverHeadOfficeEndpoints,
+  parseAndValidateDiscoveryDocument,
   assertNoLegacySupabaseCredentials,
   registerWithActivationCode,
   provisionInstallationCredentials,
   rotateInstallationCredentials,
   testHeadOfficeConnection,
+  stopCloudWorkersSafely,
+  revokeRemoteInstallation,
+  rotateKeyWithHeadOffice,
   disconnectInstallation
 };

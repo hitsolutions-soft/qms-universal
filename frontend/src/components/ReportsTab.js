@@ -28,7 +28,11 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { feedbackService } from '../services/feedbackService';
 import { useSettings } from '../context/SettingsContext';
+import FeedbackDashboard from './feedback/FeedbackDashboard';
+import FeedbackResponsesTable from './feedback/FeedbackResponsesTable';
+import './feedback/FeedbackManagement.css';
 import '../styles/ReportsTab.css';
 
 const DATE_PRESETS = [
@@ -39,20 +43,19 @@ const DATE_PRESETS = [
   { label: 'This Month', key: 'month' }
 ];
 
-/** Reporting calendar aligned with backend /stats (Asia/Karachi). */
-const REPORTING_TIMEZONE = 'Asia/Karachi';
 const TABLE_PAGE_SIZE = 10;
 
 const ReportsTab = () => {
   const { settings } = useSettings();
+  const reportingTimezone = settings?.timezone || 'Asia/Karachi';
   const orgName = settings?.hospitalName?.trim() || 'Queue Management System';
   const orgLogo = settings?.hospitalLogo || '';
 
-  // Calendar day in reporting timezone (YYYY-MM-DD)
+  // Calendar day in configured branch timezone (YYYY-MM-DD)
   const getLocalDateString = (d = new Date()) => {
     try {
       return new Intl.DateTimeFormat('en-CA', {
-        timeZone: REPORTING_TIMEZONE,
+        timeZone: reportingTimezone,
         year: 'numeric',
         month: '2-digit',
         day: '2-digit'
@@ -65,7 +68,7 @@ const ReportsTab = () => {
     }
   };
 
-  const detectedTimezone = REPORTING_TIMEZONE;
+  const detectedTimezone = reportingTimezone;
 
   // Filters State
   const [filters, setFilters] = useState(() => {
@@ -84,8 +87,37 @@ const ReportsTab = () => {
   const [customStart, setCustomStart] = useState(() => getLocalDateString());
   const [customEnd, setCustomEnd] = useState(() => getLocalDateString());
 
-  // Sub-Navigation Tabs: 5 approved tabs
-  const [activeViewTab, setActiveViewTab] = useState('overview'); // 'overview' | 'departments' | 'counters' | 'wait-times' | 'tickets'
+  // Sub-Navigation Tabs
+  const [activeViewTab, setActiveViewTab] = useState('overview'); // 'overview' | 'departments' | 'counters' | 'wait-times' | 'tickets' | 'feedback'
+  const [feedbackSubView, setFeedbackSubView] = useState('summary'); // 'summary' | 'responses'
+  const [feedbackServices, setFeedbackServices] = useState([]);
+  const [feedbackQuestionnaires, setFeedbackQuestionnaires] = useState([]);
+  const [feedbackFilters, setFeedbackFilters] = useState(() => {
+    const today = getLocalDateString();
+    const past30 = getLocalDateString(new Date(Date.now() - 29 * 24 * 60 * 60 * 1000));
+    return {
+      startDate: past30,
+      endDate: today,
+      departmentId: 'all',
+      serviceId: 'all',
+      questionnaireId: 'all',
+      channel: 'all'
+    };
+  });
+
+  useEffect(() => {
+    if (activeViewTab !== 'feedback') return;
+    let active = true;
+    Promise.all([
+      feedbackService.listServices('all', 'all').catch(() => ({ services: [] })),
+      feedbackService.listQuestionnaires({ includeInactive: 'true' }).catch(() => ({ questionnaires: [] }))
+    ]).then(([svcRes, qRes]) => {
+      if (!active) return;
+      setFeedbackServices(svcRes?.services || []);
+      setFeedbackQuestionnaires(qRes?.questionnaires || []);
+    });
+    return () => { active = false; };
+  }, [activeViewTab]);
 
   // Data & Status State
   const [reportData, setReportData] = useState(null);
@@ -935,6 +967,14 @@ const ReportsTab = () => {
         >
           Ticket Statistics
         </button>
+
+        <button
+          type="button"
+          className={`ra-tab-btn ${activeViewTab === 'feedback' ? 'active' : ''}`}
+          onClick={() => setActiveViewTab('feedback')}
+        >
+          Feedback Analytics
+        </button>
       </div>
 
       {/* 5. Tab Content Views */}
@@ -1505,6 +1545,54 @@ const ReportsTab = () => {
                 </div>
               </div>
             </>
+          </div>
+
+          {/* ==================== VIEW 6: FEEDBACK ANALYTICS ==================== */}
+          <div className={`ra-view-panel ${activeViewTab === 'feedback' ? 'active' : ''}`} data-view="feedback">
+            {activeViewTab === 'feedback' && (
+              <div className="fb-mgmt-shell" style={{ padding: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.02rem' }}>Customer Feedback Reports &amp; Responses</h3>
+                    <p className="fb-muted" style={{ margin: '2px 0 0', fontSize: '0.82rem' }}>
+                      Satisfaction trends, department scores, complaint review, and CSV/Excel exports
+                    </p>
+                  </div>
+                  <div className="fb-subtabs" role="tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={feedbackSubView === 'summary'}
+                      className={feedbackSubView === 'summary' ? 'active' : ''}
+                      onClick={() => setFeedbackSubView('summary')}
+                    >
+                      Summary &amp; Trends
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={feedbackSubView === 'responses'}
+                      className={feedbackSubView === 'responses' ? 'active' : ''}
+                      onClick={() => setFeedbackSubView('responses')}
+                    >
+                      Responses &amp; Complaints
+                    </button>
+                  </div>
+                </div>
+
+                {feedbackSubView === 'summary' ? (
+                  <FeedbackDashboard
+                    filters={feedbackFilters}
+                    onFiltersChange={setFeedbackFilters}
+                    departments={departments}
+                    services={feedbackServices}
+                    questionnaires={feedbackQuestionnaires}
+                  />
+                ) : (
+                  <FeedbackResponsesTable filters={feedbackFilters} />
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

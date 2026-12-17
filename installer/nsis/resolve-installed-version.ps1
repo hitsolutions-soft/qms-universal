@@ -1,7 +1,8 @@
-# ==============================================================================
+﻿# ==============================================================================
 # HitzQMS — Resolve authoritative installed version for NSIS downgrade guard
 #
 # stdout (single line):
+#   SCHEMA_INCOMPATIBLE|<dbHighestNumber>|<dbHighestFilename>|<maxSupportedNumber>|<source>
 #   GENUINE|<version>|<source>|<installPath>
 #   NONE
 #   STALE_CLEARED|<previousVersion>|<backupPath>
@@ -10,20 +11,26 @@
 #
 # Genuine = uninstall registry (HKLM/HKCU, 32/64) for this product whose
 # InstallLocation / UninstallString directory contains Hospital-QMS.exe.
-# qms-runtime.json "version" alone NEVER blocks install.
+# qms-runtime.json "version" alone NEVER blocks install, EXCEPT when an actual
+# local PostgreSQL database (live schema_migrations or pgdata-backed schema marker)
+# has applied migrations newer than this installer's -MaxSupportedMigration.
 # ==============================================================================
 [CmdletBinding()]
 param(
     [string]$InstallerVersion = "",
-    [string]$AppId = "com.hospital.queuemanagement",
-    [string]$UninstallAppKey = "33a8fdd1-23d8-56ca-84b3-1f43ddfa6b31",
-    [string]$RuntimePath = "C:\ProgramData\HospitalQMS\qms-runtime.json",
+    [string]$AppId = "com.hitzqms.universal",
+    [string]$UninstallAppKey = "",
+    [string]$RuntimePath = "C:\ProgramData\HitzQMS\qms-runtime.json",
     [string]$BackupDir = "",
-    [switch]$ClearStaleRuntimeVersion
+    [switch]$ClearStaleRuntimeVersion,
+    [int]$MaxSupportedMigration = 0,
+    [string]$PgBinDir = "",
+    [string]$ProgramDataDir = "",
+    [string]$CredentialsPath = ""
 )
 
 $ErrorActionPreference = "Continue"
-$ProductNameHints = @("HitzQMS", "Hospital Queue Management System", "Hospital QMS", "Hospital-QMS")
+$ProductNameHints = @("HitzQMS")
 $ExeNames = @("Hospital-QMS.exe", "HitzQMS.exe")
 
 function Write-Result([string]$line) { Write-Output $line }
@@ -64,12 +71,11 @@ function Get-UninstallViews {
 }
 
 function Test-ProductMatch($displayName, $keyName, $publisher) {
-    if ($keyName -and ($keyName -ieq $AppId -or $keyName -like "*$AppId*")) { return $true }
+    if ($AppId -and $keyName -and ($keyName -ieq $AppId -or $keyName -like "*$AppId*")) { return $true }
     if ($UninstallAppKey -and $keyName -and ($keyName -ieq $UninstallAppKey)) { return $true }
     foreach ($h in $ProductNameHints) {
-        if ($displayName -and $displayName -like "*$h*") { return $true }
+        if ($displayName -and $displayName -ieq $h) { return $true }
     }
-    if ("$displayName|$keyName|$publisher" -match 'queuemanagement') { return $true }
     return $false
 }
 
@@ -173,8 +179,119 @@ function Backup-AndClearRuntimeVersion([string]$path, [string]$backupRoot) {
     }
 }
 
+function Get-MigrationNumberFromName([string]$name) {
+    if (-not $name) { return 0 }
+    if ($name.Trim() -match '^(\d+)_') {
+        return [int]$Matches[1]
+    }
+    return 0
+}
+
+function Resolve-PsqlExecutable([string]$preferredBinDir, [array]$genuineInstalls) {
+    $candidates = @()
+    if ($preferredBinDir) { $candidates += (Join-Path $preferredBinDir "psql.exe") }
+    foreach ($g in $genuineInstalls) {
+        if ($g.InstallPath) {
+            $candidates += (Join-Path $g.InstallPath "resources\pgsql\bin\psql.exe")
+            $candidates += (Join-Path $g.InstallPath "pgsql\bin\psql.exe")
+        }
+    }
+    $candidates += "C:\Program Files\HitzQMS\resources\pgsql\bin\psql.exe"
+    $candidates += "C:\Program Files\Hospital-QMS\resources\pgsql\bin\psql.exe"
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path -LiteralPath $c)) { return $c }
+    }
+    return $null
+}
+
+function Get-DatabaseHighestAppliedMigration([string]$pdDir, [string]$rtPath, [string]$credsFile, [string]$pgBin, [array]$genuineInstalls) {
+    $bestNum = 0
+    $bestFile = ""
+    $bestSource = ""
+
+    # 1. Authoritative live PostgreSQL schema_migrations query when credentials + psql are available.
+    $psqlExe = Resolve-PsqlExecutable -preferredBinDir $pgBin -genuineInstalls $genuineInstalls
+    if ($psqlExe -and $credsFile -and (Test-Path -LiteralPath $credsFile)) {
+        $prevPgPass = $env:PGPASSWORD
+        $prevPgTimeout = $env:PGCONNECT_TIMEOUT
+        try {
+            $creds = Get-Content -LiteralPath $credsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            $dbHost = if ($creds.host) { [string]$creds.host } else { "127.0.0.1" }
+            $dbPort = if ($creds.port) { [int]$creds.port } else { 5435 }
+            $dbName = if ($creds.database) { [string]$creds.database } else { "hospital_qms" }
+            $dbUser = if ($creds.user) { [string]$creds.user } else { "qms_app" }
+            $dbPass = if ($creds.password) { [string]$creds.password } else { "" }
+
+            $env:PGPASSWORD = $dbPass
+            $env:PGCONNECT_TIMEOUT = "3"
+            $sql = "SELECT filename FROM public.schema_migrations ORDER BY filename;"
+            $rows = & $psqlExe -q -t -A -h $dbHost -p $dbPort -U $dbUser -d $dbName -c $sql 2>$null
+            if ($LASTEXITCODE -eq 0 -and $rows) {
+                foreach ($r in $rows) {
+                    $fn = ([string]$r).Trim()
+                    $n = Get-MigrationNumberFromName $fn
+                    if ($n -gt $bestNum -or ($n -eq $bestNum -and $n -gt 0 -and $fn -gt $bestFile)) {
+                        $bestNum = $n
+                        $bestFile = $fn
+                        $bestSource = "postgresql:schema_migrations"
+                    }
+                }
+            }
+        } catch {
+            # Non-fatal if PG is currently stopped; fall back to pgdata-backed runtime marker below.
+        } finally {
+            if ($null -eq $prevPgPass) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue } else { $env:PGPASSWORD = $prevPgPass }
+            if ($null -eq $prevPgTimeout) { Remove-Item Env:PGCONNECT_TIMEOUT -ErrorAction SilentlyContinue } else { $env:PGCONNECT_TIMEOUT = $prevPgTimeout }
+        }
+    }
+
+    # 2. Secondary marker from qms-runtime.json ONLY when an actual pgdata cluster exists on disk.
+    $hasPgData = $pdDir -and (Test-Path -LiteralPath (Join-Path $pdDir "pgdata\PG_VERSION"))
+    if ($hasPgData -and $rtPath -and (Test-Path -LiteralPath $rtPath)) {
+        try {
+            $rtObj = Get-Content -LiteralPath $rtPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $rtNum = 0
+            $rtFile = ""
+            if ($null -ne $rtObj.highestAppliedMigrationNumber) {
+                [void][int]::TryParse([string]$rtObj.highestAppliedMigrationNumber, [ref]$rtNum)
+            }
+            if ($null -ne $rtObj.highestAppliedMigration) {
+                $rtFile = ([string]$rtObj.highestAppliedMigration).Trim()
+                $parsedFromName = Get-MigrationNumberFromName $rtFile
+                if ($parsedFromName -gt $rtNum) { $rtNum = $parsedFromName }
+            }
+            if ($rtNum -gt $bestNum) {
+                $bestNum = $rtNum
+                $bestFile = if ($rtFile) { $rtFile } else { ("{0:D3}_unknown.sql" -f $rtNum) }
+                $bestSource = "runtime-json+pgdata"
+            }
+        } catch {}
+    }
+
+    return [PSCustomObject]@{
+        Number   = $bestNum
+        Filename = $bestFile
+        Source   = $bestSource
+    }
+}
+
 try {
+    $effectivePdDir = if ($ProgramDataDir) { $ProgramDataDir } elseif ($RuntimePath) { Split-Path -Parent $RuntimePath } else { "C:\ProgramData\HitzQMS" }
+    $effectiveCreds = if ($CredentialsPath) { $CredentialsPath } else { Join-Path $effectivePdDir "credentials.json" }
+
     $genuine = @(Get-RegistryGenuineInstalls)
+
+    # Schema-aware downgrade protection: refuse older binaries whose MaxSupportedMigration is below
+    # the local PostgreSQL database's highest applied migration (even when app versions look equal
+    # like 2.0.0 vs 2.0.0, or after an uninstall that preserved C:\ProgramData\HitzQMS\pgdata).
+    if ($MaxSupportedMigration -gt 0) {
+        $dbSchema = Get-DatabaseHighestAppliedMigration -pdDir $effectivePdDir -rtPath $RuntimePath -credsFile $effectiveCreds -pgBin $PgBinDir -genuineInstalls $genuine
+        if ($dbSchema.Number -gt $MaxSupportedMigration) {
+            Write-Result ("SCHEMA_INCOMPATIBLE|{0}|{1}|{2}|{3}" -f $dbSchema.Number, $dbSchema.Filename, $MaxSupportedMigration, $dbSchema.Source)
+            exit 0
+        }
+    }
+
     if ($genuine.Count -gt 0) {
         $best = $genuine | Sort-Object {
             $p = $_.Version.Split('.') | ForEach-Object { [int](($_ -replace '[^\d]', '0')) }

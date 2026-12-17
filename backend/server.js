@@ -31,6 +31,8 @@ process.on("uncaughtException", (err) => {
 // Candidate paths for .env in development, pkg, and Electron packaged modes
 let envResult = { parsed: {} };
 let envPath = null;
+let startupOsDisableCloudSync = undefined;
+let startupDotenvDisableCloudSync = undefined;
 if (process.env.NODE_ENV === 'test') {
   // In test mode: prevent test startup from loading live production credentials through dotenv override
   const testEnvPath = path.join(__dirname, '.env.test');
@@ -40,12 +42,47 @@ if (process.env.NODE_ENV === 'test') {
   }
 } else {
   // Production and development startup: keep intact
-  // IBCC Lahore product defaults (standalone tree) before path resolution.
+  // Capture genuine explicit Windows/process environment overrides BEFORE applying
+  // any product defaults or loading .env so synthesized defaults can NEVER clobber
+  // persisted .env settings (e.g. QMS_DISABLE_CLOUD_SYNC=0 across restarts/reboots).
+  const readNonEmptyEnv = (key) => {
+    const val = process.env[key];
+    if (val === undefined || val === null) return undefined;
+    const trimmed = String(val).trim();
+    return trimmed === '' ? undefined : trimmed;
+  };
+  const explicitPort = readNonEmptyEnv('PORT');
+  const explicitNodeEnv = readNonEmptyEnv('NODE_ENV');
+  const explicitUniversalProduct = readNonEmptyEnv('QMS_UNIVERSAL_PRODUCT');
+  const explicitLahoreProduct = readNonEmptyEnv('QMS_LAHORE_PRODUCT');
+  const explicitBranchKey = readNonEmptyEnv('QMS_BRANCH_KEY');
+  const explicitAllowEnvDb = readNonEmptyEnv('QMS_ALLOW_ENV_DB');
+  const explicitLahoreAllowEnvDb = readNonEmptyEnv('QMS_LAHORE_ALLOW_ENV_DB');
+  const explicitLocalPgDatabase = readNonEmptyEnv('LOCAL_PG_DATABASE');
+  const explicitLocalPgHost = readNonEmptyEnv('LOCAL_PG_HOST');
+  const explicitLocalPgPort = readNonEmptyEnv('LOCAL_PG_PORT');
+  const explicitLocalPgUser = readNonEmptyEnv('LOCAL_PG_USER');
+  const explicitLocalPgPassword = process.env.LOCAL_PG_PASSWORD;
+  const explicitDisableCloudSync = readNonEmptyEnv('QMS_DISABLE_CLOUD_SYNC');
+  startupOsDisableCloudSync = explicitDisableCloudSync;
+  const explicitOfflineMode = readNonEmptyEnv('OFFLINE_MODE');
+  const explicitRuntimeRoot = readNonEmptyEnv('QMS_RUNTIME_ROOT');
+  const explicitPeshawarDev = readNonEmptyEnv('QMS_PESHAWAR_DEV');
+  const explicitLahoreDev = readNonEmptyEnv('QMS_LAHORE_DEV');
+  const explicitQmsDev = readNonEmptyEnv('QMS_DEV');
+
+  // Clear empty-string QMS_DISABLE_CLOUD_SYNC so dotenv can populate persisted value
+  if (explicitDisableCloudSync === undefined && process.env.QMS_DISABLE_CLOUD_SYNC !== undefined) {
+    delete process.env.QMS_DISABLE_CLOUD_SYNC;
+  }
+
+  // Universal QMS product defaults before path resolution (never synthesizes QMS_DISABLE_CLOUD_SYNC).
+  const qmsRuntimePaths = require('./config/qmsRuntimePaths');
   try {
-    require('./config/qmsRuntimePaths').applyLahoreProductDefaults(process.env);
+    qmsRuntimePaths.applyUniversalProductDefaults(process.env);
   } catch (_) { }
-  // IBCC isolated branch development: NEVER load Branch 1 ProgramData\.env
-  const isLahoreDevBoot = process.env.QMS_LAHORE_DEV === '1';
+  // Isolated development: NEVER load machine ProgramData\.env
+  const isLahoreDevBoot = process.env.QMS_DEV === '1' || process.env.QMS_LAHORE_DEV === '1';
   const isPeshawarDevBoot = !isLahoreDevBoot && process.env.QMS_PESHAWAR_DEV === '1';
   const isIsolatedDevBoot = isLahoreDevBoot || isPeshawarDevBoot;
   const envCandidates = isIsolatedDevBoot
@@ -55,11 +92,11 @@ if (process.env.NODE_ENV === 'test') {
       isLahoreDevBoot ? path.join(__dirname, ".env.lahore") : path.join(__dirname, ".env.peshawar"),
     ].filter(Boolean)
     : [
-      path.join(
-        process.env.ALLUSERSPROFILE || 'C:\\ProgramData',
-        process.env.QMS_LAHORE_PRODUCT === '1' ? 'HospitalQMS-IBCC-Lahore' : 'HospitalQMS',
-        '.env'
-      ),
+      process.env.DOTENV_CONFIG_PATH,
+      path.join(qmsRuntimePaths.getMachineProgramDataDir(process.env), '.env'),
+      ...(qmsRuntimePaths.isUniversalProduct(process.env)
+        ? [path.join(qmsRuntimePaths.getLegacyLahoreProgramDataDir(process.env), '.env')]
+        : []),
       path.join(__dirname, ".env"),
       path.join(__dirname, "..", ".env"),
       path.join(process.cwd(), ".env"),
@@ -69,7 +106,7 @@ if (process.env.NODE_ENV === 'test') {
         path.join(process.resourcesPath, "app", ".env"),
         path.join(process.resourcesPath, "app", "backend", ".env")
       ] : [])
-    ];
+    ].filter(Boolean);
 
   if (isIsolatedDevBoot && !process.env.QMS_RUNTIME_ROOT) {
     console.error(`❌ ${isLahoreDevBoot ? 'QMS_LAHORE_DEV' : 'QMS_PESHAWAR_DEV'}=1 requires QMS_RUNTIME_ROOT. Refusing Branch 1 ProgramData fallback.`);
@@ -77,57 +114,98 @@ if (process.env.NODE_ENV === 'test') {
   }
 
   envPath = envCandidates.find((p) => fs.existsSync(p)) || (isIsolatedDevBoot ? null : path.join(__dirname, ".env"));
-  const explicitPort = process.env.PORT;
-  const explicitLocalPgDatabase = process.env.LOCAL_PG_DATABASE;
-  const explicitLocalPgHost = process.env.LOCAL_PG_HOST;
-  const explicitLocalPgPort = process.env.LOCAL_PG_PORT;
-  const explicitLocalPgUser = process.env.LOCAL_PG_USER;
-  const explicitLocalPgPassword = process.env.LOCAL_PG_PASSWORD;
-  const explicitDisableCloudSync = process.env.QMS_DISABLE_CLOUD_SYNC;
-  const explicitOfflineMode = process.env.OFFLINE_MODE;
-  const explicitRuntimeRoot = process.env.QMS_RUNTIME_ROOT;
-  const explicitPeshawarDev = process.env.QMS_PESHAWAR_DEV;
-  const explicitLahoreDev = process.env.QMS_LAHORE_DEV;
   if (envPath) {
     envResult = require("dotenv").config({ path: envPath, override: true });
+    if (envResult && envResult.parsed && Object.prototype.hasOwnProperty.call(envResult.parsed, 'QMS_DISABLE_CLOUD_SYNC')) {
+      const parsedDotenvFlag = String(envResult.parsed.QMS_DISABLE_CLOUD_SYNC ?? '').trim();
+      startupDotenvDisableCloudSync = parsedDotenvFlag === '' ? undefined : parsedDotenvFlag;
+    }
   } else if (isIsolatedDevBoot) {
     console.log(`ℹ️ ${isLahoreDevBoot ? 'Lahore' : 'Peshawar'} isolated mode: using process environment only (no .env file yet).`);
   }
-  if (explicitPort) {
+  if (explicitPort !== undefined) {
     process.env.PORT = explicitPort;
   }
-  if (explicitLocalPgDatabase) {
+  if (explicitNodeEnv !== undefined) {
+    process.env.NODE_ENV = explicitNodeEnv;
+  }
+  if (explicitUniversalProduct !== undefined) {
+    process.env.QMS_UNIVERSAL_PRODUCT = explicitUniversalProduct;
+  }
+  if (explicitBranchKey !== undefined) {
+    process.env.QMS_BRANCH_KEY = explicitBranchKey;
+  }
+  // Protect Universal service startup from stale/legacy .env overrides
+  // (e.g., an upgraded HospitalQMS-IBCC-Lahore\.env or stale .env setting QMS_DEV=1,
+  // QMS_LAHORE_PRODUCT=1, QMS_ALLOW_ENV_DB=1, or stale LOCAL_PG_* / PG* values).
+  const isStrictUniversalProdBoot =
+    !isIsolatedDevBoot &&
+    explicitUniversalProduct === '1' &&
+    String(explicitNodeEnv || '').toLowerCase() !== 'test';
+  if (isStrictUniversalProdBoot) {
+    if (explicitQmsDev === undefined) delete process.env.QMS_DEV;
+    if (explicitLahoreDev === undefined) delete process.env.QMS_LAHORE_DEV;
+    if (explicitPeshawarDev === undefined) delete process.env.QMS_PESHAWAR_DEV;
+    if (explicitRuntimeRoot === undefined) delete process.env.QMS_RUNTIME_ROOT;
+    if (explicitLahoreProduct === undefined) delete process.env.QMS_LAHORE_PRODUCT;
+    if (explicitAllowEnvDb === undefined) delete process.env.QMS_ALLOW_ENV_DB;
+    if (explicitLahoreAllowEnvDb === undefined) delete process.env.QMS_LAHORE_ALLOW_ENV_DB;
+    if (explicitAllowEnvDb !== '1' && explicitLahoreAllowEnvDb !== '1') {
+      for (const k of [
+        'LOCAL_PG_HOST', 'LOCAL_PG_PORT', 'LOCAL_PG_DATABASE', 'LOCAL_PG_USER', 'LOCAL_PG_PASSWORD',
+        'PGHOST', 'PGPORT', 'PGDATABASE', 'PGUSER', 'PGPASSWORD', 'PGSSLMODE', 'DATABASE_URL'
+      ]) {
+        delete process.env[k];
+      }
+    }
+  }
+  if (explicitLocalPgDatabase !== undefined) {
     process.env.LOCAL_PG_DATABASE = explicitLocalPgDatabase;
   }
-  if (explicitLocalPgHost) {
+  if (explicitLocalPgHost !== undefined) {
     process.env.LOCAL_PG_HOST = explicitLocalPgHost;
   }
-  if (explicitLocalPgPort) {
+  if (explicitLocalPgPort !== undefined) {
     process.env.LOCAL_PG_PORT = explicitLocalPgPort;
   }
-  if (explicitLocalPgUser) {
+  if (explicitLocalPgUser !== undefined) {
     process.env.LOCAL_PG_USER = explicitLocalPgUser;
   }
-  if (explicitLocalPgPassword !== undefined) {
+  if (explicitLocalPgPassword !== undefined && !isStrictUniversalProdBoot) {
+    process.env.LOCAL_PG_PASSWORD = explicitLocalPgPassword;
+  } else if (explicitLocalPgPassword !== undefined && (explicitAllowEnvDb === '1' || explicitLahoreAllowEnvDb === '1')) {
     process.env.LOCAL_PG_PASSWORD = explicitLocalPgPassword;
   }
   if (explicitDisableCloudSync !== undefined) {
     process.env.QMS_DISABLE_CLOUD_SYNC = explicitDisableCloudSync;
+  } else if (process.env.QMS_DISABLE_CLOUD_SYNC !== undefined) {
+    const trimmedLoaded = String(process.env.QMS_DISABLE_CLOUD_SYNC).trim();
+    if (trimmedLoaded === '') {
+      delete process.env.QMS_DISABLE_CLOUD_SYNC;
+    } else {
+      process.env.QMS_DISABLE_CLOUD_SYNC = trimmedLoaded;
+    }
   }
   if (explicitOfflineMode !== undefined) {
     process.env.OFFLINE_MODE = explicitOfflineMode;
   }
-  if (explicitRuntimeRoot) {
+  if (explicitRuntimeRoot !== undefined) {
     process.env.QMS_RUNTIME_ROOT = explicitRuntimeRoot;
   }
-  if (explicitPeshawarDev) {
+  if (explicitPeshawarDev !== undefined) {
     process.env.QMS_PESHAWAR_DEV = explicitPeshawarDev;
   }
-  if (explicitLahoreDev) {
+  if (explicitLahoreDev !== undefined) {
     process.env.QMS_LAHORE_DEV = explicitLahoreDev;
+  }
+  if (explicitQmsDev !== undefined) {
+    process.env.QMS_DEV = explicitQmsDev;
   }
   if (isIsolatedDevBoot && process.env.QMS_DISABLE_CLOUD_SYNC === undefined) {
     process.env.QMS_DISABLE_CLOUD_SYNC = '1';
+    if (startupDotenvDisableCloudSync === undefined) {
+      startupDotenvDisableCloudSync = '1';
+    }
   }
   if (envPath && envResult.error) {
     console.warn(`⚠️ Note on environment file: ${envPath} (${envResult.error.message})`);
@@ -156,9 +234,19 @@ jwtSecretService.initJwtSecrets();
 const { defaultUsers, getDefaultAdmin, adminPermissions } = require("./config/defaultUsers");
 const dbManager = require("./config/database");
 
-// Ensure AUTO_UPDATE_FRONTEND_ENV exists in backend .env so user can control frontend writes
+// Ensure AUTO_UPDATE_FRONTEND_ENV exists in backend .env so user can control frontend writes.
+// Never mutate a read-only legacy HospitalQMS-IBCC-Lahore\.env fallback file on upgraded Universal installs.
 try {
-  if (envPath && fs.existsSync(envPath)) {
+  const qmsRuntimePathsForEnv = require('./config/qmsRuntimePaths');
+  const legacyLahoreEnvPath = qmsRuntimePathsForEnv.isUniversalProduct(process.env)
+    ? path.join(qmsRuntimePathsForEnv.getLegacyLahoreProgramDataDir(process.env), '.env')
+    : null;
+  const isReadOnlyLegacyEnv = Boolean(
+    envPath &&
+    legacyLahoreEnvPath &&
+    path.resolve(envPath).toLowerCase() === path.resolve(legacyLahoreEnvPath).toLowerCase()
+  );
+  if (envPath && !isReadOnlyLegacyEnv && fs.existsSync(envPath)) {
     const envRaw = fs.readFileSync(envPath, "utf8");
     if (!/AUTO_UPDATE_FRONTEND_ENV\s*=/.test(envRaw)) {
       fs.appendFileSync(
@@ -266,38 +354,34 @@ async function getBrowserInstance() {
   return browserInstance;
 }
 
-// Defer Chromium warm-up until the process is idle. Eager pre-launch +2s after
-// listen competed with API/DB readiness for CPU/RAM on packaged startup.
+// Defer Chromium warm-up until AFTER database & migration startup readiness completes
+// so Chromium launch never competes with Stage 9 installer / cold-boot DB readiness.
 // First print still uses getBrowserInstance() (launch-on-demand); warm-up only
 // reduces first-print latency after the server is already healthy.
-if (puppeteer) {
-  const scheduleChromiumWarmup = () => {
-    // Peshawar kiosk/server-printer path: warm sooner so first ticket after boot is not cold.
-    const defaultWarmupMs = (process.env.QMS_LAHORE_DEV === '1' || process.env.QMS_PESHAWAR_DEV === '1') ? 2500 : 15000;
-    const delayMs = process.env.QMS_CHROMIUM_WARMUP_MS
-      ? Number(process.env.QMS_CHROMIUM_WARMUP_MS)
-      : defaultWarmupMs;
-    if (!Number.isFinite(delayMs) || delayMs < 0) return;
-    setTimeout(() => {
-      getBrowserInstance()
-        .then(() => {
-          console.log(
-            "✅ Browser warm-up complete — ready for fast printing"
-          );
-        })
-        .catch((err) => {
-          console.log(
-            "⚠️ Browser warm-up deferred/failed (will launch on first print):",
-            err.message
-          );
-        });
-    }, delayMs);
-  };
-  if (typeof setImmediate === "function") {
-    setImmediate(scheduleChromiumWarmup);
-  } else {
-    scheduleChromiumWarmup();
-  }
+let chromiumWarmupScheduled = false;
+function triggerDeferredChromiumWarmup() {
+  if (!puppeteer || chromiumWarmupScheduled) return;
+  const defaultWarmupMs = (process.env.QMS_LAHORE_DEV === '1' || process.env.QMS_PESHAWAR_DEV === '1') ? 1500 : 2000;
+  const delayMs = process.env.QMS_CHROMIUM_WARMUP_MS
+    ? Number(process.env.QMS_CHROMIUM_WARMUP_MS)
+    : defaultWarmupMs;
+  if (!Number.isFinite(delayMs) || delayMs < 0) return;
+  chromiumWarmupScheduled = true;
+  const timer = setTimeout(() => {
+    getBrowserInstance()
+      .then(() => {
+        console.log(
+          "✅ Browser warm-up complete — ready for fast printing"
+        );
+      })
+      .catch((err) => {
+        console.log(
+          "⚠️ Browser warm-up deferred/failed (will launch on first print):",
+          err.message
+        );
+      });
+  }, delayMs);
+  if (typeof timer.unref === 'function') timer.unref();
 }
 
 // ✅ PDF to Printer for silent PDF printing
@@ -334,6 +418,7 @@ const server_ip = process.env.SERVER_IP || getServerIP();
 const allowedHosts = Array.from(new Set([
   'localhost',
   '127.0.0.1',
+  '::1',
   server_ip,
   ...detectedIps,
   process.env.SERVER_IP,
@@ -343,11 +428,59 @@ const allowedOrigins = allowedHosts.flatMap((host) =>
   allowedPorts.map((port) => `http://${host}${port}`)
 );
 
+const extraConfiguredCorsOrigins = new Set(
+  String(process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+);
+
+function isPrivateOrLocalHostname(rawHost) {
+  if (!rawHost || typeof rawHost !== 'string') return false;
+  const host = rawHost.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+  if (allowedHosts.some((h) => String(h).toLowerCase() === host)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  const m172 = host.match(/^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (m172) {
+    const oct = Number(m172[1]);
+    if (oct >= 16 && oct <= 31) return true;
+  }
+  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (host.endsWith('.local') || host.endsWith('.lan')) return true;
+  return false;
+}
+
+function isAllowedCorsOrigin(origin, reqHostHeader = '') {
+  if (!origin) return true; // Non-browser / same-origin requests without Origin header
+  const trimmed = String(origin).trim();
+  if (trimmed === 'null' || trimmed.startsWith('file://')) {
+    return true; // Local Electron file:// renderer
+  }
+  if (extraConfiguredCorsOrigins.has(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (reqHostHeader) {
+      const reqHostOnly = String(reqHostHeader).split(':')[0].toLowerCase();
+      if (reqHostOnly && parsed.hostname.toLowerCase() === reqHostOnly) {
+        return true;
+      }
+    }
+    return isPrivateOrLocalHostname(parsed.hostname);
+  } catch (_) {
+    return false;
+  }
+}
+
 const io = socketIo(server, {
   cors: {
     origin: function (origin, callback) {
-      // Allow all origins (LAN clients, kiosks, displays, localhost) to connect
-      return callback(null, true);
+      if (isAllowedCorsOrigin(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error('CORS origin not allowed'), false);
     },
     methods: ["GET", "POST"],
     credentials: true,
@@ -445,21 +578,22 @@ frontendBuildPath = resolveFrontendBuildPath();
 
 // Locate uploads directory safely
 // Isolated branch development: force UPLOADS_DIR / QMS_RUNTIME_ROOT uploads only.
-if (process.env.QMS_LAHORE_DEV === '1' || process.env.QMS_PESHAWAR_DEV === '1') {
+if (process.env.QMS_DEV === '1' || process.env.QMS_LAHORE_DEV === '1' || process.env.QMS_PESHAWAR_DEV === '1') {
   if (!process.env.QMS_RUNTIME_ROOT && !(path.isAbsolute(configuredUploadsDir))) {
-    console.error(`❌ ${process.env.QMS_LAHORE_DEV === '1' ? 'QMS_LAHORE_DEV' : 'QMS_PESHAWAR_DEV'}=1 requires UPLOADS_DIR or QMS_RUNTIME_ROOT for uploads isolation.`);
+    console.error(`❌ ${process.env.QMS_PESHAWAR_DEV === '1' ? 'QMS_PESHAWAR_DEV' : 'QMS_DEV'}=1 requires UPLOADS_DIR or QMS_RUNTIME_ROOT for uploads isolation.`);
     process.exit(1);
   }
   uploadsPath = path.isAbsolute(configuredUploadsDir)
     ? configuredUploadsDir
     : path.join(process.env.QMS_RUNTIME_ROOT, configuredUploadsDir === 'uploads' ? 'uploads' : configuredUploadsDir);
   ensureDirectoryExists(uploadsPath);
-} else if (process.env.QMS_LAHORE_PRODUCT === '1' && process.env.QMS_LAHORE_DEV !== '1') {
-  const lahoreRoot = path.join(process.env.ALLUSERSPROFILE || 'C:\\ProgramData', 'HospitalQMS-IBCC-Lahore');
+} else if (process.env.QMS_UNIVERSAL_PRODUCT === '1' || process.env.QMS_LAHORE_PRODUCT === '1') {
+  const qmsPaths = require('./config/qmsRuntimePaths');
+  const productDataRoot = qmsPaths.getMachineProgramDataDir(process.env);
   uploadsPath = path.isAbsolute(configuredUploadsDir)
     ? configuredUploadsDir
-    : path.join(lahoreRoot, configuredUploadsDir === 'uploads' ? 'uploads' : configuredUploadsDir);
-  manualTicketsDir = path.join(lahoreRoot, 'manual_tickets');
+    : path.join(productDataRoot, configuredUploadsDir === 'uploads' ? 'uploads' : configuredUploadsDir);
+  manualTicketsDir = path.join(productDataRoot, 'manual_tickets');
   ensureDirectoryExists(uploadsPath);
   ensureDirectoryExists(manualTicketsDir);
 } else {
@@ -483,8 +617,8 @@ const possibleAudioPaths = [
 audioDir = possibleAudioPaths.find((p) => fs.existsSync(p)) || path.join(__dirname, "audio", "ur");
 
 // Locate manual tickets directory safely.
-// Lahore product keeps them under ProgramData, which a non-admin launch can write.
-if (!(process.env.QMS_LAHORE_PRODUCT === '1' && process.env.QMS_LAHORE_DEV !== '1' && manualTicketsDir)) {
+// Universal product keeps them under ProgramData, which the backend service can write.
+if (!manualTicketsDir) {
   const possibleManualTicketsPaths = [
     path.join(__dirname, "manual_tickets"),
     path.join(process.cwd(), "manual_tickets"),
@@ -545,13 +679,26 @@ const storage = multer.diskStorage({
   },
 });
 
+const ALLOWED_LOGO_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/gif",
+  "image/x-icon",
+  "image/vnd.microsoft.icon"
+]);
+const ALLOWED_LOGO_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico"]);
+
 const upload = multer({
   storage: storage,
   fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith("image/")) {
+    const mime = String(file.mimetype || "").toLowerCase();
+    const ext = path.extname(String(file.originalname || "")).toLowerCase();
+    if (ALLOWED_LOGO_MIME_TYPES.has(mime) && ALLOWED_LOGO_EXTENSIONS.has(ext)) {
       cb(null, true);
     } else {
-      cb(new Error("Only image files are allowed!"), false);
+      cb(new Error("Only raster image files (PNG, JPEG, WEBP, GIF, ICO) are allowed!"), false);
     }
   },
   limits: {
@@ -593,17 +740,333 @@ const recoveryService = require('./services/recoveryService');
 const headOfficeSyncPublisher = require('./services/headOfficeSyncPublisher');
 const headOfficeFeedbackSyncWorker = require('./services/headOfficeFeedbackSyncWorker');
 
+if (typeof headOfficeSyncPublisher.setEnvProvenance === 'function') {
+  headOfficeSyncPublisher.setEnvProvenance({
+    osDisableFlag: startupOsDisableCloudSync,
+    dotenvDisableFlag: startupDotenvDisableCloudSync,
+    envPath
+  });
+}
+
+let cloudSyncConfigRetryTimer = null;
+let cloudSyncPolicyEvaluated = false;
+const CLOUD_SYNC_CONFIG_RETRY_MS = Math.max(
+  1000,
+  Number(process.env.QMS_CLOUD_SYNC_CONFIG_RETRY_MS) || 15000
+);
+
+function clearCloudSyncConfigRetryTimer() {
+  if (cloudSyncConfigRetryTimer) {
+    clearTimeout(cloudSyncConfigRetryTimer);
+    cloudSyncConfigRetryTimer = null;
+  }
+}
+
+async function evaluateAndStartCloudSync(triggerLabel = 'startup') {
+  const branchVault = require('./services/branchVault');
+
+  // Reconcile any durable local fail-closed pause intent BEFORE evaluating startup policy.
+  // Guarantees a pause/disconnect/compensation-failure survives backend restarts even if
+  // PostgreSQL was unavailable during the original request, and NEVER auto-resumes publishing.
+  let activePauseIntent = typeof branchVault.readDurablePauseIntent === 'function'
+    ? branchVault.readDurablePauseIntent()
+    : null;
+
+  if (activePauseIntent && activePauseIntent.active) {
+    headOfficeSyncPublisher.setPolicyBlocked(true, 'pending_pause_reconciliation');
+    try { headOfficeSyncPublisher.stop(); } catch (_) {}
+    try { headOfficeFeedbackSyncWorker.stop(); } catch (_) {}
+
+    if (activePauseIntent.corrupted || activePauseIntent.indeterminate) {
+      console.error(
+        `❌ [Cloud Sync] Durable pause intent state is ${activePauseIntent.corrupted ? 'corrupted' : 'indeterminate'} ` +
+        `during ${triggerLabel} (${activePauseIntent.errorCode || activePauseIntent.reason}). ` +
+        `Failing closed — publisher will NOT start until pause intent state is verified.`
+      );
+      clearCloudSyncConfigRetryTimer();
+      if (activePauseIntent.indeterminate) {
+        cloudSyncConfigRetryTimer = setTimeout(() => {
+          cloudSyncConfigRetryTimer = null;
+          evaluateAndStartCloudSync('pause_intent_retry').catch(() => {});
+        }, CLOUD_SYNC_CONFIG_RETRY_MS);
+        if (cloudSyncConfigRetryTimer && typeof cloudSyncConfigRetryTimer.unref === 'function') {
+          cloudSyncConfigRetryTimer.unref();
+        }
+      }
+      cloudSyncPolicyEvaluated = true;
+      return headOfficeSyncPublisher.evaluateCloudSyncStartupPolicy({
+        env: process.env,
+        osDisableFlag: startupOsDisableCloudSync,
+        dotenvDisableFlag: startupDotenvDisableCloudSync,
+        headOfficeConfig: null,
+        hasCredentials: headOfficeSyncPublisher.isConfigured(),
+        durablePauseIntent: activePauseIntent
+      });
+    }
+
+    try {
+      const reconcilePayload = activePauseIntent.action === 'disconnect'
+        ? {
+            enabled: false,
+            autoSyncEnabled: false,
+            branchId: null,
+            installationId: null,
+            ingestEndpointDisplay: null,
+            registeredAt: null,
+            credentialsRotatedAt: null,
+            pairingStatus: 'unpaired',
+            pairingCode: null,
+            pairingToken: null,
+            pairingExpiresAt: null,
+            lastSyncAt: null,
+            lastError: `Reconciled durable disconnect intent (${activePauseIntent.reason || 'disconnect'}) after database recovery.`
+          }
+        : {
+            enabled: false,
+            autoSyncEnabled: false,
+            lastError: `Reconciled durable fail-closed pause intent (${activePauseIntent.reason || 'admin_paused'}) after database recovery.`
+          };
+
+      await dal.upsertHeadOfficeConfig(reconcilePayload);
+
+      // Best-effort mirror pause into .env (non-fatal because PostgreSQL now authoritatively holds paused state).
+      try {
+        const syncRouter = require('./routes/sync');
+        if (syncRouter && typeof syncRouter.persistCloudSyncFlag === 'function') {
+          syncRouter.persistCloudSyncFlag(false);
+        }
+      } catch (envMirrorErr) {
+        console.warn(`⚠️ [Cloud Sync] Reconciled durable pause in PostgreSQL, but .env mirror failed: ${envMirrorErr.message}`);
+      }
+
+      // Clear the durable pause intent ONLY after PostgreSQL authoritatively persisted paused state.
+      branchVault.clearDurablePauseIntent();
+      activePauseIntent = null;
+      console.log(`✅ [Cloud Sync] Reconciled durable local pause intent into PostgreSQL during ${triggerLabel}. Publishing remains paused.`);
+    } catch (reconcileErr) {
+      console.error(
+        `❌ [Cloud Sync] Failed to reconcile durable pause intent to PostgreSQL during ${triggerLabel} (${reconcileErr.message}). ` +
+        `Holding fail-closed and retrying in ${CLOUD_SYNC_CONFIG_RETRY_MS}ms.`
+      );
+      clearCloudSyncConfigRetryTimer();
+      cloudSyncConfigRetryTimer = setTimeout(() => {
+        cloudSyncConfigRetryTimer = null;
+        evaluateAndStartCloudSync('pause_reconcile_retry').catch(() => {});
+      }, CLOUD_SYNC_CONFIG_RETRY_MS);
+      if (cloudSyncConfigRetryTimer && typeof cloudSyncConfigRetryTimer.unref === 'function') {
+        cloudSyncConfigRetryTimer.unref();
+      }
+      cloudSyncPolicyEvaluated = true;
+      return headOfficeSyncPublisher.evaluateCloudSyncStartupPolicy({
+        env: process.env,
+        osDisableFlag: startupOsDisableCloudSync,
+        dotenvDisableFlag: startupDotenvDisableCloudSync,
+        headOfficeConfig: null,
+        hasCredentials: headOfficeSyncPublisher.isConfigured(),
+        durablePauseIntent: activePauseIntent
+      });
+    }
+  }
+
+  let hoCfg = null;
+  let hoCfgError = null;
+  try {
+    hoCfg = await dal.getHeadOfficeConfig();
+  } catch (cfgErr) {
+    hoCfgError = cfgErr;
+  }
+
+  const hasVaultCredentials = headOfficeSyncPublisher.isConfigured();
+  const provenance = typeof headOfficeSyncPublisher.getEnvProvenance === 'function'
+    ? headOfficeSyncPublisher.getEnvProvenance()
+    : { osDisableFlag: startupOsDisableCloudSync, dotenvDisableFlag: startupDotenvDisableCloudSync };
+
+  const syncPolicy = headOfficeSyncPublisher.evaluateCloudSyncStartupPolicy({
+    env: process.env,
+    osDisableFlag: provenance.osDisableFlag,
+    dotenvDisableFlag: provenance.dotenvDisableFlag,
+    headOfficeConfig: hoCfg,
+    headOfficeConfigError: hoCfgError,
+    hasCredentials: hasVaultCredentials,
+    durablePauseIntent: activePauseIntent
+  });
+
+  if (syncPolicy.conflictWarning) {
+    console.warn(`⚠️ [Cloud Sync] ${syncPolicy.conflictWarning}`);
+  }
+
+  if (syncPolicy.pauseReason === 'db_config_error' || syncPolicy.pauseReason === 'pending_pause_reconciliation') {
+    headOfficeSyncPublisher.setPolicyBlocked(true, syncPolicy.pauseReason);
+    try { headOfficeSyncPublisher.stop(); } catch (_) {}
+    try { headOfficeFeedbackSyncWorker.stop(); } catch (_) {}
+    console.error(
+      `❌ [Cloud Sync] Startup policy held fail-closed (${syncPolicy.pauseReason}) during ${triggerLabel}${syncPolicy.configReadError ? ` (${syncPolicy.configReadError})` : ''}. ` +
+      `Retrying in ${CLOUD_SYNC_CONFIG_RETRY_MS}ms.`
+    );
+    clearCloudSyncConfigRetryTimer();
+    cloudSyncConfigRetryTimer = setTimeout(() => {
+      cloudSyncConfigRetryTimer = null;
+      evaluateAndStartCloudSync('config_retry').catch(() => {});
+    }, CLOUD_SYNC_CONFIG_RETRY_MS);
+    if (cloudSyncConfigRetryTimer && typeof cloudSyncConfigRetryTimer.unref === 'function') {
+      cloudSyncConfigRetryTimer.unref();
+    }
+    cloudSyncPolicyEvaluated = true;
+    return syncPolicy;
+  }
+
+  clearCloudSyncConfigRetryTimer();
+
+  if (syncPolicy.shouldStart) {
+    headOfficeSyncPublisher.setPolicyBlocked(false, null);
+    let configuredIntervalMs = 5000;
+    const sec = Number(hoCfg?.syncIntervalSeconds);
+    if (Number.isFinite(sec) && sec >= 5 && sec <= 300) {
+      configuredIntervalMs = sec * 1000;
+    }
+    headOfficeSyncPublisher.start(configuredIntervalMs);
+    headOfficeFeedbackSyncWorker.start();
+  } else if (syncPolicy.pauseReason === 'os_disabled') {
+    headOfficeSyncPublisher.setPolicyBlocked(true, 'os_disabled');
+    try { headOfficeSyncPublisher.stop(); } catch (_) {}
+    try { headOfficeFeedbackSyncWorker.stop(); } catch (_) {}
+    console.log('ℹ️ Cloud sync is disabled by explicit OS/service environment (QMS_DISABLE_CLOUD_SYNC=1).');
+  } else if (syncPolicy.pauseReason === 'env_disabled') {
+    headOfficeSyncPublisher.setPolicyBlocked(true, 'env_disabled');
+    try { headOfficeSyncPublisher.stop(); } catch (_) {}
+    try { headOfficeFeedbackSyncWorker.stop(); } catch (_) {}
+    console.log('ℹ️ Cloud sync is paused for diagnostics/maintenance (persisted .env QMS_DISABLE_CLOUD_SYNC=1).');
+  } else if (syncPolicy.pauseReason === 'db_paused') {
+    headOfficeSyncPublisher.setPolicyBlocked(true, 'db_paused');
+    try { headOfficeSyncPublisher.stop(); } catch (_) {}
+    try { headOfficeFeedbackSyncWorker.stop(); } catch (_) {}
+    console.log('ℹ️ Cloud sync is paused in Head Office settings (head_office_config).');
+  } else {
+    headOfficeSyncPublisher.setPolicyBlocked(false, null);
+    try {
+      const summary = branchVault.getVaultSummary();
+      if (summary && summary.vaultFileExists && summary.vaultErrorCode && summary.vaultErrorCode !== 'CREDENTIALS_UNAVAILABLE') {
+        console.warn(`⚠️ Head Office DPAPI vault exists but could not be unlocked (${summary.vaultErrorCode}): ${summary.vaultError || 'Ensure backend runs under NT AUTHORITY\\SYSTEM.'}`);
+      } else {
+        console.log('ℹ️ Head Office cloud sync unconfigured — running in standalone local-first mode.');
+      }
+    } catch (_) {
+      console.log('ℹ️ Head Office cloud sync unconfigured — running in standalone local-first mode.');
+    }
+  }
+
+  cloudSyncPolicyEvaluated = true;
+  return syncPolicy;
+}
+
 let startupTasksExecuted = false;
+let startupRetryTimer = null;
+let publisherListenersAttached = false;
 let pendingQueueReady = false;
+const MAX_STARTUP_MIGRATION_ATTEMPTS = Math.max(
+  1,
+  Math.min(Number(process.env.QMS_STARTUP_MIGRATION_MAX_RETRIES) || 5, 10)
+);
+const startupMigrationState = {
+  status: 'pending', // 'pending' | 'running' | 'ready' | 'failed' | 'incompatible'
+  ready: false,
+  fatalCode: null,
+  error: null,
+  progress: null,
+  appliedCount: 0,
+  totalFiles: 0,
+  pendingCount: null,
+  attempts: 0,
+  maxAttempts: MAX_STARTUP_MIGRATION_ATTEMPTS,
+  retriesExhausted: false,
+  highestAppliedMigration: null,
+  highestAppliedNumber: 0,
+  highestSupportedMigration: null,
+  highestSupportedNumber: 0,
+  updatedAt: new Date().toISOString()
+};
+
+function clearStartupRetryTimer() {
+  if (startupRetryTimer) {
+    clearTimeout(startupRetryTimer);
+    startupRetryTimer = null;
+  }
+}
+
 async function runStartupDatabaseInitialization() {
   if (startupTasksExecuted) return;
+  clearStartupRetryTimer();
   startupTasksExecuted = true;
+  startupMigrationState.attempts += 1;
+  startupMigrationState.status = 'running';
+  startupMigrationState.ready = false;
+  startupMigrationState.fatalCode = null;
+  startupMigrationState.error = null;
+  startupMigrationState.progress = null;
+  startupMigrationState.retriesExhausted = false;
+  startupMigrationState.updatedAt = new Date().toISOString();
+
   console.log("✅ Local PostgreSQL connection established. Initializing startup routines...");
   try {
-    // 1. Run schema migrations
-    const migrator = new Migrator(localPgPool.getPool());
+    // 1. Run schema migrations (serialized via advisory lock, dedicated timeouts, checksum & schema checks)
+    const migrator = new Migrator(localPgPool.getPool(), undefined, {
+      onProgress: (ev) => {
+        startupMigrationState.progress = ev;
+        startupMigrationState.updatedAt = new Date().toISOString();
+      }
+    });
     const migrationResult = await migrator.migrate();
-    if (migrationResult.errors.length) throw new Error('Database migrations failed; inspect server log.');
+    startupMigrationState.highestAppliedMigration = migrationResult.highestAppliedMigration || null;
+    startupMigrationState.highestAppliedNumber = Number(migrationResult.highestAppliedNumber || 0);
+    startupMigrationState.highestSupportedMigration = migrationResult.highestSupportedMigration || null;
+    startupMigrationState.highestSupportedNumber = Number(migrationResult.highestSupportedNumber || 0);
+    if (migrationResult.errors.length) {
+      const firstErr = migrationResult.errors[0];
+      const fatalCode = migrationResult.fatalCode || (firstErr && firstErr.fatal ? firstErr.code : null);
+      const isFatal = Boolean(fatalCode && Migrator.FATAL_MIGRATION_CODES && Migrator.FATAL_MIGRATION_CODES.has(fatalCode));
+      startupMigrationState.status = isFatal ? 'incompatible' : 'failed';
+      startupMigrationState.ready = false;
+      startupMigrationState.fatalCode = fatalCode || (firstErr && firstErr.code) || 'MIGRATION_FAILED';
+      startupMigrationState.error = (firstErr && firstErr.error) || 'Database migrations failed; inspect server log.';
+      startupMigrationState.retriesExhausted = isFatal;
+      startupMigrationState.updatedAt = new Date().toISOString();
+
+      if (isFatal) {
+        // Refuse operational startup permanently for this process (e.g., unsupported newer schema,
+        // checksum mismatch, or missing object ownership). Cloud publisher stays stopped and /api/health returns 503.
+        console.error(`🛑 FATAL SCHEMA/MIGRATION ERROR (${startupMigrationState.fatalCode}): ${startupMigrationState.error}`);
+        return;
+      }
+
+      throw new Error(startupMigrationState.error);
+    }
+
+    // 1a. Positively verify migration ledger readiness before declaring schema ready
+    const migrationStatus = await migrator.getStatus();
+    startupMigrationState.appliedCount = Number(migrationStatus.applied || 0);
+    startupMigrationState.totalFiles = Number(migrationStatus.totalFiles || 0);
+    startupMigrationState.pendingCount = Number(migrationStatus.pending || 0);
+    startupMigrationState.highestAppliedMigration = migrationStatus.highestAppliedMigration || startupMigrationState.highestAppliedMigration;
+    startupMigrationState.highestAppliedNumber = Number(migrationStatus.highestAppliedNumber || startupMigrationState.highestAppliedNumber || 0);
+    startupMigrationState.highestSupportedMigration = migrationStatus.highestSupportedMigration || startupMigrationState.highestSupportedMigration;
+    startupMigrationState.highestSupportedNumber = Number(migrationStatus.highestSupportedNumber || startupMigrationState.highestSupportedNumber || 0);
+    if (!migrationStatus.isCompatible || migrationStatus.pending > 0 || (migrationStatus.pendingOnlineSteps && migrationStatus.pendingOnlineSteps.length > 0)) {
+      const detail = !migrationStatus.isCompatible
+        ? `Incompatible database schema (unknown migrations: ${(migrationStatus.unknownApplied || []).join(', ')})`
+        : `Incomplete migrations (${migrationStatus.pending} pending SQL, ${(migrationStatus.pendingOnlineSteps || []).length} pending online steps)`;
+      startupMigrationState.status = !migrationStatus.isCompatible ? 'incompatible' : 'failed';
+      startupMigrationState.ready = false;
+      startupMigrationState.fatalCode = !migrationStatus.isCompatible ? 'UNSUPPORTED_NEWER_MIGRATIONS' : 'MIGRATIONS_INCOMPLETE';
+      startupMigrationState.error = detail;
+      startupMigrationState.retriesExhausted = !migrationStatus.isCompatible;
+      startupMigrationState.updatedAt = new Date().toISOString();
+      if (!migrationStatus.isCompatible) {
+        console.error(`🛑 FATAL SCHEMA VERIFICATION ERROR: ${detail}`);
+        return;
+      }
+      throw new Error(detail);
+    }
+
     await localPgPool.getPool().query('SELECT queue_closed_at, queue_close_reason FROM tickets LIMIT 0');
     await localPgPool.getPool().query('SELECT id, result FROM qms_pending_clear_requests LIMIT 0');
     pendingQueueReady = true;
@@ -618,58 +1081,91 @@ async function runStartupDatabaseInitialization() {
     // 3. Perform server restart recovery
     await recoveryService.performStartupRecovery(dal, io);
 
+    // 3b. Preload active counter cooldowns once database is connected
+    try {
+      const { preloadActiveCounterCooldowns } = require('./utils/counterCooldown');
+      await preloadActiveCounterCooldowns(dal);
+    } catch (cooldownErr) {
+      console.warn('⚠️ Could not preload counter cooldowns during startup:', cooldownErr.message);
+    }
+
     // 4. Initialize secure Head Office Portal cloud synchronization (Canonical M2.4 Publisher)
     headOfficeSyncPublisher.setPool(localPgPool.getPool());
     headOfficeFeedbackSyncWorker.setPool(localPgPool.getPool());
 
-    // Forward connectivity & revocation changes to connected socket clients
-    headOfficeSyncPublisher.on('connectivityChange', (isOnline) => {
-      if (io) {
-        io.emit('network-status', { isOnline, status: isOnline ? 'online' : 'offline' });
-        io.emit('head-office-status-changed', {
-          isOnline,
-          status: isOnline ? 'connected' : 'reconnecting',
-          timestamp: new Date().toISOString()
-        });
-      }
-    });
-
-    headOfficeSyncPublisher.on('revocation', (reason) => {
-      dal.upsertHeadOfficeConfig({
-        pairingStatus: 'revoked',
-        lastError: reason || 'Installation credential revoked by Head Office'
-      }).catch(() => {});
-      if (io) {
-        io.emit('head-office-status-changed', {
-          isOnline: false,
-          isRevoked: true,
-          status: 'revoked',
-          reason: reason || 'Installation credential revoked by Head Office',
-          timestamp: new Date().toISOString()
-        });
-      }
-    });
-
-    if (process.env.QMS_DISABLE_CLOUD_SYNC === '1') {
-      console.log('ℹ️ Cloud sync is paused for diagnostics/maintenance (QMS_DISABLE_CLOUD_SYNC=1).');
-    } else if (headOfficeSyncPublisher.isConfigured()) {
-      let configuredIntervalMs = 5000;
-      try {
-        const hoCfg = await dal.getHeadOfficeConfig();
-        const sec = Number(hoCfg?.syncIntervalSeconds);
-        if (Number.isFinite(sec) && sec >= 5 && sec <= 300) {
-          configuredIntervalMs = sec * 1000;
+    // Forward connectivity & revocation changes to connected socket clients (attach once)
+    if (!publisherListenersAttached) {
+      publisherListenersAttached = true;
+      headOfficeSyncPublisher.on('connectivityChange', (isOnline) => {
+        if (io) {
+          io.emit('network-status', { isOnline, status: isOnline ? 'online' : 'offline' });
+          io.emit('head-office-status-changed', {
+            isOnline,
+            status: isOnline ? 'connected' : 'reconnecting',
+            timestamp: new Date().toISOString()
+          });
         }
-      } catch (_) {}
-      headOfficeSyncPublisher.start(configuredIntervalMs);
-      headOfficeFeedbackSyncWorker.start();
-    } else {
-      console.log('ℹ️ Head Office cloud sync unconfigured — running in standalone local-first mode.');
+      });
+
+      require('./services/headOfficeLifecycleWiring').attachHeadOfficeLifecycleListeners({
+        publisher: headOfficeSyncPublisher,
+        feedbackWorker: headOfficeFeedbackSyncWorker,
+        upsertConfig: (patch) => dal.upsertHeadOfficeConfig(patch),
+        emit: (eventName, payload) => { if (io) io.emit(eventName, payload); }
+      });
     }
-    console.log("✅ Startup database routines completed successfully.");
+
+    // Local PostgreSQL + all migrations + essential startup routines are verified ready.
+    startupMigrationState.status = 'ready';
+    startupMigrationState.ready = true;
+    startupMigrationState.fatalCode = null;
+    startupMigrationState.error = null;
+    startupMigrationState.progress = null;
+    startupMigrationState.retriesExhausted = false;
+    startupMigrationState.updatedAt = new Date().toISOString();
+    console.log(`✅ Startup database routines completed successfully (${startupMigrationState.appliedCount}/${startupMigrationState.totalFiles} migrations verified).`);
+
+    // Now that DB + migrations are ready, warm up Chromium in the background for fast printing.
+    triggerDeferredChromiumWarmup();
+
+    // Evaluate cloud sync policy in isolation so Head Office sync/vault checks remain fail-closed
+    // without blocking local Main Server readiness or falsely flagging migrations as failed.
+    try {
+      await evaluateAndStartCloudSync('startup');
+    } catch (syncInitErr) {
+      console.error(`⚠️ [Cloud Sync] Startup policy evaluation error (cloud sync held fail-closed; local QMS remains healthy): ${syncInitErr.message}`);
+      try {
+        headOfficeSyncPublisher.setPolicyBlocked(true, 'startup_eval_error');
+        headOfficeSyncPublisher.stop();
+        headOfficeFeedbackSyncWorker.stop();
+      } catch (_) {}
+      cloudSyncPolicyEvaluated = true;
+    }
   } catch (startupErr) {
-    startupTasksExecuted = false; // Allow retry on subsequent reconnect
-    console.error("❌ Error during startup database initialization:", startupErr);
+    startupTasksExecuted = false; // Allow retry on subsequent reconnect or bounded retry timer
+    if (startupMigrationState.status === 'running') {
+      startupMigrationState.status = 'failed';
+      startupMigrationState.ready = false;
+      startupMigrationState.error = startupErr.message;
+      startupMigrationState.updatedAt = new Date().toISOString();
+    }
+    console.error(`❌ Error during startup database initialization (attempt ${startupMigrationState.attempts}/${startupMigrationState.maxAttempts}):`, startupErr);
+    if (dbManager.getHealthReport().dbConnected && startupMigrationState.status !== 'incompatible') {
+      if (startupMigrationState.attempts < startupMigrationState.maxAttempts) {
+        const retryDelayMs = Math.min(2000 * Math.pow(2, Math.max(0, startupMigrationState.attempts - 1)), 15000);
+        clearStartupRetryTimer();
+        console.log(`🔄 Scheduling bounded startup migration retry in ${retryDelayMs}ms (attempt ${startupMigrationState.attempts + 1}/${startupMigrationState.maxAttempts})...`);
+        startupRetryTimer = setTimeout(() => {
+          startupRetryTimer = null;
+          runStartupDatabaseInitialization().catch(() => {});
+        }, retryDelayMs);
+        if (typeof startupRetryTimer.unref === 'function') startupRetryTimer.unref();
+      } else {
+        startupMigrationState.retriesExhausted = true;
+        startupMigrationState.updatedAt = new Date().toISOString();
+        console.error(`🛑 Startup migration retry limit (${startupMigrationState.maxAttempts}) reached; holding HTTP 503 until database reconnects or service restarts.`);
+      }
+    }
   }
 }
 
@@ -685,6 +1181,10 @@ dbManager.on('stateChange', async (newState, oldState) => {
     });
   }
   if (newState === 'CONNECTED') {
+    if (!startupMigrationState.ready && startupMigrationState.status !== 'incompatible') {
+      startupMigrationState.attempts = 0;
+      startupMigrationState.retriesExhausted = false;
+    }
     await runStartupDatabaseInitialization();
     // Printer/Head-Office sync is registered later once helpers exist (avoid TDZ on early connect).
     if (io) {
@@ -704,6 +1204,8 @@ dbManager.connect().then(async (connected) => {
   } else {
     console.warn("⏳ Local PostgreSQL not ready at initial startup. Reconnection listener and retry loop active.");
   }
+}).catch((err) => {
+  console.error("❌ Local PostgreSQL initial connect threw an unexpected error:", err && err.message ? err.message : err);
 });
 
 // Handle graceful application termination (idempotent across repeated signals)
@@ -728,6 +1230,11 @@ const handleShutdown = (signal, options = {}) => {
       if (server && server.listening) {
         console.log('🛑 Closing HTTP server...');
         server.close();
+      }
+      clearStartupRetryTimer();
+      clearCloudSyncConfigRetryTimer();
+      if (headOfficeWorker && typeof headOfficeWorker.stop === 'function') {
+        try { await headOfficeWorker.stop(); } catch (_) { }
       }
       if (headOfficeFeedbackSyncWorker && typeof headOfficeFeedbackSyncWorker.shutdown === 'function') {
         await headOfficeFeedbackSyncWorker.shutdown();
@@ -756,18 +1263,25 @@ const handleShutdown = (signal, options = {}) => {
 process.on("SIGINT", () => handleShutdown("SIGINT"));
 process.on("SIGTERM", () => handleShutdown("SIGTERM"));
 
-// Middleware - CORS handling for local LAN, kiosks, displays, and client browsers
+// Middleware - Strict local/LAN CORS allowlisting (no credentialed wildcard reflection)
 app.use((req, res, next) => {
   try {
     const originHeader = req.headers.origin;
     const hostHeader = req.headers.host || '';
-    const hostOnly = hostHeader.split(':')[0];
 
-    const allowOrigin = originHeader || (hostOnly ? `http://${hostHeader}` : '*');
-    res.setHeader('Access-Control-Allow-Origin', allowOrigin);
-    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With,x-access-token,x-auth-token,X-Request-Timestamp,X-Setup-Token');
-    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    if (originHeader) {
+      if (!isAllowedCorsOrigin(originHeader, hostHeader)) {
+        if (req.method === 'OPTIONS') {
+          return res.status(403).json({ success: false, error: 'Origin not allowed by CORS policy' });
+        }
+        return next();
+      }
+      res.setHeader('Access-Control-Allow-Origin', originHeader);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With,x-access-token,x-auth-token,X-Request-Timestamp,X-Setup-Token');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+    }
 
     if (req.method === 'OPTIONS') {
       return res.sendStatus(200);
@@ -797,13 +1311,12 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: "200mb" }));
-app.use(express.urlencoded({ extended: true, limit: "200mb" }));
-app.use(bodyParser.json());
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
 app.get("/runtime-config.js", (req, res) => {
   const origin = `${req.protocol}://${req.get("host")}`;
-  let packagedVersion = "2.0.0";
+  let packagedVersion = "2.0.1";
   try {
     packagedVersion = require(path.join(__dirname, "..", "package.json")).version || packagedVersion;
   } catch (_) { }
@@ -871,27 +1384,99 @@ app.use("/uploads", (req, res) => {
 // Data Access Layer (Authoritative Local PostgreSQL with Outbox Replication)
 const dal = require("./config/dal");
 
+let _healthPublisherCache = { at: 0, value: null };
+
 // Health check route for Electron & monitoring
-app.get("/api/health", (req, res) => {
-  const dbHealth = dbManager.getHealthReport();
-  const statusCode = dbHealth.dbConnected ? 200 : 503;
+app.get("/api/health", async (req, res) => {
+  let dbHealth = dbManager.getHealthReport();
+  const migrationsReady = Boolean(startupMigrationState.ready);
+  let liveProbe = null;
+  if (dbHealth.dbConnected && migrationsReady) {
+    // Positively verify live PostgreSQL connectivity (coalesced & briefly cached)
+    // so /api/health never reports healthy if PostgreSQL stopped or became unreachable.
+    liveProbe = await dbManager.verifyLiveConnectivity({
+      cacheTtlMs: 1500,
+      timeoutMs: 2500,
+      force: Boolean(req.query && String(req.query.live) === '1')
+    });
+    if (!liveProbe.ok) {
+      dbHealth = dbManager.getHealthReport();
+    }
+  }
+  const isDbConnected = Boolean(dbHealth.dbConnected && (!liveProbe || liveProbe.ok));
+  const isHealthy = isDbConnected && migrationsReady;
+  const isDbInitializing = Boolean(!isDbConnected && dbHealth.isInitializing);
+  const isMigrationInitializing = Boolean(
+    isDbConnected &&
+    !migrationsReady &&
+    (startupMigrationState.status === "running" || startupMigrationState.status === "pending")
+  );
+  const isInitializing = !isHealthy && (isDbInitializing || isMigrationInitializing);
+  const statusCode = isHealthy ? 200 : 503;
+  const healthStatus = isHealthy
+    ? "ok"
+    : (!isDbConnected
+      ? (isDbInitializing ? "starting" : "degraded")
+      : (startupMigrationState.status === "incompatible"
+        ? "incompatible_schema"
+        : (isMigrationInitializing
+          ? "migrating"
+          : "migration_failed")));
+  const healthMessage = isHealthy
+    ? "Server running (Local PostgreSQL Authoritative Engine)"
+    : (!isDbConnected
+      ? (isDbInitializing
+        ? "Server starting: waiting for local PostgreSQL database to initialize"
+        : `Server running, database not connected${dbHealth.lastError ? `: ${dbHealth.lastError}` : ""}`)
+      : (startupMigrationState.status === "incompatible"
+        ? `Startup blocked: ${startupMigrationState.error || "Incompatible database schema"}`
+        : (isMigrationInitializing
+          ? "Server starting: database migrations in progress"
+          : `Database migrations failed: ${startupMigrationState.error || "check server log"}`)));
   const currentIp = getServerIP();
   const activePort = Number(PORT);
   const lanAddress = `http://${currentIp}:${activePort}`;
 
-  const publisherStatus = typeof headOfficeSyncPublisher !== 'undefined' && headOfficeSyncPublisher
-    ? headOfficeSyncPublisher.getStatus()
-    : null;
+  let publisherStatus = null;
+  if (typeof headOfficeSyncPublisher !== 'undefined' && headOfficeSyncPublisher) {
+    if (!isHealthy) {
+      // Never block /api/health with synchronous DPAPI/registry subprocesses while
+      // PostgreSQL or startup migrations are still initializing or degraded.
+      const osKill = typeof headOfficeSyncPublisher.isOsKillSwitchActive === 'function'
+        ? headOfficeSyncPublisher.isOsKillSwitchActive()
+        : startupOsDisableCloudSync === '1';
+      publisherStatus = {
+        configured: false,
+        isRunning: Boolean(headOfficeSyncPublisher.isRunning),
+        isOnline: Boolean(headOfficeSyncPublisher.isOnline),
+        isSyncing: Boolean(headOfficeSyncPublisher.isSyncing),
+        osKillSwitchActive: Boolean(osKill),
+        durablePauseActive: false,
+        policyBlocked: Boolean(headOfficeSyncPublisher._policyBlocked || osKill),
+        policyPauseReason: osKill ? 'os_disabled' : (headOfficeSyncPublisher._policyPauseReason || null),
+      };
+    } else {
+      const nowMs = Date.now();
+      if (_healthPublisherCache.value && (nowMs - _healthPublisherCache.at) < 2000) {
+        publisherStatus = _healthPublisherCache.value;
+      } else {
+        publisherStatus = headOfficeSyncPublisher.getStatus();
+        _healthPublisherCache = { at: nowMs, value: publisherStatus };
+      }
+    }
+  }
   const isCloudOnline = publisherStatus ? Boolean(publisherStatus.isOnline) : false;
   const isCloudSyncing = publisherStatus ? Boolean(publisherStatus.isSyncing) : false;
   const hasCloudConfig = publisherStatus ? Boolean(publisherStatus.configured) : false;
 
+  const qmsPathsMod = require('./config/qmsRuntimePaths');
+  const universalProduct = qmsPathsMod.isUniversalProduct(process.env);
   const activeDbPort = (dbManager && dbManager.port)
     ? dbManager.port
     : ((process.env.QMS_LAHORE_DEV === '1' || process.env.QMS_PESHAWAR_DEV === '1')
       ? Number(process.env.LOCAL_PG_PORT)
-      : 5433);
-  let packagedVersion = "2.0.0";
+      : (universalProduct ? qmsPathsMod.UNIVERSAL_DEFAULT_DB_PORT : 5433));
+  let packagedVersion = "2.0.1";
   let packagedDisplayVersion = "Version 2";
   try {
     const pkgMeta = require(path.join(__dirname, "..", "package.json"));
@@ -904,27 +1489,48 @@ app.get("/api/health", (req, res) => {
       packagedDisplayVersion = pkgMeta.displayVersion || packagedDisplayVersion;
     } catch (__) { }
   }
-  const lahoreDev = process.env.QMS_LAHORE_DEV === '1';
-  const peshawarDev = process.env.QMS_PESHAWAR_DEV === '1';
-  const lahoreProduct = process.env.QMS_LAHORE_PRODUCT === '1' || (!lahoreDev && !peshawarDev && String(qmsBranchKey || '').startsWith('ibcc-lahore'));
+  const qmsDev = process.env.QMS_DEV === '1' || process.env.QMS_LAHORE_DEV === '1';
+  const peshawarDev = !qmsDev && process.env.QMS_PESHAWAR_DEV === '1';
   res.status(statusCode).json({
     app: "hospital-qms",
     service: "HitzQMS",
     productName: "HitzQMS",
     displayVersion: packagedDisplayVersion,
     version: packagedVersion,
-    status: dbHealth.dbConnected ? "ok" : "degraded",
+    status: healthStatus,
+    initializing: isInitializing,
+    startupReady: isHealthy,
+    migrationsReady,
+    migration: {
+      status: startupMigrationState.status,
+      ready: migrationsReady,
+      fatalCode: startupMigrationState.fatalCode,
+      error: startupMigrationState.error,
+      progress: startupMigrationState.progress,
+      appliedCount: startupMigrationState.appliedCount,
+      totalFiles: startupMigrationState.totalFiles,
+      pendingCount: startupMigrationState.pendingCount,
+      attempts: startupMigrationState.attempts,
+      maxAttempts: startupMigrationState.maxAttempts,
+      retriesExhausted: Boolean(startupMigrationState.retriesExhausted),
+      highestAppliedMigration: startupMigrationState.highestAppliedMigration,
+      highestAppliedNumber: startupMigrationState.highestAppliedNumber,
+      highestSupportedMigration: startupMigrationState.highestSupportedMigration,
+      highestSupportedNumber: startupMigrationState.highestSupportedNumber,
+      compatible: startupMigrationState.status !== 'incompatible',
+      updatedAt: startupMigrationState.updatedAt
+    },
     serverStatus: "ONLINE",
-    databaseStatus: dbHealth.dbConnected ? "CONNECTED" : "DISCONNECTED",
+    databaseStatus: isDbConnected ? "CONNECTED" : (isDbInitializing ? "CONNECTING" : "DISCONNECTED"),
     databaseProvider: "local_postgresql",
     socketStatus: "CONNECTED",
     environment: isExecutable ? "EXECUTABLE" : (isElectron ? "ELECTRON" : "DEVELOPMENT"),
     mode: isExecutable ? "EXECUTABLE" : (isElectron ? "ELECTRON" : "DEVELOPMENT"),
-    lahoreDev,
-    lahoreProduct,
+    universalProduct,
+    qmsDev,
     peshawarDev,
-    developmentBanner: lahoreDev
-      ? "IBCC Lahore — Development"
+    developmentBanner: qmsDev
+      ? "QMS Development"
       : (peshawarDev ? "IBCC Peshawar — Development" : null),
     instanceId: qmsDiscoveryInstanceId,
     branchKey: qmsBranchKey,
@@ -934,15 +1540,20 @@ app.get("/api/health", (req, res) => {
     host: currentIp,
     port: activePort,
     lanUrl: lanAddress,
-    message: dbHealth.dbConnected ? "Server running (Local PostgreSQL Authoritative Engine)" : "Server running, database not connected",
+    message: healthMessage,
     timestamp: new Date().toISOString(),
     // Legacy field for backward compat with Electron main.js
-    database: dbHealth.dbConnected ? "Connected" : "Disconnected",
+    database: isDbConnected ? "Connected" : (isDbInitializing ? "Connecting" : "Disconnected"),
     // Full database health report
     db: {
       provider: "local_postgresql",
       state: dbHealth.dbState,
-      connected: dbHealth.dbConnected,
+      connected: isDbConnected,
+      initializing: isDbInitializing,
+      isAuthFailure: Boolean(dbHealth.isAuthFailure),
+      isStartupUnavailability: Boolean(dbHealth.isStartupUnavailability),
+      retriesExhausted: Boolean(dbHealth.retriesExhausted),
+      latencyMs: liveProbe && liveProbe.ok ? liveProbe.latencyMs : null,
       isOfflineMode: true,
       name: dbHealth.dbName,
       host: dbHealth.dbHost,
@@ -952,23 +1563,56 @@ app.get("/api/health", (req, res) => {
       retryCount: dbHealth.retryCount,
     },
     localDatabase: {
-      connected: dbHealth.dbConnected,
+      connected: isDbConnected,
+      initializing: isDbInitializing,
       state: dbHealth.dbState,
       port: activeDbPort,
       host: "127.0.0.1",
       // Must reflect the actual connected database (LOCAL_PG_DATABASE overrides for tests).
-      name: process.env.LOCAL_PG_DATABASE || dbHealth.dbName || "hospital_qms",
+      name: (localPgPool._config && localPgPool._config.database) || process.env.LOCAL_PG_DATABASE || dbHealth.dbName || "hospital_qms",
       lastError: dbHealth.lastError,
     },
-    cloudSync: {
-      configured: hasCloudConfig,
-      online: isCloudOnline,
-      syncing: isCloudSyncing,
-      disabled: process.env.QMS_DISABLE_CLOUD_SYNC === '1',
-      status: process.env.QMS_DISABLE_CLOUD_SYNC === '1'
-        ? "DISABLED"
-        : (!hasCloudConfig ? "UNCONFIGURED" : (isCloudOnline ? (isCloudSyncing ? "SYNCING" : "ONLINE") : "OFFLINE")),
-    },
+    cloudSync: (() => {
+      const osKillSwitchActive = Boolean(
+        (publisherStatus && publisherStatus.osKillSwitchActive) || startupOsDisableCloudSync === '1'
+      );
+      const durablePauseActive = Boolean(publisherStatus && publisherStatus.durablePauseActive);
+      const policyBlocked = Boolean((publisherStatus && publisherStatus.policyBlocked) || osKillSwitchActive || durablePauseActive);
+      const fallbackPauseReason = osKillSwitchActive
+        ? 'os_disabled'
+        : (durablePauseActive
+          ? 'pending_pause_reconciliation'
+          : ((startupDotenvDisableCloudSync === '1' || process.env.QMS_DISABLE_CLOUD_SYNC === '1') ? 'env_disabled' : null));
+      const pauseReason = cloudSyncPolicyEvaluated
+        ? (publisherStatus?.policyPauseReason || (osKillSwitchActive ? 'os_disabled' : (durablePauseActive ? 'pending_pause_reconciliation' : null)))
+        : (publisherStatus?.policyPauseReason || fallbackPauseReason);
+      const isConfigErr = pauseReason === 'db_config_error';
+      const isDisabled = !isConfigErr && (cloudSyncPolicyEvaluated ? policyBlocked : (policyBlocked || Boolean(fallbackPauseReason)));
+      let cloudStatus;
+      if (isConfigErr) {
+        cloudStatus = "CONFIG_ERROR";
+      } else if (isDisabled) {
+        cloudStatus = "DISABLED";
+      } else if (!hasCloudConfig) {
+        cloudStatus = "UNCONFIGURED";
+      } else if (isCloudOnline) {
+        cloudStatus = isCloudSyncing ? "SYNCING" : "ONLINE";
+      } else {
+        cloudStatus = "OFFLINE";
+      }
+      return {
+        configured: hasCloudConfig,
+        running: Boolean(publisherStatus && publisherStatus.isRunning),
+        online: isDisabled ? false : isCloudOnline,
+        syncing: isDisabled ? false : isCloudSyncing,
+        disabled: isDisabled,
+        osKillSwitchActive,
+        durablePauseActive,
+        pauseReason,
+        policyEvaluated: cloudSyncPolicyEvaluated,
+        status: cloudStatus,
+      };
+    })(),
     directories: {
       uploads: uploadsPath,
       audio: audioDir,
@@ -1108,6 +1752,7 @@ app.get("/api/health/database", async (req, res) => {
       status: report.status || (report.connected ? 'CONNECTED' : 'DISCONNECTED'),
       connected: Boolean(report.connected),
       configured: Boolean(report.configured),
+      initializing: Boolean(report.isInitializing),
       latencyMs: report.latencyMs !== undefined ? report.latencyMs : null,
       connectedAt: report.connectedAt || null,
       timestamp: report.timestamp || new Date().toISOString(),
@@ -1178,17 +1823,13 @@ const {
   validateReceiptCustomization
 } = require("./utils/receiptTemplates");
 const printingSystem = new PrintingSystem({
+  puppeteer,
+  pdfToPrinter,
+  getBrowserInstance: puppeteer ? getBrowserInstance : null,
   configuredPrinter: process.env.PRINTER_NAME || null,
   paperWidth: process.env.PAPER_WIDTH || '80mm',
 });
 app.set("printingSystem", printingSystem);
-
-// Prewarm Puppeteer browser instance asynchronously for fast ticket printing
-if (typeof printingSystem.getBrowserInstanceInternal === 'function') {
-  printingSystem.getBrowserInstanceInternal().catch((err) => {
-    console.log('ℹ️ Prewarm printing browser note:', err.message);
-  });
-}
 
 // Sync persistent printer settings from database once PostgreSQL is ready
 const syncPrinterSettings = () => {
@@ -1225,7 +1866,10 @@ const { UrduAudioGenerator } = require("./services/urduAudioGenerator");
 const audioGenerator = new UrduAudioGenerator(audioDir, ensureDirectoryExists);
 
 // ✅ Extracted to dedicated service module: backend/services/voiceAnnouncementSystem.js
-const { CentralizedVoiceAnnouncementSystem } = require("./services/voiceAnnouncementSystem");
+const {
+  CentralizedVoiceAnnouncementSystem,
+  createVoiceStatusHandler,
+} = require("./services/voiceAnnouncementSystem");
 const {
   createLanguageResolver,
   getEnglishAnnouncementMessage,
@@ -1678,10 +2322,23 @@ app.post("/api/print-ticket", async (req, res) => {
     let isAuthorized = false;
     let authUser = null;
     let tokenDispenserId = null;
+    let tokenTrackingUrl = null;
 
     const authHeader = req.headers['authorization'] || req.headers['Authorization'];
     const bearerToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '').trim() : null;
     const tokenToVerify = bearerToken || (typeof printToken === 'string' ? printToken.trim() : null);
+
+    // Always inspect scoped printToken if provided so QR trackingUrl is preserved even when Authorization header is also sent
+    if (typeof printToken === 'string' && printToken.trim()) {
+      try {
+        const decodedPrint = jwt.verify(printToken.trim(), getJwtSecret(), { algorithms: ['HS256'] });
+        if (decodedPrint?.purpose === 'ticket_print' && String(decodedPrint.ticketId) === String(cleanTicketId)) {
+          if (typeof decodedPrint.trackingUrl === 'string' && /^https:\/\//i.test(decodedPrint.trackingUrl.trim())) {
+            tokenTrackingUrl = decodedPrint.trackingUrl.trim();
+          }
+        }
+      } catch (_) { }
+    }
 
     if (tokenToVerify) {
       try {
@@ -1765,7 +2422,7 @@ app.post("/api/print-ticket", async (req, res) => {
     const authoritativeDeptName = departmentObj?.name || 'General';
     const authoritativeDeptCode = departmentObj?.prefix || 'GEN';
 
-    // Load branding from system_settings
+    // Load branding from system_settings (reused below for receipt customization — avoid duplicate query)
     let authoritativeHospitalName = 'Queue Management System';
     let authoritativeCity = '';
     let authoritativeTagline = '';
@@ -1773,8 +2430,10 @@ app.post("/api/print-ticket", async (req, res) => {
     let authoritativeAddress = '';
     let authoritativeLogo = '';
     let branchTimezone = 'Asia/Karachi';
+    let cachedSystemSettings = null;
     try {
       const settings = await dal.getSystemSettings();
+      cachedSystemSettings = settings || null;
       if (settings?.hospital_name || settings?.hospitalName) authoritativeHospitalName = settings.hospital_name || settings.hospitalName;
       if (settings?.city) authoritativeCity = settings.city;
       if (settings?.hospitalTagline || settings?.hospital_tagline) {
@@ -1939,7 +2598,7 @@ app.post("/api/print-ticket", async (req, res) => {
 
     let systemCustomization = null;
     try {
-      const sysSettings = await dal.getSystemSettings();
+      const sysSettings = cachedSystemSettings || await dal.getSystemSettings();
       const rawSysDisp = sysSettings?.dispenser_settings || sysSettings?.dispenserSettings || {};
       systemCustomization = rawSysDisp.receiptCustomization || null;
       if (!dispenserId && rawSysDisp) {
@@ -1969,6 +2628,7 @@ app.post("/api/print-ticket", async (req, res) => {
       paperWidth: effectivePaperWidth,
       receiptTemplate: effectiveTemplate,
       customization: dispenserPrint.receiptCustomization || systemCustomization || undefined,
+      trackingUrl: tokenTrackingUrl || (typeof req.body?.trackingUrl === 'string' && /^https:\/\//i.test(req.body.trackingUrl.trim()) ? req.body.trackingUrl.trim() : undefined),
       isReprint
     });
 
@@ -2262,6 +2922,37 @@ app.post("/api/print-jobs", async (req, res) => {
   }
 });
 
+async function verifyActiveUserJwt(rawToken) {
+  if (!rawToken || rawToken === 'null' || rawToken === 'undefined') return null;
+  try {
+    const decoded = jwt.verify(String(rawToken).trim(), getJwtSecret(), { algorithms: ['HS256'] });
+    if (!decoded || !decoded.userId) return null;
+    const user = await dal.getUserById(decoded.userId, { skipCache: true });
+    if (!user || user.isActive === false || user.is_active === false || user.isDeleted === true || user.is_deleted === true) {
+      return null;
+    }
+    if (decoded.familyId && dal && typeof dal.isFamilyRevoked === 'function') {
+      if (await dal.isFamilyRevoked(decoded.familyId)) return null;
+    }
+    const currentTokenVersion = (typeof user.token_version === 'number')
+      ? user.token_version
+      : ((user.permissions && typeof user.permissions.token_version === 'number') ? user.permissions.token_version : 1);
+    const tokenValidAfter = user.token_valid_after || user.permissions?.token_valid_after || 0;
+    if (decoded.tokenVersion !== undefined) {
+      if (decoded.tokenVersion !== currentTokenVersion) return null;
+    } else if (currentTokenVersion > 1 || (tokenValidAfter && (!decoded.iat || decoded.iat < tokenValidAfter))) {
+      return null;
+    }
+    if (user.lockUntil && new Date(user.lockUntil).getTime() > Date.now()) return null;
+    const sessionExpiry = user.sessionExpiry || user.session_expiry;
+    if (sessionExpiry && new Date(sessionExpiry).getTime() <= Date.now()) return null;
+    delete user.password;
+    return { user, decoded };
+  } catch (_) {
+    return null;
+  }
+}
+
 // ✅ EXPLICIT PRINT RESERVATION (Must persist before invoking device printing)
 app.post("/api/print-jobs/reserve", async (req, res) => {
   try {
@@ -2273,24 +2964,42 @@ app.post("/api/print-jobs/reserve", async (req, res) => {
       printMode,
       printerName,
       dispenserId,
-      uniqueDocId
+      uniqueDocId,
+      printToken
     } = req.body || {};
 
-    let authUser = req.user;
+    let authUser = req.user || null;
+    let tokenDispenserId = null;
     if (!authUser) {
       const authHeader = req.headers['authorization'] || req.headers['Authorization'];
       const bearerToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '').trim() : null;
-      const token = bearerToken || (req.body && req.body.token ? String(req.body.token).trim() : null);
-      if (token) {
+      const candidate = bearerToken || (req.body && req.body.token ? String(req.body.token).trim() : null);
+      if (candidate) {
+        const verified = await verifyActiveUserJwt(candidate);
+        if (verified) authUser = verified.user;
+      }
+      if (!authUser && typeof printToken === 'string' && printToken.trim()) {
         try {
-          authUser = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
+          const decodedPrint = jwt.verify(printToken.trim(), getJwtSecret(), { algorithms: ['HS256'] });
+          if (decodedPrint?.purpose === 'ticket_print' && (!ticketId || String(decodedPrint.ticketId) === String(ticketId))) {
+            authUser = { role: 'dispenser', id: decodedPrint.dispenserId || 'ticket_print_token', dispenserId: decodedPrint.dispenserId || null };
+            tokenDispenserId = decodedPrint.dispenserId || null;
+          }
         } catch (_) { }
       }
     }
 
-    let resolvedDispenserId = dispenserId || null;
+    if (!authUser) {
+      return res.status(401).json({
+        success: false,
+        code: 'AUTH_REQUIRED',
+        error: 'Authentication required to reserve a print job.'
+      });
+    }
+
+    let resolvedDispenserId = tokenDispenserId || dispenserId || null;
     if (authUser && authUser.role === 'dispenser') {
-      resolvedDispenserId = authUser.dispenserId || authUser.id || resolvedDispenserId;
+      resolvedDispenserId = authUser.dispenserId || authUser.dispenser_id || authUser.id || resolvedDispenserId;
     }
 
     const { job, duplicate } = printJobTracker.beginJob({
@@ -2362,6 +3071,15 @@ app.post("/api/print-jobs/:jobId/complete", async (req, res) => {
       return res.status(404).json({ success: false, error: "Print job not found", code: "JOB_NOT_FOUND" });
     }
 
+    const authResult = await resolveAuthenticatedPrintActor(req, job.dispenserId, job.ticketId);
+    if (authResult.error) {
+      return res.status(authResult.statusCode).json({
+        success: false,
+        code: authResult.code,
+        error: authResult.error
+      });
+    }
+
     const updated = printJobTracker.updateJob(jobId, {
       status: status || JOB_STATES.SUBMITTED,
       printerName: printerName || job.printerName,
@@ -2389,19 +3107,49 @@ app.post("/api/print-jobs/:jobId/complete", async (req, res) => {
   }
 });
 
-function resolveAuthenticatedPrintActor(req, targetDispenserId) {
-  let authUser = req.user;
+async function resolveAuthenticatedPrintActor(req, targetDispenserId, expectedTicketId = null) {
+  let authUser = req.user || null;
   if (!authUser) {
     const authHeader = req.headers['authorization'] || req.headers['Authorization'];
     const bearerToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '').trim() : null;
     const token = bearerToken || (req.body && req.body.token ? String(req.body.token).trim() : null);
     if (token) {
+      const verified = await verifyActiveUserJwt(token);
+      if (verified) {
+        authUser = verified.user;
+      } else {
+        // Allow scoped single-ticket printToken if no user session token matched
+        try {
+          const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
+          if (
+            decoded?.purpose === 'ticket_print' &&
+            expectedTicketId &&
+            String(decoded.ticketId) === String(expectedTicketId)
+          ) {
+            authUser = {
+              id: decoded.dispenserId || 'ticket_print_token',
+              role: 'dispenser',
+              dispenserId: decoded.dispenserId || null
+            };
+          } else if (!decoded?.userId && (decoded?.role === 'admin' || decoded?.role === 'supervisor' || decoded?.role === 'dispenser')) {
+            // Backward compatibility for test-signed stateless service tokens without userId
+            if (process.env.NODE_ENV === 'test') {
+              authUser = decoded;
+            }
+          }
+        } catch (_) { }
+      }
+    }
+    if (!authUser && req.body && typeof req.body.printToken === 'string' && req.body.printToken.trim() && expectedTicketId) {
       try {
-        authUser = jwt.verify(
-          token,
-          getJwtSecret(),
-          { algorithms: ['HS256'] }
-        );
+        const decodedPrint = jwt.verify(req.body.printToken.trim(), getJwtSecret(), { algorithms: ['HS256'] });
+        if (decodedPrint?.purpose === 'ticket_print' && String(decodedPrint.ticketId) === String(expectedTicketId)) {
+          authUser = {
+            id: decodedPrint.dispenserId || 'ticket_print_token',
+            role: 'dispenser',
+            dispenserId: decodedPrint.dispenserId || null
+          };
+        }
       } catch (_) { }
     }
   }
@@ -2449,7 +3197,7 @@ app.post("/api/print-jobs/:jobId/reconcile", async (req, res) => {
     }
 
     // Authenticate actor and enforce dispenser/job ownership strictly
-    const authResult = resolveAuthenticatedPrintActor(req, job.dispenserId);
+    const authResult = await resolveAuthenticatedPrintActor(req, job.dispenserId, job.ticketId);
     if (authResult.error) {
       return res.status(authResult.statusCode).json({
         success: false,
@@ -2501,7 +3249,7 @@ app.post("/api/print-ticket/reconcile", async (req, res) => {
     }
 
     // Authenticate actor and enforce dispenser/job ownership strictly
-    const authResult = resolveAuthenticatedPrintActor(req, targetJob.dispenserId);
+    const authResult = await resolveAuthenticatedPrintActor(req, targetJob.dispenserId, targetJob.ticketId);
     if (authResult.error) {
       return res.status(authResult.statusCode).json({
         success: false,
@@ -2545,25 +3293,40 @@ app.post("/api/print-receipt-html", async (req, res) => {
 
     let isAuthorized = false;
     let tokenDispenserId = null;
+    let tokenTrackingUrl = null;
     const authHeader = req.headers['authorization'] || req.headers['Authorization'];
     const bearerToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '').trim() : null;
     const tokenToVerify = bearerToken || (typeof printToken === 'string' ? printToken.trim() : null);
 
-    if (tokenToVerify) {
+    if (typeof printToken === 'string' && printToken.trim()) {
       try {
-        const decoded = require('jsonwebtoken').verify(
-          tokenToVerify,
-          getJwtSecret(),
-          { algorithms: ['HS256'] }
-        );
-        if (decoded?.role === 'admin' || decoded?.role === 'staff' || decoded?.role === 'dispenser') {
-          isAuthorized = true;
-          tokenDispenserId = decoded.dispenserId || null;
-        } else if (decoded?.purpose === 'ticket_print' && String(decoded.ticketId) === String(ticketId.trim())) {
-          isAuthorized = true;
-          tokenDispenserId = decoded.dispenserId || null;
+        const decodedPrint = jwt.verify(printToken.trim(), getJwtSecret(), { algorithms: ['HS256'] });
+        if (decodedPrint?.purpose === 'ticket_print' && String(decodedPrint.ticketId) === String(ticketId.trim())) {
+          if (typeof decodedPrint.trackingUrl === 'string' && /^https:\/\//i.test(decodedPrint.trackingUrl.trim())) {
+            tokenTrackingUrl = decodedPrint.trackingUrl.trim();
+          }
         }
       } catch (_) { }
+    }
+
+    if (tokenToVerify) {
+      const verified = await verifyActiveUserJwt(tokenToVerify);
+      if (verified && ['admin', 'staff', 'dispenser', 'operator', 'reception'].includes(verified.user.role)) {
+        isAuthorized = true;
+        tokenDispenserId = verified.user.dispenserId || verified.user.dispenser_id || null;
+      } else {
+        try {
+          const decoded = jwt.verify(
+            tokenToVerify,
+            getJwtSecret(),
+            { algorithms: ['HS256'] }
+          );
+          if (decoded?.purpose === 'ticket_print' && String(decoded.ticketId) === String(ticketId.trim())) {
+            isAuthorized = true;
+            tokenDispenserId = decoded.dispenserId || null;
+          }
+        } catch (_) { }
+      }
     }
     if (!isAuthorized) {
       return res.status(401).json({ success: false, error: "Unauthorized", code: "UNAUTHORIZED_PRINT" });
@@ -2649,6 +3412,7 @@ app.post("/api/print-receipt-html", async (req, res) => {
       time: timeStr,
       isReprint: Boolean(isReprint),
       isTestPrint: false,
+      trackingUrl: tokenTrackingUrl || (typeof req.body?.trackingUrl === 'string' && /^https:\/\//i.test(req.body.trackingUrl.trim()) ? req.body.trackingUrl.trim() : undefined),
       customization: effectiveCust
     });
 
@@ -2829,6 +3593,7 @@ app.post("/api/receipt-templates/preview", authenticateToken, requireAdmin, asyn
       isTestPrint: Boolean(isTestPrint),
       waitingCount: 3,
       waitTime: 12,
+      trackingUrl: effectiveCust?.showQrTracking !== false ? 'https://portal.example.org/#/track?t=SAMPLE_PREVIEW_TOKEN' : undefined,
       customization: effectiveCust
     });
 
@@ -3171,6 +3936,7 @@ app.post("/api/print-preview", authenticateToken, requireAdmin, async (req, res)
       isTestPrint: Boolean(isTestPrint),
       waitingCount: 3,
       waitTime: 12,
+      trackingUrl: effectiveCust?.showQrTracking !== false ? 'https://portal.example.org/#/track?t=SAMPLE_PREVIEW_TOKEN' : undefined,
       customization: effectiveCust
     });
 
@@ -3262,20 +4028,12 @@ app.post('/api/settings/upload-video', authenticateToken, requireAdmin,
   require('./routes/media').handleProcessedUpload);
 
 // ✅ FIXED: VOICE SYSTEM ENDPOINTS WITH MP3 SUPPORT
-app.get("/api/voice/status/:ticket/:counter", (req, res) => {
-  try {
-    const { ticket, counter } = req.params;
-    const status = centralizedVoiceSystem.getAudioStatus(
-      ticket,
-      parseInt(counter)
-    );
-    res.json({ success: true, ...status });
-  } catch (error) {
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
+app.get(
+  "/api/voice/status/:ticket/:counter",
+  createVoiceStatusHandler(centralizedVoiceSystem)
+);
 
-app.post("/api/voice/generate", async (req, res) => {
+app.post("/api/voice/generate", authenticateToken, async (req, res) => {
   try {
     const { ticket, counter, isRecall = false } = req.body;
 
@@ -3325,7 +4083,7 @@ app.post("/api/voice/generate", async (req, res) => {
  * Retry announcement delivery only (no ticket call / no queue advance).
  * Safe after voice-queue-overload or broadcast failure for the same logical call.
  */
-app.post("/api/voice/retry-announcement", async (req, res) => {
+app.post("/api/voice/retry-announcement", authenticateToken, async (req, res) => {
   try {
     if (
       !centralizedVoiceSystem ||
@@ -3420,7 +4178,7 @@ app.get("/api/voice-queue/status", (req, res) => {
   }
 });
 
-app.delete("/api/voice-queue/clear", (req, res) => {
+app.delete("/api/voice-queue/clear", authenticateToken, requireAdmin, (req, res) => {
   try {
     const cleared = centralizedVoiceSystem.clearVoiceQueue();
     res.json({
@@ -3481,7 +4239,7 @@ app.get("/api/queue/status/:counterId?", (req, res) => {
   }
 });
 
-app.delete("/api/queue/clear/:counterId", (req, res) => {
+app.delete("/api/queue/clear/:counterId", authenticateToken, requireAdmin, (req, res) => {
   try {
     const { counterId } = req.params;
     const cleared = ultraFastQueueSystem.clearCounterQueue(counterId);
@@ -3495,7 +4253,7 @@ app.delete("/api/queue/clear/:counterId", (req, res) => {
   }
 });
 
-app.delete("/api/queue/clear-history", (req, res) => {
+app.delete("/api/queue/clear-history", authenticateToken, requireAdmin, (req, res) => {
   try {
     const cleared = ultraFastQueueSystem.clearCallHistory();
     res.json({
@@ -3516,8 +4274,11 @@ app.get("/api/auth/test", (req, res) => {
   });
 });
 
-// Debug routes
-app.get("/api/debug/users", async (req, res) => {
+// Debug routes (strictly admin-authenticated; disabled in production unless QMS_ENABLE_DEBUG_ROUTES=1)
+app.get("/api/debug/users", authenticateToken, requireAdmin, async (req, res) => {
+  if (process.env.NODE_ENV === "production" && process.env.QMS_ENABLE_DEBUG_ROUTES !== "1") {
+    return res.status(404).json({ success: false, error: "Not found" });
+  }
   try {
     const users = await dal.getUsers();
     const safeUsers = users.map(u => {
@@ -3533,8 +4294,11 @@ app.get("/api/debug/users", async (req, res) => {
   }
 });
 
-// Debug route to see all available routes
-app.get("/api/debug/routes", (req, res) => {
+// Debug route to see all available routes (strictly admin-authenticated)
+app.get("/api/debug/routes", authenticateToken, requireAdmin, (req, res) => {
+  if (process.env.NODE_ENV === "production" && process.env.QMS_ENABLE_DEBUG_ROUTES !== "1") {
+    return res.status(404).json({ success: false, error: "Not found" });
+  }
   const routes = [];
 
   app._router.stack.forEach((middleware) => {
@@ -3955,10 +4719,16 @@ io.on("connection", async (socket) => {
   });
 
   socket.on("display-updated", (data) => {
+    if (String(socket.data?.user?.role || '').toLowerCase() !== 'admin') {
+      return;
+    }
     io.emit("display-updated", data);
   });
 
   socket.on("display-status-updated", (data) => {
+    if (String(socket.data?.user?.role || '').toLowerCase() !== 'admin') {
+      return;
+    }
     io.emit("display-status-updated", data);
   });
 
@@ -3980,18 +4750,13 @@ io.on("connection", async (socket) => {
           socket.handshake?.auth?.token ||
           (socket.handshake?.headers?.authorization ? socket.handshake.headers.authorization.replace(/^Bearer\s+/i, '') : null);
         if (tokenCandidate && tokenCandidate !== 'null' && tokenCandidate !== 'undefined') {
-          try {
-            const secret = getJwtSecret();
-            const decoded = jwt.verify(String(tokenCandidate).trim(), secret, { algorithms: ['HS256'] });
-            const user = await dal.getUserById(decoded.userId, { skipCache: true });
-            if (user && user.isActive !== false && user.is_active !== false && !user.isDeleted && !user.is_deleted) {
-              delete user.password;
-              socket.data.user = user;
-              socket.data.userId = user.id;
-              socketUser = user;
-              socket.join(`user-${user.id}`);
-            }
-          } catch (_) { }
+          const verified = await verifyActiveUserJwt(tokenCandidate);
+          if (verified && verified.user) {
+            socket.data.user = verified.user;
+            socket.data.userId = verified.user.id;
+            socketUser = verified.user;
+            socket.join(`user-${verified.user.id}`);
+          }
         }
       }
 
@@ -4099,17 +4864,12 @@ io.on("connection", async (socket) => {
           const counterNumber = existingCounter?.counterNumber ? String(existingCounter.counterNumber) : null;
           let socketUser = socket.data?.user || null;
           if (!socketUser && typeof data === 'object' && data.token) {
-            try {
-              const secret = getJwtSecret();
-              const decoded = jwt.verify(String(data.token).trim(), secret, { algorithms: ['HS256'] });
-              const user = await dal.getUserById(decoded.userId, { skipCache: true });
-              if (user && user.isActive !== false && user.is_active !== false) {
-                delete user.password;
-                socket.data.user = user;
-                socket.data.userId = user.id;
-                socketUser = user;
-              }
-            } catch (_) { }
+            const verified = await verifyActiveUserJwt(data.token);
+            if (verified && verified.user) {
+              socket.data.user = verified.user;
+              socket.data.userId = verified.user.id;
+              socketUser = verified.user;
+            }
           }
           const socketRole = String(socketUser?.role || '').toLowerCase();
           const isOperatorPresenceJoin = Boolean(
@@ -4385,6 +5145,11 @@ io.on("connection", async (socket) => {
   });
 
   socket.on("dispenser-printer-result", (data) => {
+    const isKnownDispenser = dispenserPresenceMap.has(socket.id);
+    const socketRole = String(socket.data?.user?.role || '').toLowerCase();
+    if (!isKnownDispenser && socketRole !== 'admin' && socketRole !== 'dispenser') {
+      return;
+    }
     if (data && data.requestId) {
       dispenserPrinterCheckEmitter.emit(`result-${data.requestId}`, data);
     }
@@ -4528,9 +5293,17 @@ io.on("connection", async (socket) => {
     } catch (e) { }
   });
 
-  // ✅ FIXED: AUTO-RECOVERY SYSTEM
+  // ✅ FIXED: AUTO-RECOVERY SYSTEM (Admin authenticated only)
   socket.on("request-system-recovery", () => {
-    console.log(`🔄 System recovery requested by: ${socket.id}`);
+    if (String(socket.data?.user?.role || '').toLowerCase() !== 'admin') {
+      socket.emit("system-recovered", {
+        success: false,
+        code: "ADMIN_REQUIRED",
+        message: "Administrator authentication is required to trigger system recovery."
+      });
+      return;
+    }
+    console.log(`🔄 System recovery requested by admin socket: ${socket.id}`);
 
     const clearedPrints = printingSystem.clearQueue();
     printingSystem.resetBrowserQueue();
@@ -5468,7 +6241,43 @@ async function initializeData() {
   }
 };
 
-// Periodic daily queue check every 30 minutes
+// Schedule branch-local midnight maintenance check + periodic 15-minute safety net.
+// Note: Authoritative rollover is enforced atomically inside PostgreSQL fn_generate_ticket
+// so even restarts or offline windows across midnight always allocate the new day's sequence.
+let midnightMaintenanceTimer = null;
+async function scheduleNextBranchMidnightMaintenance() {
+  if (midnightMaintenanceTimer) {
+    clearTimeout(midnightMaintenanceTimer);
+    midnightMaintenanceTimer = null;
+  }
+  try {
+    const { getTodayBounds } = require('./utils/branchTimezone');
+    const tz = dbManager.isConnected() ? await dal.getBranchTimezone() : 'Asia/Karachi';
+    const bounds = getTodayBounds(tz, new Date());
+    // Fire ~1.5s after local midnight (bounded to <= 6h so timezone updates are noticed promptly)
+    const delayMs = Math.min(Math.max(1500, bounds.msUntilNextMidnight + 1500), 6 * 60 * 60 * 1000);
+    midnightMaintenanceTimer = setTimeout(async () => {
+      if (dbManager.isConnected()) {
+        try {
+          const res = await dal.performDailyQueueReset();
+          if (res?.rolledOverCount > 0 && io) {
+            io.emit('ticket-sequence-rolled-over', {
+              timezone: res.timezone,
+              date: res.todayDate,
+              rolledOverCount: res.rolledOverCount,
+              timestamp: new Date().toISOString()
+            });
+          }
+        } catch (_) {}
+      }
+      scheduleNextBranchMidnightMaintenance();
+    }, delayMs);
+    if (midnightMaintenanceTimer.unref) midnightMaintenanceTimer.unref();
+  } catch (_) {}
+}
+scheduleNextBranchMidnightMaintenance();
+
+// Periodic daily queue check every 15 minutes
 setInterval(async () => {
   if (dbManager.isConnected()) {
     try {
@@ -5477,7 +6286,7 @@ setInterval(async () => {
       // ignore
     }
   }
-}, 30 * 60 * 1000);
+}, 15 * 60 * 1000).unref();
 
 // Attach io and centralizedVoiceSystem to app
 app.set("io", io);
@@ -5501,11 +6310,11 @@ if (!initialPort) {
     }
   } catch (_) { }
 }
-let PORT = initialPort || (require('./config/qmsRuntimePaths').isLahoreProduct() ? require('./config/qmsRuntimePaths').LAHORE_DEFAULT_HTTP_PORT : 5000);
-if (require('./config/qmsRuntimePaths').isLahoreProduct() && process.env.QMS_LAHORE_DEV !== '1' && process.env.QMS_PESHAWAR_DEV !== '1' && (PORT === 5000 || PORT === 5100)) {
-  const lahoreHttpPort = require('./config/qmsRuntimePaths').LAHORE_DEFAULT_HTTP_PORT;
-  console.error(`❌ Refusing HTTP port ${PORT} for the Lahore installation. Ports 5000 and 5100 belong to other branches. Using Lahore port ${lahoreHttpPort}.`);
-  PORT = lahoreHttpPort;
+let PORT = initialPort || (require('./config/qmsRuntimePaths').isUniversalProduct() ? require('./config/qmsRuntimePaths').UNIVERSAL_DEFAULT_HTTP_PORT : 5000);
+if (require('./config/qmsRuntimePaths').isUniversalProduct() && process.env.QMS_DEV !== '1' && process.env.QMS_LAHORE_DEV !== '1' && process.env.QMS_PESHAWAR_DEV !== '1' && (PORT === 5000 || PORT === 5100)) {
+  const universalHttpPort = require('./config/qmsRuntimePaths').UNIVERSAL_DEFAULT_HTTP_PORT;
+  console.error(`❌ Refusing legacy HTTP port ${PORT} for HitzQMS Universal. Using universal port ${universalHttpPort}.`);
+  PORT = universalHttpPort;
 }
 if ((process.env.QMS_LAHORE_DEV === '1' || process.env.QMS_PESHAWAR_DEV === '1') && PORT === 5000) {
   console.error(`❌ ${process.env.QMS_LAHORE_DEV === '1' ? 'QMS_LAHORE_DEV' : 'QMS_PESHAWAR_DEV'} isolation: refusing HTTP port 5000 (Branch 1).`);
@@ -5548,7 +6357,7 @@ function onServerStarted(activePort) {
   // Start / refresh UDP LAN discovery advertiser (independent of HTTP port)
   try {
     if (!qmsDiscoveryAdvertiser) {
-      let packagedVersion = '2.0.0';
+      let packagedVersion = '2.0.1';
       try {
         packagedVersion = require(path.join(__dirname, '..', 'package.json')).version || packagedVersion;
       } catch (_) { }
@@ -5570,13 +6379,16 @@ function onServerStarted(activePort) {
     console.warn(`⚠️ LAN discovery advertiser failed to start: ${discErr.message}`);
   }
 
-  // Preload active counter cooldowns from database (restart recovery)
-  try {
-    const dal = require('./config/dal');
-    const { preloadActiveCounterCooldowns } = require('./utils/counterCooldown');
-    preloadActiveCounterCooldowns(dal);
-  } catch (err) {
-    console.warn('⚠️ Could not preload counter cooldowns on boot:', err.message);
+  // Preload active counter cooldowns only when database is already connected;
+  // otherwise runStartupDatabaseInitialization() loads them once PostgreSQL is ready.
+  if (dbManager.isConnected()) {
+    try {
+      const dal = require('./config/dal');
+      const { preloadActiveCounterCooldowns } = require('./utils/counterCooldown');
+      preloadActiveCounterCooldowns(dal);
+    } catch (err) {
+      console.warn('⚠️ Could not preload counter cooldowns on boot:', err.message);
+    }
   }
 
   // Scan audio files on startup
@@ -5594,23 +6406,24 @@ function startServerListening(targetPort) {
   server.removeAllListeners('error');
   server.once('error', async (err) => {
     if (err.code === 'EADDRINUSE') {
-      const isQmsRunning = await new Promise((resolve) => {
+      const existingProbe = await new Promise((resolve) => {
         const req = http.get(`http://127.0.0.1:${targetPort}/api/health`, { timeout: 1500 }, (res) => {
           let b = '';
           res.on('data', c => b += c);
           res.on('end', () => {
             try {
               const data = JSON.parse(b);
-              resolve(data.app === 'hospital-qms' || data.databaseProvider === 'local_postgresql');
-            } catch (_) { resolve(false); }
+              const isQms = Boolean(data && (data.app === 'hospital-qms' || data.databaseProvider === 'local_postgresql'));
+              resolve({ isQms, statusCode: res.statusCode, status: data?.status, dbPort: data?.db?.port, instanceId: data?.instanceId });
+            } catch (_) { resolve({ isQms: false, statusCode: res.statusCode }); }
           });
         });
-        req.on('error', () => resolve(false));
-        req.on('timeout', () => { req.destroy(); resolve(false); });
+        req.on('error', () => resolve({ isQms: false }));
+        req.on('timeout', () => { req.destroy(); resolve({ isQms: false }); });
       });
 
-      if (isQmsRunning) {
-        console.warn(`ℹ️ Port ${targetPort} is already in use by an active Organization QMS backend (e.g. Scheduled Task). Exiting duplicate process cleanly.`);
+      if (existingProbe.isQms) {
+        console.warn(`ℹ️ Port ${targetPort} is already in use by an active Organization QMS backend (HTTP ${existingProbe.statusCode}, status=${existingProbe.status || 'unknown'}, dbPort=${existingProbe.dbPort || 'unknown'}, instanceId=${existingProbe.instanceId || 'unknown'}). Exiting duplicate process cleanly.`);
         process.exit(0);
       }
 

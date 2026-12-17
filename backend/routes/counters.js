@@ -467,9 +467,17 @@ router.get('/:id/stats', optionalAuth, async (req, res) => {
     let validCount = 0;
 
     for (const t of completedTickets) {
-      if (t.servedAt && t.calledAt) {
-        totalServiceTime += (new Date(t.servedAt) - new Date(t.calledAt)) / (1000 * 60);
-        validCount++;
+      const endServ = t.completedAt || t.servedAt;
+      let startServ = t.servedAt || t.calledAt;
+      if (t.servedAt && endServ && new Date(t.servedAt).getTime() >= new Date(endServ).getTime() && t.calledAt) {
+        startServ = t.calledAt;
+      }
+      if (startServ && endServ) {
+        const diffMs = new Date(endServ).getTime() - new Date(startServ).getTime();
+        if (Number.isFinite(diffMs) && diffMs >= 0) {
+          totalServiceTime += diffMs / (1000 * 60);
+          validCount++;
+        }
       }
     }
 

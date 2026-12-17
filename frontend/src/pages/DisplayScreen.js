@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
+import { Building2 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { displayService } from '../services/displayService';
 import { useDeviceConnectionKeepalive } from '../hooks/useDeviceConnectionKeepalive';
+import { useTranslation } from '../utils/i18n';
 import '../styles/DisplayScreen.css';
 
 const DisplayScreen = () => {
@@ -50,6 +52,7 @@ const DisplayScreen = () => {
 
   const targetId = resolveDisplayId();
   const socket = useSocket();
+  const { t, dir } = useTranslation();
   const [display, setDisplay] = useState(null);
   const [currentData, setCurrentData] = useState(null);
   const [loading, setLoading] = useState(Boolean(targetId));
@@ -163,23 +166,23 @@ const DisplayScreen = () => {
   }
 
   return (
-    <div className={`display-screen ${display.settings?.theme || 'default'}`}>
+    <div className={`display-screen ${display.settings?.theme || 'default'}`} dir={dir}>
       {display.settings?.showLogo && (
         <div className="display-header">
           <div className="hospital-logo">
-            <i className="fas fa-building"></i>
-            <h1>{display.settings?.displayTitle || 'Queue Management System'}</h1>
+            <Building2 size={28} aria-hidden="true" />
+            <h1>{display.settings?.displayTitle || t('app.title')}</h1>
           </div>
         </div>
       )}
 
       <div className="display-content">
         {display.type === 'waiting' && (
-          <WaitingAreaDisplay data={currentData} />
+          <WaitingAreaDisplay data={currentData} t={t} />
         )}
         
         {display.type === 'counter' && (
-          <CounterDisplay data={currentData} counterId={display.counter} />
+          <CounterDisplay data={currentData} counterId={display.counter} t={t} />
         )}
         
         {display.type === 'custom' && (
@@ -190,8 +193,7 @@ const DisplayScreen = () => {
       {display.settings?.showAds && (
         <div className="advertisement-section">
           <div className="ad-content">
-            {/* Ad content would be loaded here */}
-            <p>Quality Organization Services</p>
+            <p>{display.settings?.customMessage || t('display.tickerFallback')}</p>
           </div>
         </div>
       )}
@@ -199,41 +201,45 @@ const DisplayScreen = () => {
   );
 };
 
-const WaitingAreaDisplay = ({ data }) => {
+const WaitingAreaDisplay = ({ data, t }) => {
+  const tickets = Array.isArray(data?.currentTickets) ? data.currentTickets : [];
   return (
     <div className="waiting-display">
       <div className="now-serving">
-        <h2>NOW SERVING</h2>
+        <h2>{t('display.nowServing')}</h2>
         <div className="current-tickets">
-          {data.currentTickets.map(ticket => (
-            <div key={ticket._id} className="serving-ticket">
+          {tickets.length > 0 ? tickets.map(ticket => (
+            <div key={ticket._id || ticket.id || ticket.ticketNumber} className="serving-ticket">
               <div className="ticket-number-large">{ticket.ticketNumber}</div>
               <div className="ticket-info">
-                <div>Counter {ticket.assignedCounter?.counterNumber}</div>
-                <div>{ticket.department.name}</div>
+                <div>{t('display.counter')} {ticket.assignedCounter?.counterNumber || ticket.assignedCounterNumber || '-'}</div>
+                <div>{ticket.department?.name || ''}</div>
               </div>
             </div>
-          ))}
+          )) : (
+            <div className="no-active-calls">{t('display.noActiveCalls')}</div>
+          )}
         </div>
       </div>
     </div>
   );
 };
 
-const CounterDisplay = ({ data, counterId }) => {
-  const counter = data.counters.find(c => c._id === counterId);
+const CounterDisplay = ({ data, counterId, t }) => {
+  const counters = Array.isArray(data?.counters) ? data.counters : [];
+  const counter = counters.find(c => (c._id || c.id) === counterId);
   
   return (
     <div className="counter-display">
       <div className="counter-info">
-        <div className="counter-number-large">Counter {counter?.counterNumber}</div>
-        <div className="counter-status">{counter?.status}</div>
+        <div className="counter-number-large">{t('display.counter')} {counter?.counterNumber || '-'}</div>
+        <div className="counter-status">{counter?.status || ''}</div>
       </div>
       
       {counter?.currentTicket && (
         <div className="current-ticket-display">
           <div className="ticket-number-xlarge">{counter.currentTicket.ticketNumber}</div>
-          <div className="department-name">{counter.department.name}</div>
+          <div className="department-name">{counter.department?.name || ''}</div>
         </div>
       )}
     </div>

@@ -25,7 +25,6 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const branchVault = require('./branchVault');
-const { getQmsDataDir, getLahoreProgramDataDir } = require('../config/qmsRuntimePaths');
 
 const KEY_FILE_NAME = 'supervisor_override_key.dpapi';
 const PROTOCOL_VERSION = 'QMS-SUPERVISOR-AUTH-V1';
@@ -86,9 +85,15 @@ function saveKeyToVault(keyData) {
     protectionMode = 'aes256_gcm_fallback';
   }
 
+  let ownerSid = null;
+  if (isWindows) {
+    try { ownerSid = branchVault.getCurrentWindowsSid(); } catch (_) { ownerSid = null; }
+  }
+
   const envelope = {
     version: '1.0.0',
     mode: protectionMode,
+    ...(ownerSid ? { ownerSid } : {}),
     ciphertext: encryptedPayload,
     savedAt: new Date().toISOString()
   };
@@ -140,7 +145,27 @@ function loadKeyFromVault() {
 
   let decryptedJson;
   if (envelope.mode === 'windows_dpapi') {
-    decryptedJson = branchVault.dpapiUnprotect(envelope.ciphertext);
+    try {
+      decryptedJson = branchVault.dpapiUnprotect(envelope.ciphertext);
+    } catch (decErr) {
+      const msg = String(decErr && decErr.message || '');
+      const isPrincipalMismatch =
+        process.platform === 'win32' &&
+        typeof branchVault.isRunningAsSystem === 'function' &&
+        branchVault.isRunningAsSystem() &&
+        !(envelope.ownerSid && String(envelope.ownerSid).toUpperCase() === branchVault.SYSTEM_SID) &&
+        /CryptographicException|cannot find the path specified|Key not valid for use in specified state|Data is invalid|The parameter is incorrect/i.test(msg);
+      if (isPrincipalMismatch) {
+        const archivePath = `${filePath}.pre-system-migration.${Date.now()}.bak`;
+        fs.renameSync(filePath, archivePath);
+        branchVault.hardenWindowsAcl(archivePath);
+        console.warn(
+          `⚠️ [SupervisorKeyService] Archived legacy non-SYSTEM supervisor_override_key.dpapi to ${archivePath}; a fresh SYSTEM-sealed key will be generated.`
+        );
+        return null;
+      }
+      throw decErr;
+    }
   } else if (envelope.mode === 'aes256_gcm_fallback') {
     decryptedJson = branchVault.fallbackUnprotect(envelope.ciphertext);
   } else {

@@ -13,6 +13,166 @@ const {
   getEnglishAnnouncementMessage,
 } = require('../utils/voiceLanguage');
 
+// Strict allow-lists aligned with QMS ticket formats (e.g. A001, A1001, OPD001, R1129,
+// OPD-001, O-TRC-101, 001) and positive counter numbers (1..9999). Rejects traversal
+// dots, path separators, percent-encoding, colons, whitespace, NUL/control characters,
+// and oversized values before any filename or filesystem operation occurs.
+const MAX_TICKET_NUMBER_LENGTH = 32;
+const VALID_TICKET_NUMBER_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+const MAX_COUNTER_NUMBER = 9999;
+const VALID_COUNTER_STRING_RE = /^\d{1,4}$/;
+const SAFE_AUDIO_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.mp3$/;
+
+function validateVoiceStatusParams(ticketNumber, counterNumber) {
+  if (
+    typeof ticketNumber !== 'string' ||
+    ticketNumber.length === 0 ||
+    ticketNumber.length > MAX_TICKET_NUMBER_LENGTH ||
+    !VALID_TICKET_NUMBER_RE.test(ticketNumber)
+  ) {
+    return { ok: false, error: 'Invalid ticket parameter' };
+  }
+
+  let parsedCounter = null;
+  if (typeof counterNumber === 'number') {
+    if (
+      Number.isInteger(counterNumber) &&
+      counterNumber >= 1 &&
+      counterNumber <= MAX_COUNTER_NUMBER
+    ) {
+      parsedCounter = counterNumber;
+    }
+  } else if (
+    typeof counterNumber === 'string' &&
+    VALID_COUNTER_STRING_RE.test(counterNumber)
+  ) {
+    const num = Number(counterNumber);
+    if (Number.isInteger(num) && num >= 1 && num <= MAX_COUNTER_NUMBER) {
+      parsedCounter = num;
+    }
+  }
+
+  if (parsedCounter === null) {
+    return { ok: false, error: 'Invalid counter parameter' };
+  }
+
+  return { ok: true, ticket: ticketNumber, counter: parsedCounter };
+}
+
+function isPathStrictlyWithinDir(candidatePath, rootDir) {
+  const normalizedRoot = path.resolve(rootDir);
+  const normalizedCandidate = path.resolve(candidatePath);
+  const rootCmp = process.platform === 'win32' ? normalizedRoot.toLowerCase() : normalizedRoot;
+  const candCmp = process.platform === 'win32' ? normalizedCandidate.toLowerCase() : normalizedCandidate;
+  const rootWithSep = rootCmp.endsWith(path.sep) ? rootCmp : rootCmp + path.sep;
+  return candCmp.startsWith(rootWithSep);
+}
+
+/**
+ * Safely resolves an audio filename within `audioDir`, enforcing canonical directory
+ * containment and rejecting any individual audio-file symlink immediately after
+ * `lstatSync()` (avoiding symlink target resolution / TOCTOU).
+ * Never exposes filesystem paths to callers.
+ */
+function inspectContainedAudioFile(audioDir, audioFilename) {
+  if (
+    typeof audioDir !== 'string' ||
+    !audioDir.trim() ||
+    typeof audioFilename !== 'string' ||
+    !SAFE_AUDIO_FILENAME_RE.test(audioFilename) ||
+    path.basename(audioFilename) !== audioFilename
+  ) {
+    return { ok: false, exists: false, stats: null, reason: 'invalid_audio_filename' };
+  }
+
+  const resolvedRoot = path.resolve(audioDir);
+  let canonicalRoot;
+  try {
+    canonicalRoot = fs.realpathSync(resolvedRoot);
+  } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) {
+      return { ok: true, exists: false, stats: null };
+    }
+    throw err;
+  }
+
+  const rootWithSep = canonicalRoot.endsWith(path.sep)
+    ? canonicalRoot
+    : canonicalRoot + path.sep;
+  const candidatePath = path.resolve(canonicalRoot, audioFilename);
+
+  if (
+    !candidatePath.startsWith(rootWithSep) ||
+    !isPathStrictlyWithinDir(candidatePath, canonicalRoot)
+  ) {
+    return { ok: false, exists: false, stats: null, reason: 'path_outside_audio_dir' };
+  }
+
+  let lstat;
+  try {
+    lstat = fs.lstatSync(candidatePath);
+  } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) {
+      return { ok: true, exists: false, stats: null };
+    }
+    throw err;
+  }
+
+  if (lstat.isSymbolicLink()) {
+    return { ok: false, exists: false, stats: null, reason: 'symlink_not_allowed' };
+  }
+
+  if (!lstat.isFile()) {
+    return { ok: true, exists: false, stats: null };
+  }
+
+  return { ok: true, exists: true, stats: lstat };
+}
+
+/**
+ * Express route handler factory for GET /api/voice/status/:ticket/:counter.
+ * Validates route parameters strictly before invoking voiceSystem.getAudioStatus(),
+ * never leaks filesystem paths, and preserves unauthenticated status accessibility.
+ */
+function createVoiceStatusHandler(voiceSystem) {
+  return (req, res) => {
+    try {
+      const validated = validateVoiceStatusParams(
+        req.params.ticket,
+        req.params.counter
+      );
+      if (!validated.ok) {
+        return res.status(400).json({
+          success: false,
+          exists: false,
+          error: validated.error,
+        });
+      }
+      const status = voiceSystem.getAudioStatus(
+        validated.ticket,
+        validated.counter
+      );
+      if (status && status.invalidInput) {
+        return res.status(400).json({
+          success: false,
+          exists: false,
+          error: status.error || 'Invalid ticket or counter parameter',
+        });
+      }
+      return res.json({ success: true, ...status });
+    } catch (error) {
+      console.error(
+        '❌ Error checking voice audio status:',
+        error && error.message ? error.message : error
+      );
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to check audio status',
+      });
+    }
+  };
+}
+
 class CentralizedVoiceAnnouncementSystem {
   constructor(options = {}) {
     this.audioGenerator = options.audioGenerator || null;
@@ -162,9 +322,11 @@ class CentralizedVoiceAnnouncementSystem {
       if (!this.audioGenerator || !this.audioGenerator.audioDir || !filename) {
         return Math.max(2000, this.voiceDelay);
       }
-      const filePath = path.join(this.audioGenerator.audioDir, filename);
-      if (!fs.existsSync(filePath)) return Math.max(2000, this.voiceDelay);
-      const size = fs.statSync(filePath).size;
+      const inspected = inspectContainedAudioFile(this.audioGenerator.audioDir, filename);
+      if (!inspected.ok || !inspected.exists || !inspected.stats) {
+        return Math.max(2000, this.voiceDelay);
+      }
+      const size = inspected.stats.size;
       // Rough CBR estimate for 128kbps-ish segment MP3s — used for displayDuration hint only
       const estimated = Math.round((size * 8) / 128); // bytes → ms at ~128kbps
       return Math.min(20000, Math.max(2000, estimated + 500));
@@ -1082,32 +1244,54 @@ class CentralizedVoiceAnnouncementSystem {
     }
   }
 
-  // ✅ FIXED: Check audio file status
+  // ✅ FIXED: Check audio file status (strict validation + canonical containment; never exposes server path)
   getAudioStatus(ticketNumber, counterNumber) {
     try {
-      const audioFilename = `${ticketNumber}-counter${counterNumber}.mp3`;
+      const validated = validateVoiceStatusParams(ticketNumber, counterNumber);
+      if (!validated.ok) {
+        return {
+          exists: false,
+          invalidInput: true,
+          error: validated.error,
+        };
+      }
+
+      const audioFilename = `${validated.ticket}-counter${validated.counter}.mp3`;
       const audioDir =
         this.audioGenerator && this.audioGenerator.audioDir
           ? this.audioGenerator.audioDir
           : path.join(__dirname, "../audio/ur");
-      const filePath = path.join(audioDir, audioFilename);
-      const exists = fs.existsSync(filePath);
-      const stats = exists ? fs.statSync(filePath) : null;
+
+      const inspected = inspectContainedAudioFile(audioDir, audioFilename);
       const url = `${this.audioBaseUrl}/${audioFilename}`;
+
+      if (!inspected.ok) {
+        return {
+          exists: false,
+          filename: audioFilename,
+          url: url,
+          size: 0,
+          isValid: false,
+          created: null,
+          modified: null,
+        };
+      }
+
+      const exists = inspected.exists;
+      const stats = inspected.stats;
 
       return {
         exists: exists,
         filename: audioFilename,
-        path: filePath,
         url: url,
         size: stats ? stats.size : 0,
-        isValid: stats && stats.size > 1000,
+        isValid: Boolean(stats && stats.size > 1000),
         created: stats ? stats.birthtime : null,
         modified: stats ? stats.mtime : null,
       };
     } catch (error) {
-      console.error("❌ Error getting audio status:", error);
-      return { exists: false, error: error.message };
+      console.error("❌ Error getting audio status:", error && error.message ? error.message : error);
+      return { exists: false, error: "Failed to check audio status" };
     }
   }
 
@@ -1229,4 +1413,8 @@ class CentralizedVoiceAnnouncementSystem {
 
 module.exports = {
   CentralizedVoiceAnnouncementSystem,
+  validateVoiceStatusParams,
+  inspectContainedAudioFile,
+  isPathStrictlyWithinDir,
+  createVoiceStatusHandler,
 };

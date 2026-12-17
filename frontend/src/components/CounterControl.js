@@ -1771,7 +1771,7 @@ const CounterControl = ({ initialCounterId = null, standalone = true }) => {
   // Identity / Department Displays
   const operatorName = user?.name || user?.username || 'Operator';
   const userRole = user?.role ? user.role.toUpperCase() : 'COUNTER OPERATOR';
-  const deptName = currentCounter?.department?.name || currentCounter?.departmentName || currentCounter?.department || 'Pharmacy';
+  const deptName = currentCounter?.department?.name || currentCounter?.departmentName || currentCounter?.department || 'General Service';
   
   const counterNumberValue = useMemo(() => {
     if (currentCounter?.counterNumber) return String(currentCounter.counterNumber);

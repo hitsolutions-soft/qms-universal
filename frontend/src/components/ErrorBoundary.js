@@ -1,4 +1,5 @@
 import React from 'react';
+import { AlertTriangle, RotateCw } from 'lucide-react';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -27,8 +28,8 @@ class ErrorBoundary extends React.Component {
       return (
         <div className="error-boundary" style={{ padding: '2rem', textAlign: 'center', fontFamily: 'sans-serif' }}>
           <div className="error-content">
-            <div className="error-icon" style={{ fontSize: '3rem', color: '#e11d48', marginBottom: '1rem' }}>
-              <i className="fas fa-exclamation-triangle"></i>
+            <div className="error-icon" style={{ fontSize: '3rem', color: '#e11d48', marginBottom: '1rem', display: 'flex', justifyContent: 'center' }}>
+              <AlertTriangle size={48} aria-hidden="true" />
             </div>
             <h2 style={{ fontSize: '1.5rem', color: '#1e293b' }}>Something went wrong</h2>
             <p style={{ color: '#64748b', marginBottom: '1rem' }}>An unexpected rendering error occurred.</p>
@@ -42,9 +43,9 @@ class ErrorBoundary extends React.Component {
             <button 
               className="retry-btn"
               onClick={() => window.location.reload()}
-              style={{ padding: '0.5rem 1.5rem', background: '#2563eb', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
+              style={{ padding: '0.5rem 1.5rem', background: '#2563eb', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
             >
-              <i className="fas fa-redo"></i> Reload Page
+              <RotateCw size={16} aria-hidden="true" /> Reload Page
             </button>
           </div>
         </div>

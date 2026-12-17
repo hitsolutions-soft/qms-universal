@@ -22,6 +22,8 @@ router.get('/sequence',async(req,res)=>{
 router.post('/sequence/reset',async(req,res)=>{
  try{
   const result=await new SequenceResetService(localDAL.pool).reset(req.user.id,req.user.username||'Administrator',req.body);
+  const io=req.app.get('io');
+  if(io){io.emit('ticket-sequence-reset',{resetAt:result.resetAt,departments:result.departments,supervisorOverride:Boolean(result.supervisorOverride)});}
   res.json(result);
  }catch(e){console.error('Sequence restart:',e.message);res.status(e.status||500).json({error:e.status?e.message:'Numbering restart failed. Check the server log before retrying.'});}
 });

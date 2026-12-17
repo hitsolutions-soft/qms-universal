@@ -98,19 +98,32 @@ async function buildQrPosterData(questionnaireId, { departmentId = null, service
     ...DEFAULT_FEEDBACK_SETTINGS,
     ...(settings?.feedbackSettings || settings?.feedback_settings || {})
   };
-  const publicBaseUrl = resolveValidatedPublicBaseUrl(fbSettings);
 
-  let branchUuid = null;
+  let branchUuid = settings?.branchUuid || settings?.branch_uuid || null;
   let branchCode = null;
+  let hoPortalFallback = null;
   try {
-    const { rows: bRows } = await pool.query(
-      `SELECT branch_uuid, branch_code FROM branch_identity LIMIT 1`
+    const branchVault = require('./branchVault');
+    const summary = branchVault.getVaultSummary();
+    if (summary?.branchId) branchUuid = summary.branchId;
+    if (summary?.branchCode) branchCode = summary.branchCode;
+    if (summary?.portalUrl) hoPortalFallback = summary.portalUrl;
+  } catch (_) {}
+  try {
+    const { rows: hoRows } = await pool.query(
+      `SELECT branch_uuid, branch_id, branch_code, portal_url, service_url FROM head_office_config ORDER BY id ASC LIMIT 1`
     );
-    if (bRows[0]) {
-      branchUuid = bRows[0].branch_uuid || null;
-      branchCode = bRows[0].branch_code || null;
+    if (hoRows[0]) {
+      branchUuid = hoRows[0].branch_id || branchUuid || hoRows[0].branch_uuid || null;
+      branchCode = branchCode || hoRows[0].branch_code || null;
+      hoPortalFallback = hoPortalFallback || hoRows[0].portal_url || hoRows[0].service_url || null;
     }
   } catch (_) {}
+
+  if (!fbSettings.publicBaseUrl && hoPortalFallback) {
+    fbSettings.publicBaseUrl = hoPortalFallback;
+  }
+  const publicBaseUrl = resolveValidatedPublicBaseUrl(fbSettings);
 
   let departmentName = null;
   let validDeptId = null;

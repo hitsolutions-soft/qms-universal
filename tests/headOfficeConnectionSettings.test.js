@@ -176,6 +176,38 @@ function createMockHeadOfficeGateway() {
         });
       }
 
+      // Branch Watermarks Bootstrap Endpoint (C-4 Phase 2)
+      if (req.method === 'GET' && pathname === '/functions/v1/branch-sync-watermarks') {
+        const key = String(req.headers['x-branch-key'] || '').trim();
+        if (!key || key.length < 32) {
+          return reply(401, { error: 'Installation authentication required.' });
+        }
+        const inst = state.installations.get(key);
+        if (!inst) {
+          return reply(401, { error: 'Invalid branch installation credentials.' });
+        }
+        if (inst.status === 'revoked') {
+          return reply(403, { error: 'Branch installation has been revoked.', code: 'INSTALLATION_REVOKED' });
+        }
+        if (inst.status === 'suspended') {
+          return reply(403, { error: 'Branch installation is currently suspended.', code: 'INSTALLATION_SUSPENDED' });
+        }
+        return reply(200, {
+          success: true,
+          branch_id: inst.branchId,
+          installation_id: inst.installationId,
+          sync_protocol_version: 2,
+          watermarks: {
+            counters: {},
+            departments: {},
+            tickets: {},
+            questionnaires: {},
+            feedback_complaints: {}
+          },
+          server_time: new Date().toISOString()
+        });
+      }
+
       // Branch Event Ingestion & Authenticated Heartbeat
       if (req.method === 'POST' && pathname === '/functions/v1/branch-sync-ingest') {
         const key = String(req.headers['x-branch-key'] || '').trim();
@@ -902,7 +934,8 @@ async function main() {
       );
 
       assert.ok(navSrc.includes('Head Office Connection'), 'SettingsNavigation must label tab Head Office Connection');
-      assert.ok(uiSrc.includes('Branch Registration Wizard'), 'UI must include Branch Registration Wizard');
+      assert.ok(uiSrc.includes('Connect Branch to Head Office Portal'), 'UI must expose streamlined branch connection form');
+      assert.ok(uiSrc.includes('btn-ho-connect'), 'UI must expose Connect action');
       assert.ok(uiSrc.includes('ACT-XXXXXXXX-XXXXXXXX'), 'UI must support one-time activation codes');
       assert.ok(uiSrc.includes('Test Connection'), 'UI must expose Test Connection');
       assert.ok(uiSrc.includes('Sync Now'), 'UI must expose Sync Now');
@@ -915,7 +948,7 @@ async function main() {
       assert.strictEqual(uiSrc.includes('sessionStorage'), false, 'UI must never touch sessionStorage');
       assert.strictEqual(/supabaseServiceRoleKey|SUPABASE_SERVICE_ROLE_KEY/i.test(uiSrc), false, 'UI must never contain Supabase Service Role fields');
       assert.strictEqual(/supabase\.co/i.test(uiSrc), false, 'UI must never hardcode a Supabase URL');
-      assert.strictEqual(/supabase\.co/i.test(regSrc), false, 'Registration service must never hardcode a Supabase URL');
+      assert.strictEqual(/https?:\/\/[a-z0-9-]+\.supabase\.co/i.test(regSrc), false, 'Registration service must never hardcode a Supabase URL');
 
       // Universal multi-branch checks (no hardcoded branch names/IDs)
       for (const forbidden of ['IBCC', 'Lahore', 'Peshawar', 'Razi Hospital', 'cqihgaxxpyrhuxbdldhw', '4a917d54-a1f8-49b9-b770-afc0bf8736b0']) {

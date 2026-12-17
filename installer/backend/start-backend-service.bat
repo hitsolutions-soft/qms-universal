@@ -3,29 +3,59 @@ setlocal enabledelayedexpansion
 set "ELECTRON_RUN_AS_NODE=1"
 set "NODE_ENV=production"
 set "HOST=0.0.0.0"
-set "QMS_LAHORE_PRODUCT=1"
-set "QMS_BRANCH_KEY=ibcc-lahore"
+set "QMS_UNIVERSAL_PRODUCT=1"
+set "QMS_DEV="
 set "QMS_LAHORE_DEV="
 set "QMS_PESHAWAR_DEV="
 set "QMS_RUNTIME_ROOT="
+set "QMS_LAHORE_PRODUCT="
+set "QMS_ALLOW_ENV_DB="
+set "QMS_LAHORE_ALLOW_ENV_DB="
+rem Do NOT set or override QMS_DISABLE_CLOUD_SYNC here:
+rem - Explicit Windows machine/service env overrides are preserved.
+rem - Persisted C:\ProgramData\HitzQMS\.env (e.g. QMS_DISABLE_CLOUD_SYNC=0) is loaded by backend\server.js.
 set "LOCAL_PG_HOST="
 set "LOCAL_PG_PORT="
 set "LOCAL_PG_DATABASE="
 set "LOCAL_PG_USER="
 set "LOCAL_PG_PASSWORD="
+set "PGHOST="
+set "PGPORT="
+set "PGDATABASE="
+set "PGUSER="
+set "PGPASSWORD="
+set "PGSSLMODE="
+set "PGOPTIONS="
+set "DATABASE_URL="
 
-rem Lahore runtime only. Never read or create C:\ProgramData\HospitalQMS.
-set "PROGRAMDATA_DIR=C:\ProgramData\HospitalQMS-IBCC-Lahore"
+rem HitzQMS Universal ProgramData root
+if defined QMS_PROGRAMDATA_DIR (
+    set "PROGRAMDATA_DIR=%QMS_PROGRAMDATA_DIR%"
+) else (
+    set "PROGRAMDATA_DIR=C:\ProgramData\HitzQMS"
+)
+if defined QMS_PG_SERVICE_NAME (
+    set "PG_SERVICE=%QMS_PG_SERVICE_NAME%"
+) else (
+    set "PG_SERVICE=HitzQMS-PostgreSQL"
+)
 set "RUNTIME_JSON=%PROGRAMDATA_DIR%\qms-runtime.json"
+set "CREDS_JSON=%PROGRAMDATA_DIR%\credentials.json"
 set "LOG_FILE=%PROGRAMDATA_DIR%\backend-service.log"
 set "PORT=5200"
 
 if not exist "%PROGRAMDATA_DIR%" mkdir "%PROGRAMDATA_DIR%"
 
+set "CFG_PORT="
 if exist "%RUNTIME_JSON%" (
-    for /f "tokens=2 delims=:, " %%A in ('type "%RUNTIME_JSON%" 2^>nul ^| findstr /i "\"serverPort\""') do (
-        set "CFG_PORT=%%~A"
+    for /f "usebackq delims=" %%A in (`powershell.exe -NoProfile -NonInteractive -Command "try { $r = Get-Content -LiteralPath $env:RUNTIME_JSON -Raw | ConvertFrom-Json; $p = [int]$r.serverPort; if ($p -ge 1024 -and $p -le 65535 -and $p -ne 5000 -and $p -ne 5100) { $p } } catch {}" 2^>nul`) do (
+        set "CFG_PORT=%%A"
     )
+)
+if defined CFG_PORT (
+    set "NON_NUM="
+    for /f "delims=0123456789" %%X in ("!CFG_PORT!") do set "NON_NUM=%%X"
+    if defined NON_NUM set "CFG_PORT="
 )
 if defined CFG_PORT (
     if "!CFG_PORT!"=="5000" set "CFG_PORT="
@@ -43,18 +73,14 @@ if exist "%SCRIPT_DIR%..\..\..\Hospital-QMS.exe" (
     set "ROOT_DIR=%CD%\"
     set "EXE=%CD%\Hospital-QMS.exe"
     set "SERVER_JS=%CD%\resources\app\backend\server.js"
+) else if exist "C:\Program Files\HitzQMS\Hospital-QMS.exe" (
+    set "ROOT_DIR=C:\Program Files\HitzQMS\"
+    set "EXE=C:\Program Files\HitzQMS\Hospital-QMS.exe"
+    set "SERVER_JS=C:\Program Files\HitzQMS\resources\app\backend\server.js"
 ) else if exist "C:\Program Files\Hospital-QMS\Hospital-QMS.exe" (
     set "ROOT_DIR=C:\Program Files\Hospital-QMS\"
     set "EXE=C:\Program Files\Hospital-QMS\Hospital-QMS.exe"
     set "SERVER_JS=C:\Program Files\Hospital-QMS\resources\app\backend\server.js"
-) else if exist "C:\Program Files\Hospital Queue Management System\Hospital-QMS\Hospital-QMS.exe" (
-    set "ROOT_DIR=C:\Program Files\Hospital Queue Management System\Hospital-QMS\"
-    set "EXE=C:\Program Files\Hospital Queue Management System\Hospital-QMS\Hospital-QMS.exe"
-    set "SERVER_JS=C:\Program Files\Hospital Queue Management System\Hospital-QMS\resources\app\backend\server.js"
-) else if exist "C:\Program Files\Hospital Queue Management System\Hospital-QMS.exe" (
-    set "ROOT_DIR=C:\Program Files\Hospital Queue Management System\"
-    set "EXE=C:\Program Files\Hospital Queue Management System\Hospital-QMS.exe"
-    set "SERVER_JS=C:\Program Files\Hospital Queue Management System\resources\app\backend\server.js"
 ) else if exist "%SCRIPT_DIR%..\..\Hospital-QMS.exe" (
     set "ROOT_DIR=%SCRIPT_DIR%..\..\"
     set "EXE=%SCRIPT_DIR%..\..\Hospital-QMS.exe"
@@ -66,7 +92,7 @@ if exist "%SCRIPT_DIR%..\..\..\Hospital-QMS.exe" (
 )
 
 if not exist "%EXE%" (
-    echo [%date% %time%] ERROR: Hospital-QMS.exe not found at "%EXE%". Lahore backend was not started. >> "%LOG_FILE%"
+    echo [%date% %time%] ERROR: Hospital-QMS.exe not found at "%EXE%". HitzQMS backend was not started. >> "%LOG_FILE%"
     exit /b 1
 )
 
@@ -98,18 +124,28 @@ if exist "%ROOT_DIR%resources\app\backend" (
 
 set "ENSURE=%SCRIPT_DIR%qms-endpoint.ps1"
 if not exist "%ENSURE%" set "ENSURE=%ROOT_DIR%resources\installer\backend\qms-endpoint.ps1"
-if exist "%ENSURE%" (
-    echo [%date% %time%] Waiting for Lahore PostgreSQL at %PROGRAMDATA_DIR% before starting Express on port %PORT%. >> "%LOG_FILE%"
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ENSURE%" >> "%LOG_FILE%" 2>&1
-    if errorlevel 1 (
-        echo [%date% %time%] ERROR: Lahore PostgreSQL is not accepting connections. Express will start so the error page can show the failure. Credentials and the other branch were not changed. Log: %LOG_FILE% and %PROGRAMDATA_DIR%\pg-install.log >> "%LOG_FILE%"
+
+rem Bounded restart delay with PostgreSQL auto-recovery on every boot/restart cycle.
+set "DELAY=5"
+:run_loop
+rem Rotate backend-service.log if larger than 10 MB
+if exist "%LOG_FILE%" (
+    for %%F in ("%LOG_FILE%") do (
+        if %%~zF GTR 10485760 (
+            move /y "%LOG_FILE%" "%LOG_FILE%.1" >nul 2>&1
+        )
     )
 )
 
-rem Bounded restart delay. The scheduled task also restarts the script after exit.
-set "DELAY=5"
-:run_loop
-echo [%date% %time%] Starting HitzQMS Lahore backend on port %PORT%. ProgramData=%PROGRAMDATA_DIR% >> "%LOG_FILE%"
+if exist "%ENSURE%" (
+    echo [%date% %time%] Ensuring HitzQMS PostgreSQL (%PG_SERVICE%) at %PROGRAMDATA_DIR% is ready before starting Express on port %PORT%. >> "%LOG_FILE%"
+    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%ENSURE%" -QmsEndpointHttpPort %PORT% -QmsEndpointRuntimePath "%RUNTIME_JSON%" -QmsEndpointCredentialsPath "%CREDS_JSON%" -QmsEndpointServiceName "%PG_SERVICE%" -QmsEndpointLogPath "%LOG_FILE%" -QmsEndpointMaxWaitSeconds 15 >> "%LOG_FILE%" 2>&1
+    if errorlevel 1 (
+        echo [%date% %time%] WARN: HitzQMS PostgreSQL is not yet accepting connections after 15s pre-check. Express will start and continue bounded startup retries. Log: %LOG_FILE% and %PROGRAMDATA_DIR%\pg-install.log >> "%LOG_FILE%"
+    )
+)
+
+echo [%date% %time%] Starting HitzQMS backend on port %PORT%. ProgramData=%PROGRAMDATA_DIR% >> "%LOG_FILE%"
 "%EXE%" "%SERVER_JS%" >> "%LOG_FILE%" 2>&1
 echo [%date% %time%] Backend process exited with code %errorlevel%. Next attempt in !DELAY! seconds. >> "%LOG_FILE%"
 timeout /t !DELAY! /nobreak >nul

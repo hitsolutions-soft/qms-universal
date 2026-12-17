@@ -24,11 +24,11 @@ const GeneralSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMes
   // Compute authoritative server base URL for uploaded media assets
   const getMediaBaseUrl = () => {
     const base = getBaseUrl();
-    // If running under React dev server (port 3000), backend API/media is at port 5000
-    if (typeof window !== 'undefined' && window.location.port === '3000') {
-      return `${window.location.protocol}//${window.location.hostname}:5000`;
+    if (base) return base;
+    if (typeof window !== 'undefined' && window.location) {
+      return window.location.origin;
     }
-    return base || 'http://localhost:5000';
+    return 'http://localhost:5200';
   };
 
   const rawLogo = settings?.hospitalLogo || '';
@@ -51,12 +51,11 @@ const GeneralSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMes
       'image/jpeg',
       'image/jpg',
       'image/webp',
-      'image/gif',
-      'image/svg+xml'
+      'image/gif'
     ]);
     const mime = String(file.type || '').toLowerCase();
-    if (!allowedTypes.has(mime) && !mime.startsWith('image/')) {
-      setMessage('Please select a valid image file (PNG, SVG, JPG, WebP, or GIF)');
+    if (!allowedTypes.has(mime)) {
+      setMessage('Please select a valid raster image file (PNG, JPG, WebP, or GIF). SVG files are disabled for security.');
       setTimeout(() => setMessage(''), 4000);
       return;
     }
@@ -138,11 +137,8 @@ const GeneralSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMes
   };
 
   const languages = [
-    { code: 'en', label: 'English (US)' },
-    { code: 'ur', label: 'Urdu (اردو)' },
-    { code: 'ar', label: 'Arabic (العربية)' },
-    { code: 'fr', label: 'French (Français)' },
-    { code: 'es', label: 'Spanish (Español)' }
+    { code: 'en', label: 'English (LTR)' },
+    { code: 'ur', label: 'Urdu — اردو (RTL)' }
   ];
 
   // Wait time value synchronized between slider and number input
@@ -224,7 +220,7 @@ const GeneralSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMes
               className="settings-input-text"
               value={settings?.hospitalContact || settings?.phone || ''}
               onChange={(e) => onInputChange('hospitalContact', e.target.value)}
-              placeholder="Enter a helpline number (e.g. +92 51 111 254 254)"
+              placeholder="Enter a helpline number (e.g. +1 800 555 0199)"
             />
             <span className="settings-field-desc">
               Helpline or support number printed on queue tickets and help screens.
@@ -302,7 +298,7 @@ const GeneralSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMes
             </div>
             <div className="settings-card-titles">
               <h2 id="section-hospital-logo">Organization Logo</h2>
-              <p>Upload a high-resolution transparent PNG or SVG logo for screens and printed tokens.</p>
+              <p>Upload a high-resolution transparent PNG, JPG, or WebP logo for screens and printed tickets.</p>
             </div>
           </div>
 
@@ -323,7 +319,7 @@ const GeneralSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMes
               <input 
                 id="hospital-logo-file-input"
                 type="file" 
-                accept="image/jpeg,image/png,image/svg+xml,image/gif,image/webp" 
+                accept="image/jpeg,image/png,image/gif,image/webp" 
                 onChange={handleLogoUpload}
                 style={{ display: 'none' }}
                 disabled={logoUploading}
@@ -332,7 +328,7 @@ const GeneralSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMes
           </div>
 
           <div className="settings-logo-specs-text">
-            PNG, SVG, or JPG (max 5MB). Recommended size: 400 × 120px with transparent background.
+            PNG, JPG, WebP, or GIF (max 5MB). Recommended size: 400 × 120px with transparent background.
           </div>
 
           {/* Active Logo Display Box (When valid preview is loaded) */}
@@ -359,7 +355,7 @@ const GeneralSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMes
                     <span>{logoUploading ? 'Uploading...' : 'Replace Logo'}</span>
                     <input 
                       type="file" 
-                      accept="image/jpeg,image/png,image/svg+xml,image/gif,image/webp" 
+                      accept="image/jpeg,image/png,image/gif,image/webp" 
                       onChange={handleLogoUpload}
                       style={{ display: 'none' }}
                       disabled={logoUploading || logoDeleting}

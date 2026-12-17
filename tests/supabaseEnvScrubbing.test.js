@@ -524,10 +524,16 @@ function postJson(port, reqPath, body) {
   const publisher = require(path.join(repoRoot, 'backend', 'services', 'headOfficeSyncPublisher'));
   let stopCalls = 0;
   let startCalls = 0;
+  publisher.isConfigured = () => true;
   publisher.stop = () => { stopCalls += 1; };
   publisher.start = () => { startCalls += 1; };
   publisher.syncOnce = async () => ({ synced: 0 });
   publisher.checkConnectivity = async () => false;
+
+  const dal = require(path.join(repoRoot, 'backend', 'config', 'dal'));
+  const mockHoConfig = { enabled: true, autoSyncEnabled: true, pairingStatus: 'registered', syncIntervalSeconds: 5 };
+  dal.getHeadOfficeConfig = async () => ({ ...mockHoConfig });
+  dal.upsertHeadOfficeConfig = async (updates = {}) => Object.assign(mockHoConfig, updates);
 
   const syncRouter = require(path.join(repoRoot, 'backend', 'routes', 'sync'));
   const app = express();

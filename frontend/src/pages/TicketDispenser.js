@@ -15,11 +15,41 @@ import {
   makePrintRequestId
 } from "../utils/printRouting";
 import { printViaBrowserBridge, isBrowserBridgeAvailable, checkBridgeConnection } from "../utils/browserPrintBridge";
-import { Maximize2, Minimize2 } from "lucide-react";
+import {
+  Maximize2,
+  Minimize2,
+  MessageSquareHeart,
+  RefreshCw,
+  AlertTriangle,
+  Ban,
+  Printer,
+  Hand,
+  CheckCircle2,
+  RotateCw,
+  Users,
+  ArrowRight,
+  ArrowLeft,
+  Loader2,
+  Building2,
+  Info,
+  Receipt,
+  X,
+  Bell,
+  UserCheck,
+  ClipboardList,
+  IdCard,
+  Briefcase,
+  Headphones,
+  Globe
+} from "lucide-react";
+import { useTranslation, normalizeUiLanguage } from "../utils/i18n";
+import FeedbackDispenser from "./FeedbackDispenser";
 import "../styles/TicketDispenser.css";
 
 const TicketDispenserKiosk = () => {
   const { settings } = useSettings();
+  const [kioskLangOverride, setKioskLangOverride] = useState(null);
+  const { lang: kioskLang, isRtl, dir, t, resolveLocalizedName } = useTranslation(kioskLangOverride);
   const navigate = useNavigate();
   const params = useParams();
   const {
@@ -47,6 +77,7 @@ const TicketDispenserKiosk = () => {
   const [retryModalOpen, setRetryModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeDeptId, setActiveDeptId] = useState(null);
+  const [feedbackModeActive, setFeedbackModeActive] = useState(false);
   const autoDismissTimerRef = useRef(null);
 
   // Interaction & Debounce States
@@ -74,6 +105,8 @@ const TicketDispenserKiosk = () => {
   const offlineSinceRef = useRef(null);
   const generateNewTicketRef = useRef(null);
   const processedTestPrintIdsRef = useRef(new Map()); // requestId -> timestamp
+  const queueReloadTimerRef = useRef(null);
+  const deferredQueueReloadRef = useRef(false);
 
   // Extract dispenserId from params or hash route (e.g. /#/dispenser/DISP-01)
   const targetDispenserId =
@@ -420,7 +453,22 @@ const TicketDispenserKiosk = () => {
     };
 
     const handleQueueChange = () => {
-      loadDispenserData(false);
+      // Never trigger 6 parallel HTTP requests mid-print; debounce & defer while issuing a ticket
+      if (isIssuingRef.current) {
+        deferredQueueReloadRef.current = true;
+        return;
+      }
+      if (queueReloadTimerRef.current) {
+        clearTimeout(queueReloadTimerRef.current);
+      }
+      queueReloadTimerRef.current = setTimeout(() => {
+        queueReloadTimerRef.current = null;
+        if (!isIssuingRef.current) {
+          loadDispenserData(false);
+        } else {
+          deferredQueueReloadRef.current = true;
+        }
+      }, 450);
     };
 
     const handleResetAllTickets = () => {
@@ -668,6 +716,10 @@ const TicketDispenserKiosk = () => {
     ];
 
     return () => {
+      if (queueReloadTimerRef.current) {
+        clearTimeout(queueReloadTimerRef.current);
+        queueReloadTimerRef.current = null;
+      }
       unsubs.forEach((fn) => {
         if (typeof fn === "function") fn();
       });
@@ -849,50 +901,15 @@ const TicketDispenserKiosk = () => {
     }
   }, [currentDispenser]);
 
-  // Dynamic Medical Icon and Gradient Mapping
+  // Universal Service Department Icon and Gradient Mapping (offline-safe Lucide icons)
   const getDepartmentVisuals = (dept, index) => {
-    const name = (dept.name || "").toLowerCase();
-    const code = (dept.code || "").toLowerCase();
-
-    if (name.includes("emergency") || name.includes("trauma") || name.includes("casualty")) {
-      return { icon: "fa-ambulance", grad: "icon-grad-rose" };
-    }
-    if (name.includes("cardio") || name.includes("heart")) {
-      return { icon: "fa-heartbeat", grad: "icon-grad-rose" };
-    }
-    if (name.includes("pharmacy") || name.includes("medicine store") || code.includes("pharm")) {
-      return { icon: "fa-pills", grad: "icon-grad-emerald" };
-    }
-    if (name.includes("lab") || name.includes("diagnostic") || name.includes("blood") || name.includes("pathology")) {
-      return { icon: "fa-vial", grad: "icon-grad-cyan" };
-    }
-    if (name.includes("radio") || name.includes("x-ray") || name.includes("mri") || name.includes("ct")) {
-      return { icon: "fa-x-ray", grad: "icon-grad-purple" };
-    }
-    if (name.includes("ortho") || name.includes("bone") || name.includes("fracture")) {
-      return { icon: "fa-bone", grad: "icon-grad-amber" };
-    }
-    if (name.includes("dental") || name.includes("tooth") || name.includes("teeth")) {
-      return { icon: "fa-tooth", grad: "icon-grad-teal" };
-    }
-    if (name.includes("eye") || name.includes("ophthal")) {
-      return { icon: "fa-eye", grad: "icon-grad-indigo" };
-    }
-    if (name.includes("pediatric") || name.includes("child") || name.includes("baby")) {
-      return { icon: "fa-baby", grad: "icon-grad-amber" };
-    }
-    if (name.includes("ent") || name.includes("ear") || name.includes("throat")) {
-      return { icon: "fa-assistive-listening-systems", grad: "icon-grad-teal" };
-    }
-
-    // Default palette rotation
     const defaultIcons = [
-      "fa-concierge-bell",
-      "fa-user-tie",
-      "fa-clipboard-list",
-      "fa-id-card",
-      "fa-briefcase",
-      "fa-headset",
+      Bell,
+      UserCheck,
+      ClipboardList,
+      IdCard,
+      Briefcase,
+      Headphones,
     ];
     const defaultGrads = [
       "icon-grad-blue",
@@ -904,7 +921,7 @@ const TicketDispenserKiosk = () => {
     ];
 
     return {
-      icon: defaultIcons[index % defaultIcons.length],
+      IconComponent: defaultIcons[index % defaultIcons.length],
       grad: defaultGrads[index % defaultGrads.length],
     };
   };
@@ -1062,6 +1079,7 @@ const TicketDispenserKiosk = () => {
         ticketId: ticket.id || ticket._id,
         ticketNumber: generatedTicketNumber,
         printToken: res.printToken || null,
+        trackingUrl: res.trackingUrl || ticket.trackingUrl || null,
         departmentName: department.name,
         departmentPrefix: department.prefix || "A",
         waitingCount: department.waitingCount !== undefined ? department.waitingCount : (ticket.positionInQueue || 0),
@@ -1081,10 +1099,21 @@ const TicketDispenserKiosk = () => {
       // Retain ticket for safe reprint
       setRetainedTicket(ticketInfo);
 
-      // Trigger silent thermal print job
+      // Trigger silent thermal print job with bounded client safety timeout (never hang on "Printing…")
       const printEnabled = currentDispenser?.settings?.printEnabled !== false;
       if (printEnabled) {
-        const printResult = await submitPrintJob(ticketInfo, false);
+        const printResult = await Promise.race([
+          submitPrintJob(ticketInfo, false),
+          new Promise((resolve) =>
+            setTimeout(() => resolve({
+              success: false,
+              submitted: false,
+              isUncertain: true,
+              code: 'PRINT_TIMEOUT',
+              error: 'Receipt printing timed out waiting for printer spooler.'
+            }), 18000)
+          )
+        ]);
         if (printResult.success) {
           // Non-blocking indicator: "Please collect your ticket."
           setKioskStatus({
@@ -1149,6 +1178,7 @@ const TicketDispenserKiosk = () => {
               ticketId: recTicket.id || recTicket._id,
               ticketNumber: recTicket.ticketNumber || recTicket.ticket_number,
               printToken: recovered.printToken,
+              trackingUrl: recovered.trackingUrl || recTicket.trackingUrl || null,
               departmentName: department.name,
               departmentPrefix: department.prefix || "A",
               waitingCount: department.waitingCount !== undefined ? department.waitingCount : (recTicket.positionInQueue || 0),
@@ -1250,6 +1280,14 @@ const TicketDispenserKiosk = () => {
         return next;
       });
       printQueueRef.current.delete(departmentId);
+      if (deferredQueueReloadRef.current) {
+        deferredQueueReloadRef.current = false;
+        if (queueReloadTimerRef.current) clearTimeout(queueReloadTimerRef.current);
+        queueReloadTimerRef.current = setTimeout(() => {
+          queueReloadTimerRef.current = null;
+          loadDispenserData(false);
+        }, 300);
+      }
     }
   };
   generateNewTicketRef.current = generateNewTicket;
@@ -1431,6 +1469,7 @@ const TicketDispenserKiosk = () => {
       const payload = {
         ticketId: ticketInfo.ticketId,
         printToken: ticketInfo.printToken,
+        trackingUrl: ticketInfo.trackingUrl || undefined,
         printRequestId,
         ticketNumber: ticketInfo.ticketNumber,
         departmentName: ticketInfo.departmentName,
@@ -1531,6 +1570,7 @@ const TicketDispenserKiosk = () => {
 
           // 3. Record the final result (submitted only when Electron reports submission evidence)
           await completePrintJob(trackedJobId, {
+            printToken: payload.printToken,
             status: localRes && localRes.submitted ? 'submitted' : (localRes?.isUncertain ? 'uncertain' : 'failed'),
             printerName: localRes?.printerName || preflight.printerName || printCfg.printerName || null,
             uniqueDocId: localRes?.uniqueDocId || payload.uniqueDocId,
@@ -1916,11 +1956,22 @@ const TicketDispenserKiosk = () => {
     );
   }
 
+  // Dispenser Feedback Operating Mode (accessible directly from every dispenser)
+  if (feedbackModeActive) {
+    return (
+      <FeedbackDispenser
+        mode="kiosk"
+        dispenserIdOverride={currentDispenser?.dispenserId || targetDispenserId || null}
+        onReturnToTickets={() => setFeedbackModeActive(false)}
+      />
+    );
+  }
+
   const deptCount = departmentsList.length;
   const gridClass = getGridClass(deptCount);
 
   return (
-    <div className="ticket-dispenser-kiosk-root">
+    <div className={`ticket-dispenser-kiosk-root ${isRtl ? "dispenser-rtl" : ""}`} dir={dir}>
       {/* 1. Compact Enterprise Header */}
       <header className="dispenser-kiosk-header">
         <div className="dispenser-header-branding">
@@ -1928,13 +1979,42 @@ const TicketDispenserKiosk = () => {
             className="qms-org-brand--dispenser"
             nameAs="h1"
             nameClassName="dispenser-hospital-title"
-            subtitle={safeStr(organizationTagline || welcomeMessage, "SELF SERVICE TICKET DISPENSER")}
+            subtitle={safeStr(organizationTagline || welcomeMessage, t("dispenser.title"))}
             subtitleClassName="dispenser-kiosk-tagline"
             settings={settings}
           />
         </div>
 
         <div className="dispenser-header-controls">
+          {/* Bilingual EN / اردو Switcher */}
+          <button
+            type="button"
+            id="btn-dispenser-language-toggle"
+            className="dispenser-fullscreen-btn"
+            style={{ width: "auto", padding: "0 14px", gap: "6px", fontWeight: 700, fontSize: "0.9rem" }}
+            onClick={() => setKioskLangOverride(normalizeUiLanguage(kioskLang) === "ur" ? "en" : "ur")}
+            title={t("app.language")}
+            aria-label={t("app.language")}
+          >
+            <Globe size={16} aria-hidden="true" />
+            <span>{kioskLang === "ur" ? "English" : "اردو"}</span>
+          </button>
+
+          {/* Direct Feedback Mode Access (supported on every dispenser) */}
+          <button
+            type="button"
+            id="btn-dispenser-feedback-mode"
+            className="dispenser-feedback-mode-btn"
+            onClick={() => setFeedbackModeActive(true)}
+            disabled={dispenserDisabled || isSubmitting}
+            title="Switch to Feedback Mode"
+            aria-label="Give Feedback"
+          >
+            <MessageSquareHeart size={18} aria-hidden="true" />
+            <span>Give Feedback</span>
+            <span className="dispenser-feedback-ur" lang="ur">رائے دیں</span>
+          </button>
+
           {/* Fullscreen Toggle Button */}
           <button
             type="button"
@@ -1979,32 +2059,28 @@ const TicketDispenserKiosk = () => {
       {/* 2. Reconnecting / Offline / Disabled Warning Banners */}
       {connectionStatus === "reconnecting" && (
         <div className="dispenser-warning-banner offline-banner" role="status" aria-live="polite">
-          <i className="fas fa-sync-alt fa-spin"></i>
-          <span>RECONNECTING — Restoring link to server. Do not tap again if a department is already held.</span>
+          <RefreshCw size={18} className="spin" aria-hidden="true" />
+          <span>{t("dispenser.offlineBanner")}</span>
         </div>
       )}
 
       {connectionStatus === "offline" && (
         <div className="dispenser-warning-banner offline-banner" role="status" aria-live="polite">
-          <i className="fas fa-exclamation-triangle"></i>
-          <span>
-            {typeof navigator !== "undefined" && !navigator.onLine
-              ? "NETWORK UNAVAILABLE — Device network lost. Waiting for recovery…"
-              : "SERVER UNAVAILABLE — Connection to Main Server lost. Reconnecting automatically…"}
-          </span>
+          <AlertTriangle size={18} aria-hidden="true" />
+          <span>{t("dispenser.offlineBanner")}</span>
         </div>
       )}
 
       {dispenserDisabled && connectionStatus === "online" && (
         <div className="dispenser-warning-banner disabled-banner">
-          <i className="fas fa-ban"></i>
+          <Ban size={18} aria-hidden="true" />
           <span>{disabledMessage || "TICKET DISPENSER DISABLED BY ADMINISTRATOR — Please visit reception."}</span>
         </div>
       )}
 
       {printerSetupWarning && connectionStatus === "online" && !dispenserDisabled && (
         <div className="dispenser-warning-banner printer-setup-banner" role="status" style={{ backgroundColor: "#fef3c7", color: "#92400e", borderColor: "#f59e0b" }}>
-          <i className="fas fa-print"></i>
+          <Printer size={18} aria-hidden="true" />
           <span>{printerSetupWarning}</span>
         </div>
       )}
@@ -2013,32 +2089,38 @@ const TicketDispenserKiosk = () => {
       <section className="dispenser-hero-bar">
         <div className="dispenser-hero-text-group">
           <h2 className="dispenser-hero-title">
-            <span className="title-accent">PLEASE SELECT</span> YOUR DEPARTMENT
+            {isRtl ? (
+              <span>{t("dispenser.welcome")}</span>
+            ) : (
+              <>
+                <span className="title-accent">PLEASE SELECT</span> YOUR DEPARTMENT
+              </>
+            )}
           </h2>
           <span className="dispenser-hero-subtitle">
-            {safeStr(welcomeSubtitle, "Touch your desired department below to generate your queue token")}
+            {isRtl ? t("dispenser.instruction") : safeStr(welcomeSubtitle, t("dispenser.instruction"))}
           </span>
         </div>
 
         {/* Dynamic Non-Blocking Status Pill or Default Touch Instruction */}
         {!kioskStatus && (
           <div className="dispenser-instructions-pill">
-            <i className="fas fa-hand-pointer"></i>
-            <span>Touch any department card to issue your ticket</span>
+            <Hand size={18} aria-hidden="true" />
+            <span>{t("dispenser.instruction")}</span>
           </div>
         )}
 
         {kioskStatus && kioskStatus.type === "printing" && (
           <div className="dispenser-nonblocking-status status-printing" role="status">
             <span className="kiosk-spinner"></span>
-            <span className="status-text">{kioskStatus.message || "Printing…"}</span>
+            <span className="status-text">{isRtl ? t("dispenser.printing") : (kioskStatus.message || t("dispenser.printing"))}</span>
           </div>
         )}
 
         {kioskStatus && kioskStatus.type === "collect" && (
           <div className="dispenser-nonblocking-status status-collect" role="status">
-            <i className="fas fa-check-circle"></i>
-            <span className="status-text">Please collect your ticket.</span>
+            <CheckCircle2 size={18} aria-hidden="true" />
+            <span className="status-text">{t("dispenser.collectReceipt")}</span>
             {kioskStatus.ticketNumber && (
               <span className="status-ticket-badge">#{kioskStatus.ticketNumber}</span>
             )}
@@ -2048,7 +2130,7 @@ const TicketDispenserKiosk = () => {
         {kioskStatus && (kioskStatus.type === "error" || kioskStatus.type === "uncertain") && (
           <div className={`dispenser-nonblocking-status ${kioskStatus.type === "uncertain" ? "status-uncertain" : "status-error"}`} role="alert">
             <div className="status-error-info">
-              <i className="fas fa-exclamation-triangle"></i>
+              <AlertTriangle size={18} aria-hidden="true" />
               <span className="status-error-msg">{kioskStatus.message}</span>
             </div>
             <div className="status-actions">
@@ -2059,8 +2141,8 @@ const TicketDispenserKiosk = () => {
                   onClick={handleRetryPrint}
                   disabled={isReprinting}
                 >
-                  <i className={`fas ${isReprinting ? "fa-spinner fa-spin" : "fa-redo"}`}></i>
-                  <span>{isReprinting ? "Reprinting…" : `Retry Print (#${kioskStatus.ticketNumber})`}</span>
+                  {isReprinting ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <RotateCw size={16} aria-hidden="true" />}
+                  <span>{isReprinting ? t("dispenser.printing") : `${t("dispenser.reprint")} (#${kioskStatus.ticketNumber})`}</span>
                 </button>
               )}
               <button
@@ -2068,7 +2150,7 @@ const TicketDispenserKiosk = () => {
                 className="btn-status-dismiss"
                 onClick={handleDismissStatus}
               >
-                Dismiss
+                {t("common.close")}
               </button>
             </div>
           </div>
@@ -2081,7 +2163,7 @@ const TicketDispenserKiosk = () => {
           {departmentsList && departmentsList.length > 0 ? (
             departmentsList.map((dept, idx) => {
               const deptId = dept._id || dept.id;
-              const { icon, grad } = getDepartmentVisuals(dept, idx);
+              const { IconComponent, grad } = getDepartmentVisuals(dept, idx);
               const isProcessing = Boolean(printingStates[deptId]);
               const isOtherLocked = Boolean(isSubmitting && activeDeptId !== deptId);
               const seriesLabel = `${dept.prefix || "A"}-Series`;
@@ -2095,41 +2177,49 @@ const TicketDispenserKiosk = () => {
                     dispenserDisabled || isOtherLocked ? "card-disabled" : ""
                   } ${isProcessing ? "card-generating" : ""}`}
                   onClick={() => !isSubmitting && generateNewTicket(dept)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if ((e.key === "Enter" || e.key === " ") && !isSubmitting) {
+                      e.preventDefault();
+                      generateNewTicket(dept);
+                    }
+                  }}
                 >
                   {/* Card Top Row */}
                   <div className="card-top-row">
                     <div className={`dept-icon-badge ${grad}`}>
-                      <i className={`fas ${icon}`}></i>
+                      <IconComponent size={24} aria-hidden="true" />
                     </div>
                     <span className="dept-prefix-badge">{seriesLabel}</span>
                   </div>
 
                   {/* Card Middle: Department Name */}
                   <div className="card-mid-section">
-                    <h3 className="dept-card-name">{safeStr(dept.name)}</h3>
+                    <h3 className="dept-card-name">{safeStr(resolveLocalizedName(dept))}</h3>
                     <span className="dept-card-sub">
-                      {dept.code ? dept.code : "Department"} • ~{estWait}m wait
+                      {dept.code ? dept.code : t("dispenser.department")} • ~{estWait}m
                     </span>
                   </div>
 
                   {/* Card Bottom: Queue Status & Touch Indicator */}
                   <div className="card-bottom-row">
                     <span className="dept-waiting-badge">
-                      <i className="fas fa-users"></i>
-                      <span>{waitingPatients} Waiting</span>
+                      <Users size={15} aria-hidden="true" />
+                      <span>{t("dispenser.waitingCount", { count: waitingPatients })}</span>
                     </span>
 
                     <span className="dept-action-prompt">
-                      <span>GET TICKET</span>
-                      <i className="fas fa-arrow-right"></i>
+                      <span>{isRtl ? t("dispenser.newTicket") : "GET TICKET"}</span>
+                      {isRtl ? <ArrowLeft size={16} aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />}
                     </span>
                   </div>
 
                   {/* Localized Generating Overlay */}
                   {isProcessing && (
                     <div className="card-generating-overlay">
-                      <i className="fas fa-spinner fa-spin"></i>
-                      <span>Printing…</span>
+                      <Loader2 size={24} className="spin" aria-hidden="true" />
+                      <span>{t("dispenser.printing")}</span>
                     </div>
                   )}
                 </div>
@@ -2147,9 +2237,9 @@ const TicketDispenserKiosk = () => {
                 gap: "12px",
               }}
             >
-              <i className="fas fa-building" style={{ fontSize: "3rem" }}></i>
+              <Building2 size={48} aria-hidden="true" />
               <p style={{ fontSize: "1.1rem", fontWeight: "600" }}>
-                No active departments configured for this dispenser
+                {t("dispenser.noDepartments")}
               </p>
             </div>
           )}
@@ -2159,11 +2249,11 @@ const TicketDispenserKiosk = () => {
       {/* 5. Clean Kiosk Footer */}
       <footer className="dispenser-kiosk-footer">
         <div className="footer-support-text">
-          <i className="fas fa-info-circle"></i>
-          <span>Need Assistance? Please speak with our Information Desk or Help Staff.</span>
+          <Info size={16} aria-hidden="true" />
+          <span>{t("dispenser.scanQrHint")}</span>
         </div>
         <div className="footer-copyright">
-          <span>{safeStr(hospitalTitle, "Queue Management System")}</span>
+          <span>{safeStr(hospitalTitle, t("app.title"))}</span>
         </div>
       </footer>
 
@@ -2173,7 +2263,7 @@ const TicketDispenserKiosk = () => {
           <div className="dispenser-modal-card">
             <div className="dispenser-modal-header">
               <div className="dispenser-modal-icon">
-                <i className="fas fa-print"></i>
+                <Printer size={22} aria-hidden="true" />
               </div>
               <h3 id="retry-modal-title" className="dispenser-modal-title">
                 Reprint Verification — Ticket #{retainedTicket?.ticketNumber || kioskStatus?.ticketNumber}
@@ -2194,7 +2284,7 @@ const TicketDispenserKiosk = () => {
                 onClick={() => handleExecuteReprintWithDecision('operator_confirmed_no_receipt')}
                 disabled={isReprinting}
               >
-                <i className="fas fa-check-circle"></i>
+                <CheckCircle2 size={16} aria-hidden="true" />
                 <span>I Checked the Tray — No Ticket Printed (Reprint)</span>
               </button>
               <button
@@ -2203,7 +2293,7 @@ const TicketDispenserKiosk = () => {
                 onClick={() => handleExecuteReprintWithDecision('operator_confirmed_receipt_printed')}
                 disabled={isReprinting}
               >
-                <i className="fas fa-receipt"></i>
+                <Receipt size={16} aria-hidden="true" />
                 <span>Ticket Was Already Printed in Tray (Resolve)</span>
               </button>
               <button
@@ -2212,8 +2302,8 @@ const TicketDispenserKiosk = () => {
                 onClick={() => setRetryModalOpen(false)}
                 disabled={isReprinting}
               >
-                <i className="fas fa-times"></i>
-                <span>Cancel</span>
+                <X size={16} aria-hidden="true" />
+                <span>{t("common.cancel")}</span>
               </button>
             </div>
           </div>

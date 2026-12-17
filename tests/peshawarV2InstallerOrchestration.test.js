@@ -1,5 +1,5 @@
 /**
- * HitzQMS Version 2.0.0 — installer orchestration & identity static gates.
+ * HitzQMS Version 2.0.1 — installer orchestration & identity static gates.
  * Does NOT modify C:\ProgramData\HospitalQMS pgdata / credentials.
  */
 const fs = require('fs');
@@ -26,9 +26,9 @@ function read(rel) {
   return fs.readFileSync(path.join(root, rel), 'utf8');
 }
 
-test('package identity is 2.0.0 / Version 2 / dist-installer-v2', () => {
+test('package identity is 2.0.1 / Version 2 / dist-installer-v2', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.strictEqual(pkg.version, '2.0.0');
+  assert.strictEqual(pkg.version, '2.0.1');
   assert.strictEqual(pkg.displayVersion, 'Version 2');
   assert.strictEqual(pkg.build.directories.output, 'dist-installer-v2');
   assert.ok(pkg.build.nsis.artifactName.includes('v${version}'));
@@ -82,7 +82,7 @@ test('installer detects LAN address and starts the existing PostgreSQL service',
   assert.ok(endpoint.includes('function Get-QmsLanIPv4'));
   assert.ok(endpoint.includes('function Invoke-QmsPostgresReady'));
   assert.ok(endpoint.includes('Start-Service'));
-  assert.ok(endpoint.includes('5433') && endpoint.includes('5445'));
+  assert.ok((endpoint.includes('5435') || endpoint.includes('5433')) && endpoint.includes('5445'));
   assert.ok(bat.includes('qms-endpoint.ps1'));
   assert.ok(pg.includes('Get-QmsLanIPv4'));
   assert.ok(pg.includes('serverIP'));
@@ -113,10 +113,11 @@ test('build v2 script enforces exclusive lock and SHA-256 manifest', () => {
 });
 
 test('frontend/about surfaces Version 2', () => {
-  const settings = read('frontend/src/components/SystemSettings.js');
-  assert.ok(settings.includes('Version 2'));
+  const maint = read('frontend/src/components/settings/tabs/MaintenanceSettings.js');
+  const versionJson = JSON.parse(read('frontend/src/version.json'));
+  assert.ok(maint.includes('versionData.displayVersion') && versionJson.displayVersion === 'Version 2');
   const setup = read('frontend/src/components/InitialSetup.js');
-  assert.ok(setup.includes("softwareVersion: '2.0.0'"));
+  assert.ok(setup.includes("softwareVersion: '2.0.1'"));
 });
 
 test('universal installer still offers all five modes', () => {

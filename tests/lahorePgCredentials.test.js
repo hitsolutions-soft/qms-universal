@@ -113,7 +113,7 @@ run('missing Lahore credentials stay missing when only Branch 1 credentials exis
   assert.strictEqual(loaded, null);
   assert.match(localPgPool._credentialDiagnostic, /No PostgreSQL credentials found/);
   assert.match(localPgPool._credentialDiagnostic, /HospitalQMS-IBCC-Lahore/);
-  assert.match(localPgPool._credentialDiagnostic, /Supabase settings cannot/);
+  assert.match(localPgPool._credentialDiagnostic, /Cloud settings cannot create local PostgreSQL credentials/);
 });
 
 run('development database name is refused', () => {
@@ -126,7 +126,8 @@ run('development database name is refused', () => {
   );
   assert.throws(
     () => localPgPool._loadCredentials({ ...productEnv, ALLUSERSPROFILE: foreignRoot }),
-    /will not attach to a development or other-branch database/
+    (err) => err && err.code === 'QMS_LAHORE_FOREIGN_DATABASE'
+      && /Refusing development database "hospital_qms_lahore_dev".*Production HitzQMS will not attach to a development database/.test(err.message)
   );
 });
 

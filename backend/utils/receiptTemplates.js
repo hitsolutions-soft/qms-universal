@@ -139,18 +139,23 @@ try {
 function generateQrSvgSync(text, sizePx = 140) {
   if (!text || !qrcodeLib) return '';
   try {
-    const qr = qrcodeLib.create(text, { errorCorrectionLevel: 'M', margin: 1 });
-    const count = qr.modules.size;
-    const cellSize = (sizePx / count).toFixed(2);
-    let rects = '';
-    for (let r = 0; r < count; r++) {
-      for (let c = 0; c < count; c++) {
+    const qr = qrcodeLib.create(text, { errorCorrectionLevel: 'M' });
+    const moduleCount = qr.modules.size;
+    const quietZone = 2; // Quiet zone modules for crisp 203dpi thermal scanning
+    const totalModules = moduleCount + quietZone * 2;
+    const cellSize = sizePx / totalModules;
+    const cellStr = cellSize.toFixed(3);
+    let rects = `<rect x="0" y="0" width="${sizePx}" height="${sizePx}" fill="#fff" />`;
+    for (let r = 0; r < moduleCount; r++) {
+      for (let c = 0; c < moduleCount; c++) {
         if (qr.modules.get(r, c)) {
-          rects += `<rect x="${(c * cellSize).toFixed(2)}" y="${(r * cellSize).toFixed(2)}" width="${cellSize}" height="${cellSize}" fill="#000" />`;
+          const x = ((c + quietZone) * cellSize).toFixed(3);
+          const y = ((r + quietZone) * cellSize).toFixed(3);
+          rects += `<rect x="${x}" y="${y}" width="${cellStr}" height="${cellStr}" fill="#000" />`;
         }
       }
     }
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sizePx} ${sizePx}" width="${sizePx}" height="${sizePx}" class="qr-code-svg">${rects}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sizePx} ${sizePx}" width="${sizePx}" height="${sizePx}" shape-rendering="crispEdges" class="qr-code-svg">${rects}</svg>`;
   } catch (_) {
     return '';
   }
@@ -286,6 +291,9 @@ function validateReceiptCustomization(input = {}) {
   }
   if (typeof c.showWaitingInfo === 'boolean') {
     validated.showWaitingInfo = c.showWaitingInfo;
+  }
+  if (typeof c.showQrTracking === 'boolean') {
+    validated.showQrTracking = c.showQrTracking;
   }
 
   const printable = Number(c.printableWidthMm);
@@ -431,7 +439,7 @@ function createReceiptHtml(ticketData = {}, options = {}) {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  @page { size: ${paperWidth} auto; margin: 0; }
+  @page { size: portrait; margin: 0; }
   .ticket {
     width: ${printableMm}mm;
     margin: 2mm 0 2mm ${spareMm+offsetMm}mm;

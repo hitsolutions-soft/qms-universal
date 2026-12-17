@@ -1,0 +1,35 @@
+{
+  "Updater": {
+    "ProductId": "com.hitzqms.universal",
+    "UpdateChannel": "stable",
+    "UpdaterVersion": "1.0.0",
+    "UpdaterRootDirectory": "C:\\ProgramData\\HitzQMS\\updater",
+    "QmsProgramDataDirectory": "C:\\ProgramData\\HitzQMS",
+    "PollingIntervalMinutes": 60,
+    "PollingJitterRatio": 0.2,
+    "InitialStartupDelaySeconds": 45,
+    "EnforceSystemIdentity": true,
+    "UseMockHttpServices": false,
+    "RequireCompletePostgreSqlBackup": true,
+    "BackupTimeoutSeconds": 300,
+    "UpdateApiBaseUrl": "https://REPLACE-WITH-APPROVED-PROJECT-REF.supabase.co",
+    "LocalBackendBaseUrl": "http://127.0.0.1:5200",
+    "PostgreSqlServiceName": "HitzQMS-PostgreSQL",
+    "PostgreSqlHost": "127.0.0.1",
+    "PostgreSqlPort": 5435,
+    "MaxPackageSizeBytes": 1073741824,
+    "RetainedInstallerCount": 2,
+    "RetainedBackupCount": 5,
+    "InstallerTimeoutSeconds": 600,
+    "HealthCheckTimeoutSeconds": 90,
+    "PinnedEd25519PublicKeys": {
+      "release-key-prod-2026-v1": "REPLACE_WITH_32_BYTE_BASE64_PUBLIC_KEY_FROM_OFFLINE_CEREMONY"
+    },
+    "MaintenanceWindow": {
+      "StartHourLocal": 1,
+      "EndHourLocal": 5,
+      "AllowedDays": [],
+      "FailClosedWhenQueueStatusUnknown": true
+    }
+  }
+}

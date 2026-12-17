@@ -6,7 +6,7 @@
 .DESCRIPTION
   Runs named installation stages with timeouts, stage markers, and redacted logs.
   Never deletes pgdata, credentials, media, or backups.
-  Exit codes: 0 success; 11-29 stage failures (mapped for NSIS); 30 cancel/preflight; 32 ownership refuse.
+  Exit codes: 0 success; 11-29 stage failures (mapped for NSIS); 30 cancel/preflight; 32 ownership refuse; 33 schema downgrade refuse.
 #>
 [CmdletBinding()]
 param(
@@ -16,20 +16,23 @@ param(
   [string]$InstallAction = '',
   [string]$InstallRole = '',
   [string]$LocalWorkstation = '0',
-  [string]$InstallerVersion = '2.0.0',
+  [string]$InstallerVersion = '2.0.1',
   [string]$BackendUser = '',
   [string]$PgBinDir = '',
-  [string]$MigrationsDir = ''
+  [string]$MigrationsDir = '',
+  [string]$ProgramDataDir = '',
+  [switch]$AllowUnverifiedBackup
 )
 
 $ErrorActionPreference = 'Stop'
 
-# IBCC Lahore product isolation (never Branch 1 / Peshawar HospitalQMS)
-$script:LahoreProgramData = 'C:\ProgramData\HospitalQMS-IBCC-Lahore'
-$script:LahorePgService = 'HospitalQMS-IBCC-Lahore-PostgreSQL'
-$script:LahoreBackendTask = 'HospitalQMS-IBCC-Lahore-Backend'
-$script:LahoreHttpPort = 5200
-$script:LahoreDbPort = 5435
+# HitzQMS Universal product directories and service names
+$script:UniversalProgramData = if ($ProgramDataDir) { $ProgramDataDir } else { 'C:\ProgramData\HitzQMS' }
+$script:UniversalPgService = 'HitzQMS-PostgreSQL'
+$script:UniversalBackendTask = 'HitzQMS-Backend'
+$script:UniversalUpdaterService = 'HitzQMS-Updater'
+$script:UniversalHttpPort = 5200
+$script:UniversalDbPort = 5435
 function Redact-Secrets([string]$text) {
   if (-not $text) { return $text }
   $s = $text -replace '(?i)(password\s*[:=]\s*)[^\s,;]+', '$1[REDACTED]'
@@ -42,8 +45,8 @@ function Redact-Secrets([string]$text) {
 
 function Resolve-LogRoot {
   $candidates = @(
+    (Join-Path $script:UniversalProgramData 'InstallerLogs'),
     (Join-Path $env:ProgramData 'HitzQMS\InstallerLogs'),
-    (Join-Path $env:ProgramData 'HospitalQMS-IBCC-Lahore\InstallerLogs'),
     (Join-Path $env:TEMP 'HitzQMS-InstallerLogs')
   )
   foreach ($c in $candidates) {
@@ -65,7 +68,7 @@ $script:RunId = (Get-Date).ToString('yyyyMMdd-HHmmss')
 $script:LogFile = Join-Path $script:LogRoot ("install-v2-{0}.log" -f $script:RunId)
 $script:StageFile = Join-Path $script:LogRoot 'current-stage.txt'
 $script:ReportFile = Join-Path $script:LogRoot ("install-report-{0}.json" -f $script:RunId)
-$script:LegacyStageFile = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\last-install-stage.txt'
+$script:LegacyStageFile = Join-Path $script:UniversalProgramData 'last-install-stage.txt'
 $script:StageResults = [System.Collections.Generic.List[object]]::new()
 
 function Write-InstallLog([string]$Message, [string]$Level = 'INFO') {
@@ -204,9 +207,9 @@ function Ensure-StandardUserAcl([string]$RuntimePath, [string]$ParentDir) {
       & icacls.exe "$ParentDir" /grant "BUILTIN\Users:(OI)(CI)(RX)" "*S-1-5-32-545:(OI)(CI)(RX)" 2>&1 | Out-Null
     }
     if (Test-Path $RuntimePath) {
-      & icacls.exe "$RuntimePath" /grant "BUILTIN\Users:(M)" "*S-1-5-32-545:(M)" 2>&1 | Out-Null
+      & icacls.exe "$RuntimePath" /grant:r "SYSTEM:(F)" "Administrators:(F)" "BUILTIN\Users:(R)" "*S-1-5-32-545:(R)" 2>&1 | Out-Null
     }
-    Write-InstallLog "Standard user Modify ACL ensured on $RuntimePath"
+    Write-InstallLog "Standard user Read-Only ACL ensured on $RuntimePath"
   } catch {
     Write-InstallLog "Warning ensuring standard user ACL: $_" 'WARN'
   }
@@ -231,7 +234,8 @@ foreach ($c in @(
 $backupScript = $null
 foreach ($c in @(
   (Join-Path $InstallDir 'resources\installer\postgresql\backup-before-upgrade.ps1'),
-  (Join-Path $InstallDir 'resources\app\installer\postgresql\backup-before-upgrade.ps1')
+  (Join-Path $InstallDir 'resources\app\installer\postgresql\backup-before-upgrade.ps1'),
+  (Join-Path $InstallDir 'installer\postgresql\backup-before-upgrade.ps1')
 )) { if (Test-Path -LiteralPath $c) { $backupScript = $c; break } }
 
 $backendScript = $null
@@ -245,6 +249,13 @@ foreach ($c in @(
   (Join-Path $InstallDir 'resources\video-tools\provision-video-tools.ps1'),
   (Join-Path $InstallDir 'resources\app\installer\video-tools\provision-video-tools.ps1')
 )) { if (Test-Path -LiteralPath $c) { $videoScript = $c; break } }
+
+$updaterScript = $null
+foreach ($c in @(
+  (Join-Path $InstallDir 'resources\installer\updater\install-updater-service.ps1'),
+  (Join-Path $InstallDir 'resources\app\installer\updater\install-updater-service.ps1'),
+  (Join-Path $InstallDir 'installer\updater\install-updater-service.ps1')
+)) { if (Test-Path -LiteralPath $c) { $updaterScript = $c; break } }
 
 $enableLocalScript = Join-Path $PSScriptRoot 'enable-local-workstation.ps1'
 if (-not (Test-Path -LiteralPath $enableLocalScript)) {
@@ -291,10 +302,10 @@ try {
 if ($InstallRole -eq 'client') {
   Set-CurrentStage 'Stage 2: Workstation mode configuration'
   try {
-    if (Test-Path (Join-Path $script:LahoreProgramData 'pgdata\PG_VERSION')) {
+    if (Test-Path (Join-Path $script:UniversalProgramData 'pgdata\PG_VERSION')) {
       throw 'Main Server pgdata present; refusing workstation-only install on this PC'
     }
-    $pd = $script:LahoreProgramData
+    $pd = $script:UniversalProgramData
     if (-not (Test-Path $pd)) { New-Item -ItemType Directory -Force -Path $pd | Out-Null }
     Set-Content -LiteralPath (Join-Path $pd 'installation-mode.txt') -Value 'client' -Encoding ASCII -Force
     $rt = Join-Path $pd 'qms-runtime.json'
@@ -322,14 +333,97 @@ if ($InstallRole -eq 'client') {
 # Server path safety
 # ---------------------------------------------------------------------------
 Set-CurrentStage 'Stage 2: Existing installation detection'
-$hasPg = Test-Path (Join-Path $script:LahoreProgramData 'pgdata\PG_VERSION')
+$hasPg = Test-Path (Join-Path $script:UniversalProgramData 'pgdata\PG_VERSION')
 if ($InstallAction -eq 'fresh_server' -and $hasPg) {
   Fail-Stage 'Stage 2: Existing installation detection' 12 'Refusing Fresh Main Server: pgdata already exists. Choose Upgrade. Data preserved.'
+}
+
+# Schema-aware downgrade protection (Stage 2b): refuse installing an older build whose
+# MigrationsDir does not support the database's highest applied migration.
+if ($hasPg -and $MigrationsDir -and (Test-Path -LiteralPath $MigrationsDir)) {
+  $supportedMigs = @(Get-ChildItem -Path $MigrationsDir -Filter '*.sql' -ErrorAction SilentlyContinue | Where-Object {
+    $_.Name -notmatch '^rollback_' -and $_.Name -notmatch '_rollback' -and $_.Name -notmatch 'preflight'
+  })
+  $maxSupportedNum = 0
+  $maxSupportedFile = ''
+  $supportedSet = @{}
+  foreach ($mf in $supportedMigs) {
+    $supportedSet[$mf.Name] = $true
+    if ($mf.Name -match '^(\d+)_') {
+      $n = [int]$Matches[1]
+      if ($n -gt $maxSupportedNum -or ($n -eq $maxSupportedNum -and $mf.Name -gt $maxSupportedFile)) {
+        $maxSupportedNum = $n
+        $maxSupportedFile = $mf.Name
+      }
+    }
+  }
+
+  $dbHighestNum = 0
+  $dbHighestFile = ''
+  $dbUnknown = @()
+  $dbSource = ''
+
+  $psqlCandidate = if ($PgBinDir) { Join-Path $PgBinDir 'psql.exe' } else { '' }
+  $credsFile = Join-Path $script:UniversalProgramData 'credentials.json'
+  if ($psqlCandidate -and (Test-Path -LiteralPath $psqlCandidate) -and (Test-Path -LiteralPath $credsFile)) {
+    $prevPass = $env:PGPASSWORD
+    $prevTimeout = $env:PGCONNECT_TIMEOUT
+    try {
+      $creds = Get-Content -LiteralPath $credsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+      $dbHost = if ($creds.host) { [string]$creds.host } else { '127.0.0.1' }
+      $dbPort = if ($creds.port) { [int]$creds.port } else { $script:UniversalDbPort }
+      $dbName = if ($creds.database) { [string]$creds.database } else { 'hospital_qms' }
+      $dbUser = if ($creds.user) { [string]$creds.user } else { 'qms_app' }
+      $env:PGPASSWORD = if ($creds.password) { [string]$creds.password } else { '' }
+      $env:PGCONNECT_TIMEOUT = '3'
+      $appliedLines = & $psqlCandidate -q -t -A -h $dbHost -p $dbPort -U $dbUser -d $dbName -c "SELECT filename FROM public.schema_migrations ORDER BY filename;" 2>$null
+      if ($LASTEXITCODE -eq 0 -and $appliedLines) {
+        $dbSource = 'postgresql:schema_migrations'
+        foreach ($line in $appliedLines) {
+          $fn = ([string]$line).Trim()
+          if (-not $fn) { continue }
+          $n = 0
+          if ($fn -match '^(\d+)_') { $n = [int]$Matches[1] }
+          if ($n -gt $dbHighestNum -or ($n -eq $dbHighestNum -and $fn -gt $dbHighestFile)) {
+            $dbHighestNum = $n
+            $dbHighestFile = $fn
+          }
+          if (-not $supportedSet.ContainsKey($fn) -or ($maxSupportedNum -gt 0 -and $n -gt $maxSupportedNum)) {
+            $dbUnknown += $fn
+          }
+        }
+      }
+    } catch {}
+    finally {
+      if ($null -eq $prevPass) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue } else { $env:PGPASSWORD = $prevPass }
+      if ($null -eq $prevTimeout) { Remove-Item Env:PGCONNECT_TIMEOUT -ErrorAction SilentlyContinue } else { $env:PGCONNECT_TIMEOUT = $prevTimeout }
+    }
+  }
+
+  $rtFile = Join-Path $script:UniversalProgramData 'qms-runtime.json'
+  if (Test-Path -LiteralPath $rtFile) {
+    try {
+      $rtObj = Get-Content -LiteralPath $rtFile -Raw -Encoding UTF8 | ConvertFrom-Json
+      $rtNum = 0
+      if ($null -ne $rtObj.highestAppliedMigrationNumber) { [void][int]::TryParse([string]$rtObj.highestAppliedMigrationNumber, [ref]$rtNum) }
+      $rtMig = if ($rtObj.highestAppliedMigration) { ([string]$rtObj.highestAppliedMigration).Trim() } else { '' }
+      if ($rtNum -gt $dbHighestNum) {
+        $dbHighestNum = $rtNum
+        $dbHighestFile = if ($rtMig) { $rtMig } else { ("{0:D3}_unknown.sql" -f $rtNum) }
+        $dbSource = 'runtime-json+pgdata'
+      }
+    } catch {}
+  }
+
+  if ($maxSupportedNum -gt 0 -and ($dbHighestNum -gt $maxSupportedNum -or $dbUnknown.Count -gt 0)) {
+    $offending = if ($dbUnknown.Count -gt 0) { ($dbUnknown -join ', ') } else { $dbHighestFile }
+    Fail-Stage 'Stage 2: Existing installation detection' 33 "SCHEMA_DOWNGRADE_BLOCKED: Existing database has newer/unsupported migration(s) ($offending; highest=#$dbHighestNum) beyond this installer's highest supported migration (#$maxSupportedNum $maxSupportedFile) [$dbSource]. Existing data, credentials, and DPAPI vault were NOT modified."
+  }
 }
 Complete-Stage 'Stage 2: Existing installation detection' $true 0 "hasPgData=$hasPg"
 
 # Mode marker
-$pd = $script:LahoreProgramData
+$pd = $script:UniversalProgramData
 if (-not (Test-Path $pd)) { New-Item -ItemType Directory -Force -Path $pd | Out-Null }
 Set-Content -LiteralPath (Join-Path $pd 'installation-mode.txt') -Value 'server' -Encoding ASCII -Force
 if ($BackendUser) {
@@ -337,21 +431,73 @@ if ($BackendUser) {
 }
 
 # ---------------------------------------------------------------------------
-# Stage 3 — Backup
+# Stage 3 — Backup (verified complete backup REQUIRED before upgrade unless explicitly authorized)
 # ---------------------------------------------------------------------------
 Set-CurrentStage 'Stage 3: Backup and configuration preservation'
-if ($hasPg -and $backupScript) {
-  $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 300 -StageName 'backup' -ArgumentList @(
-    '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$backupScript,
-    '-ProgramDataDir',$script:LahoreProgramData,
-    '-PgBinDir',$PgBinDir,'-InstallerVersion',$InstallerVersion
-  )
-  if ($code -ne 0) {
-    Write-InstallLog "Backup script exit=$code (continuing with preserve-mode install-pg; source data not deleted)" 'WARN'
+$allowUnverifiedBackupEffective = $AllowUnverifiedBackup -or ($env:QMS_ALLOW_UNVERIFIED_BACKUP -eq '1')
+if ($hasPg) {
+  if (-not $backupScript) {
+    if ($allowUnverifiedBackupEffective) {
+      Write-InstallLog 'backup-before-upgrade.ps1 missing, but explicit -AllowUnverifiedBackup override authorized.' 'WARN'
+      Complete-Stage 'Stage 3: Backup and configuration preservation' $true 0 'override (script missing)'
+    } else {
+      Fail-Stage 'Stage 3: Backup and configuration preservation' 13 'Pre-upgrade backup blocked: backup-before-upgrade.ps1 is missing. Upgrade refused to protect existing database.'
+    }
+  } else {
+    $backupRoot = Join-Path $script:UniversalProgramData ("upgrade-backups\pre-upgrade-{0}" -f $script:RunId)
+    $backupArgs = @(
+      '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$backupScript,
+      '-ProgramDataDir',$script:UniversalProgramData,
+      '-BackupRoot',$backupRoot,
+      '-PgBinDir',$PgBinDir,
+      '-InstallerVersion',$InstallerVersion
+    )
+    if ($allowUnverifiedBackupEffective) {
+      $backupArgs += '-AllowUnverifiedBackup'
+    }
+    $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 300 -StageName 'backup' -ArgumentList $backupArgs
+
+    # Independently verify manifest.json + dump SHA-256 on disk
+    $backupVerified = $false
+    $verifyDetail = "backup script exit=$code"
+    $manifestPath = Join-Path $backupRoot 'manifest.json'
+    if ($code -eq 0 -and (Test-Path -LiteralPath $manifestPath)) {
+      try {
+        $bm = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $exclCount = if ($bm.excludedTables) { @($bm.excludedTables).Count } else { 0 }
+        $isComplete = ($bm.verified -eq $true) -and ($bm.pgDumpSucceeded -eq $true) -and ($bm.backupCompleteness -eq 'complete') -and ($exclCount -eq 0)
+        if ($isComplete -and $bm.dumpFile -and $bm.dumpSha256) {
+          $dumpPath = Join-Path $backupRoot ([string]$bm.dumpFile)
+          if ((Test-Path -LiteralPath $dumpPath) -and ((Get-Item -LiteralPath $dumpPath).Length -gt 0)) {
+            $actualHash = (Get-FileHash -LiteralPath $dumpPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -eq ([string]$bm.dumpSha256).Trim().ToLowerInvariant()) {
+              $backupVerified = $true
+              $verifyDetail = "verified complete backup at $backupRoot (sha256=$actualHash)"
+            } else {
+              $verifyDetail = "dump SHA-256 mismatch in $manifestPath"
+            }
+          } else {
+            $verifyDetail = "dump file missing or empty: $dumpPath"
+          }
+        } else {
+          $verifyDetail = "backup incomplete/unverified (verified=$($bm.verified), completeness=$($bm.backupCompleteness), excluded=$exclCount, reason=$($bm.failureReason))"
+        }
+      } catch {
+        $verifyDetail = "failed to parse backup manifest: $($_.Exception.Message)"
+      }
+    }
+
+    if ($backupVerified) {
+      Complete-Stage 'Stage 3: Backup and configuration preservation' $true 0 $verifyDetail
+    } elseif ($allowUnverifiedBackupEffective) {
+      Write-InstallLog "WARN: Pre-upgrade backup was NOT verified ($verifyDetail), continuing ONLY because explicit -AllowUnverifiedBackup / QMS_ALLOW_UNVERIFIED_BACKUP=1 override was authorized. Source data not deleted." 'WARN'
+      Complete-Stage 'Stage 3: Backup and configuration preservation' $true $code "explicit-override: $verifyDetail"
+    } else {
+      Fail-Stage 'Stage 3: Backup and configuration preservation' 13 "PRE_UPGRADE_BACKUP_FAILED: $verifyDetail. Upgrade blocked before modifying PostgreSQL or application state. Fix the backup issue or explicitly authorize with -AllowUnverifiedBackup."
+    }
   }
-  Complete-Stage 'Stage 3: Backup and configuration preservation' $true $code
 } else {
-  Complete-Stage 'Stage 3: Backup and configuration preservation' $true 0 'skipped (no existing pgdata or script)'
+  Complete-Stage 'Stage 3: Backup and configuration preservation' $true 0 'skipped (fresh server; no existing pgdata)'
 }
 
 # ---------------------------------------------------------------------------
@@ -365,12 +511,13 @@ $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 1200 -StageName 'postg
   '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$pgScript,
   '-PgBinDir',$PgBinDir,'-MigrationsDir',$MigrationsDir,
   '-InstallerVersion',$InstallerVersion,'-BackendUser',$BackendUser,
-  '-DataDir',(Join-Path $script:LahoreProgramData 'pgdata'),
-  '-Port',$script:LahoreDbPort,
-  '-ServiceName',$script:LahorePgService,
-  '-CredentialsPath',(Join-Path $script:LahoreProgramData 'credentials.json'),
-  '-RuntimeConfigPath',(Join-Path $script:LahoreProgramData 'qms-runtime.json'),
-  '-LogPath',(Join-Path $script:LahoreProgramData 'pg-install.log')
+  '-DataDir',(Join-Path $script:UniversalProgramData 'pgdata'),
+  '-Port',$script:UniversalDbPort,
+  '-ServiceName',$script:UniversalPgService,
+  '-BackendTaskName',$script:UniversalBackendTask,
+  '-CredentialsPath',(Join-Path $script:UniversalProgramData 'credentials.json'),
+  '-RuntimeConfigPath',(Join-Path $script:UniversalProgramData 'qms-runtime.json'),
+  '-LogPath',(Join-Path $script:UniversalProgramData 'pg-install.log')
 )
 if ($code -ne 0) {
   $failed = 'PostgreSQL provisioning'
@@ -379,10 +526,10 @@ if ($code -ne 0) {
   }
   Fail-Stage $failed $code "install-pg.ps1 exit=$code"
 }
-# Service must exist
-$svc = Get-Service -Name $script:LahorePgService -ErrorAction SilentlyContinue
+# Service must exist and be Automatic
+$svc = Get-Service -Name $script:UniversalPgService -ErrorAction SilentlyContinue
 if (-not $svc) {
-  Fail-Stage 'Stage 7: Windows Service Registration' 17 'HospitalQMS-IBCC-Lahore-PostgreSQL service missing after install-pg.ps1 success'
+  Fail-Stage 'Stage 7: Windows Service Registration' 17 'HitzQMS-PostgreSQL service missing after install-pg.ps1 success'
 }
 Complete-Stage 'Stage 4-8: PostgreSQL provisioning and database readiness' $true 0
 
@@ -396,10 +543,11 @@ if (-not $backendScript) {
 $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 420 -StageName 'backend' -ArgumentList @(
   '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$backendScript,
   '-InstallDir',$InstallDir,
-  '-TaskName',$script:LahoreBackendTask,
-  '-HttpPort',$script:LahoreHttpPort,
-  '-RuntimeConfigPath',(Join-Path $script:LahoreProgramData 'qms-runtime.json'),
-  '-LogPath',(Join-Path $script:LahoreProgramData 'backend-service.log')
+  '-TaskName',$script:UniversalBackendTask,
+  '-ServiceName',$script:UniversalPgService,
+  '-HttpPort',$script:UniversalHttpPort,
+  '-RuntimeConfigPath',(Join-Path $script:UniversalProgramData 'qms-runtime.json'),
+  '-LogPath',(Join-Path $script:UniversalProgramData 'backend-service.log')
 )
 if ($code -ne 0) {
   Fail-Stage 'Stage 9: Backend, Socket.IO, firewall, health verification' 21 "install-backend-service.ps1 exit=$code"
@@ -414,8 +562,8 @@ if ($videoScript) {
   $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 180 -StageName 'video-tools' -ArgumentList @(
     '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$videoScript,
     '-InstallDir',$InstallDir,'-InstallerVersion',$InstallerVersion,
-    '-RuntimeJsonPath',(Join-Path $script:LahoreProgramData 'qms-runtime.json'),
-    '-LogDir',$script:LahoreProgramData
+    '-RuntimeJsonPath',(Join-Path $script:UniversalProgramData 'qms-runtime.json'),
+    '-LogDir',$script:UniversalProgramData
   )
   if ($code -ne 0) {
     Write-InstallLog "Video tools provisioning failed exit=$code (DB preserved; repair later)" 'WARN'
@@ -437,6 +585,8 @@ if ($LocalWorkstation -eq '1') {
   }
   $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 120 -StageName 'combined' -ArgumentList @(
     '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$enableLocalScript,
+    '-RuntimeJsonPath',(Join-Path $script:UniversalProgramData 'qms-runtime.json'),
+    '-ProgramDataDir',$script:UniversalProgramData,
     '-InstallerVersion',$InstallerVersion
   )
   if ($code -eq 32) {
@@ -451,10 +601,32 @@ if ($LocalWorkstation -eq '1') {
 }
 
 # ---------------------------------------------------------------------------
+# Stage 12 — Independent Remote Updater Service (HitzQMS-Updater, NT AUTHORITY\SYSTEM)
+# Operates independently of QMS_DISABLE_CLOUD_SYNC=1 and preserves existing updater vault/logs.
+# ---------------------------------------------------------------------------
+Set-CurrentStage 'Stage 12: Independent Remote Updater Service (HitzQMS-Updater)'
+if ($updaterScript) {
+  $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 180 -StageName 'updater-service' -ArgumentList @(
+    '-ExecutionPolicy','Bypass','-NoProfile','-NonInteractive','-File',$updaterScript,
+    '-InstallDir',$InstallDir,
+    '-ServiceName',$script:UniversalUpdaterService,
+    '-ProgramDataDir',$script:UniversalProgramData
+  )
+  if ($code -ne 0) {
+    Write-InstallLog "Updater service registration returned exit=$code (DB and backend preserved; repair later)" 'WARN'
+    Complete-Stage 'Stage 12: Independent Remote Updater Service (HitzQMS-Updater)' $false $code 'non-fatal'
+  } else {
+    Complete-Stage 'Stage 12: Independent Remote Updater Service (HitzQMS-Updater)' $true 0
+  }
+} else {
+  Complete-Stage 'Stage 12: Independent Remote Updater Service (HitzQMS-Updater)' $true 0 'skipped (updater bundle not present)'
+}
+
+# ---------------------------------------------------------------------------
 # Final report
 # ---------------------------------------------------------------------------
 Set-CurrentStage 'COMPLETED'
-Ensure-StandardUserAcl -RuntimePath (Join-Path $script:LahoreProgramData 'qms-runtime.json') -ParentDir $script:LahoreProgramData
+Ensure-StandardUserAcl -RuntimePath (Join-Path $script:UniversalProgramData 'qms-runtime.json') -ParentDir $script:UniversalProgramData
 $fatalVideoMissing = $false
 $report = @{
   ok = $true

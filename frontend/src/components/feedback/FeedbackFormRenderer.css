@@ -9,6 +9,42 @@
   font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Segoe UI", Tahoma, sans-serif;
 }
 
+.fb-renderer--rtl .fb-question-label,
+.fb-renderer--rtl .fb-choice-tile,
+.fb-renderer--rtl .fb-emoji-label {
+  line-height: 1.85;
+}
+
+@media (max-width: 640px) {
+  .fb-question-card {
+    padding: 14px 14px;
+  }
+
+  .fb-emoji-row {
+    grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+    gap: 8px;
+  }
+
+  .fb-emoji-btn {
+    padding: 10px 6px;
+  }
+
+  .fb-star-btn {
+    min-width: 48px;
+    padding: 8px 10px;
+  }
+
+  .fb-options-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .fb-scale-btn {
+    min-width: 38px;
+    height: 38px;
+    font-size: 0.9rem;
+  }
+}
+
 .fb-question-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;

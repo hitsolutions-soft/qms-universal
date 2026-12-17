@@ -42,7 +42,7 @@ export default function WorkstationHeartbeat() {
           deviceToken,
           hostname,
           ipAddress,
-          softwareVersion: '2.0.0'
+          softwareVersion: '2.0.1'
         });
       } catch (err) {
         if (process.env.NODE_ENV === 'development') {

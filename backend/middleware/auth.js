@@ -200,16 +200,30 @@ const optionalAuth = async (req, res, next) => {
       const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
       const user = await dal.getUserById(decoded.userId, { skipCache: true });
       if (user && user.isActive !== false && user.is_active !== false && !user.isDeleted && !user.is_deleted) {
+        let isRevoked = false;
+        if (decoded.familyId && dal && typeof dal.isFamilyRevoked === 'function') {
+          if (await dal.isFamilyRevoked(decoded.familyId)) {
+            isRevoked = true;
+          }
+        }
         const currentTokenVersion = (typeof user.token_version === 'number')
           ? user.token_version
           : ((user.permissions && typeof user.permissions.token_version === 'number') ? user.permissions.token_version : 1);
         const tokenValidAfter = user.token_valid_after || user.permissions?.token_valid_after || 0;
-        let isRevoked = false;
-        if (decoded.tokenVersion !== undefined) {
-          if (decoded.tokenVersion !== currentTokenVersion) isRevoked = true;
-        } else {
-          if (currentTokenVersion > 1 || tokenValidAfter > 0) isRevoked = true;
-          else if (tokenValidAfter && decoded.iat && decoded.iat < tokenValidAfter) isRevoked = true;
+        if (!isRevoked) {
+          if (decoded.tokenVersion !== undefined) {
+            if (decoded.tokenVersion !== currentTokenVersion) isRevoked = true;
+          } else {
+            if (currentTokenVersion > 1 || tokenValidAfter > 0) isRevoked = true;
+            else if (tokenValidAfter && decoded.iat && decoded.iat < tokenValidAfter) isRevoked = true;
+          }
+        }
+        if (!isRevoked && user.lockUntil && new Date(user.lockUntil).getTime() > Date.now()) {
+          isRevoked = true;
+        }
+        const sessionExpiry = user.sessionExpiry || user.session_expiry;
+        if (!isRevoked && sessionExpiry && new Date(sessionExpiry).getTime() <= Date.now()) {
+          isRevoked = true;
         }
         if (!isRevoked) {
           delete user.password;

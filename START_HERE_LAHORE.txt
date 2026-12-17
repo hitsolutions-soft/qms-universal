@@ -11,7 +11,7 @@ Development Environment (QMS Development / QMS-Dev)
 
 IBCC Lahore Branch Operational Installer (Production Build)
   npm run dist:lahore
-  Artifact:    dist-installer-v2\HitzQMS-IBCC-Lahore-Setup-v2.0.0-x64.exe
+  Artifact:    dist-installer-v2\HitzQMS-Setup-v2.0.0-x64.exe
   ProgramData: C:\ProgramData\HospitalQMS-IBCC-Lahore
   AppId:       com.hitzqms.ibcc.lahore
 

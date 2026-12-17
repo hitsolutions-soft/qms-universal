@@ -12,96 +12,23 @@ import {
   RefreshCw,
   WifiOff,
   PauseCircle,
-  ListOrdered,
-  FileText,
   Sparkles,
   HardDrive,
   Sliders,
-  Power
+  Power,
+  Clock
 } from 'lucide-react';
 import { settingsService } from '../../../services/settingsService';
-import { adminService } from '../../../services/adminService';
 import { backupService } from '../../../services/backupService';
 import { apiService } from '../../../services/apiService';
 import { useSettings } from '../../../context/SettingsContext';
 import DangerousOperationModal from '../modals/DangerousOperationModal';
-import ResetAllTicketsModal from '../modals/ResetAllTicketsModal';
 import versionData from '../../../version.json';
 
 const appVersion = process.env.REACT_APP_VERSION || versionData.displayVersion || versionData.version || '1.0';
 
-/** Destructive ops consolidated from Reset System (+ Maintenance) with typed confirmation. */
+/** Destructive maintenance operations with typed confirmation and server-side admin enforcement. */
 const DANGER_ZONE_OPS = [
-  {
-    id: 'reset_all_tickets',
-    title: 'Reset All Tickets',
-    severity: 'critical',
-    severityLabel: 'CRITICAL / DATA PURGE',
-    icon: RotateCcw,
-    description:
-      'Completely clears all tickets and ticket-dependent operational records across every department, releases counter attachments, resets department sequences to 001, and refreshes metrics from the database.',
-    destroys: [
-      'ALL tickets across all departments (waiting, called, serving, hold, skipped, completed, cancelled)',
-      'Counter current ticket attachments and today served counters',
-      'Operational temporary call requests and ticket-based reports'
-    ],
-    preserves: [
-      'Departments, existing prefixes, and counter configurations',
-      'Users, credentials, and permanent device links',
-      'Displays, dispensers, media files, and audio configurations',
-      'System settings and historical security audit records'
-    ],
-    confirmationPhrase: 'RESET ALL TICKETS',
-    btnLabel: 'Reset All Tickets'
-  },
-  {
-    id: 'daily_queue_reset',
-    title: 'Daily Operational Queue Reset',
-    severity: 'high',
-    severityLabel: 'HIGH SEVERITY',
-    icon: RotateCcw,
-    description:
-      'Flushes all active, waiting, and called tickets across all departments. Resets counter session states and returns ticket numbering to 001 for today.',
-    destroys: [
-      "Today's active waiting and called tickets",
-      'Counter current ticket attachments',
-      'Department today sequence counters'
-    ],
-    preserves: [
-      'Department & counter configurations',
-      'User accounts & roles',
-      'System settings & branding',
-      'Historical audit reports'
-    ],
-    confirmationPhrase: 'RESET QUEUE',
-    btnLabel: 'Reset Live Queue'
-  },
-  {
-    id: 'ticket_sequence_reset',
-    title: 'Ticket Sequence Numbers Reset',
-    severity: 'high',
-    severityLabel: 'HIGH SEVERITY',
-    icon: ListOrdered,
-    description:
-      'Resets the next generated ticket sequence counter back to 001 for all departments without purging historical analytics.',
-    destroys: ['Sequence numbers (next issued ticket will be 001)', 'Active counter serving counters'],
-    preserves: ['All past ticket archives', 'Department setups', 'Screen configurations'],
-    confirmationPhrase: 'RESET TICKETS',
-    btnLabel: 'Reset Sequences to 001'
-  },
-  {
-    id: 'purge_audit_logs',
-    title: 'Purge Historical Logs (>30 Days)',
-    severity: 'medium',
-    severityLabel: 'MAINTENANCE',
-    icon: FileText,
-    description:
-      'Purges historical activity audit logs and expired cache records older than 30 days to optimize storage.',
-    destroys: ['Audit logs older than 30 days', 'Expired operational telemetry records'],
-    preserves: ['Last 30 days of audit logs', 'All applicant queue tickets', 'System configuration'],
-    confirmationPhrase: 'PURGE LOGS',
-    btnLabel: 'Purge Expired Logs'
-  },
   {
     id: 'reset_factory_settings',
     title: 'Factory Default Preferences Reset',
@@ -109,13 +36,13 @@ const DANGER_ZONE_OPS = [
     severityLabel: 'HIGH SEVERITY',
     icon: Sliders,
     description:
-      'Reverts organization name, logo branding, audio announcement settings, theme colors, and layout timeouts to factory defaults.',
+      'Reverts organization name, logo branding, audio announcement settings, theme colors, and layout preferences to factory defaults.',
     destroys: [
       'Custom branding & logo URL',
       'Audio announcement & notification preferences',
-      'Custom themes and advertisements'
+      'Custom themes and signage settings'
     ],
-    preserves: ['Applicant tickets & queue sequences', 'Department & counter registry', 'User management accounts'],
+    preserves: ['Visitor tickets & queue history', 'Department & counter registry', 'User management accounts'],
     confirmationPhrase: 'RESET SETTINGS',
     btnLabel: 'Reset Settings Defaults'
   },
@@ -141,7 +68,7 @@ const DANGER_ZONE_OPS = [
     description:
       'Completely deletes tickets, audit logs, dispenser links, counter states, and department setups. Prepares the database for a fresh deployment.',
     destroys: [
-      'ALL applicant tickets and queue history',
+      'ALL visitor tickets and queue history',
       'ALL counter assignments and display links',
       'ALL department setups and sequence counters',
       'ALL activity logs and telemetry'
@@ -161,10 +88,15 @@ const MaintenanceSettings = ({ settings, onSettingsChange, setMessage, onShowDel
   const [syncStatus, setSyncStatus] = useState(null);
   const [syncLoading, setSyncLoading] = useState(false);
   const [backupStatus, setBackupStatus] = useState(null);
+  const [backupHistory, setBackupHistory] = useState([]);
   const [creatingBackup, setCreatingBackup] = useState(false);
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [autoBackupEnabled, setAutoBackupEnabled] = useState(true);
+  const [autoBackupIntervalHours, setAutoBackupIntervalHours] = useState(24);
+  const [backupRetentionDays, setBackupRetentionDays] = useState(30);
   const [activeDangerOp, setActiveDangerOp] = useState(null);
   const [executingDanger, setExecutingDanger] = useState(false);
-  const [showResetAllTicketsModal, setShowResetAllTicketsModal] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -203,8 +135,21 @@ const MaintenanceSettings = ({ settings, onSettingsChange, setMessage, onShowDel
 
     const fetchBackupStatus = async () => {
       try {
-        const data = await backupService.getStatus();
-        if (isMounted && data) setBackupStatus(data);
+        const [statusData, historyData] = await Promise.all([
+          backupService.getStatus().catch(() => null),
+          backupService.getHistory().catch(() => null)
+        ]);
+        if (isMounted && statusData) {
+          setBackupStatus(statusData);
+          const cfg = statusData.config || statusData;
+          if (typeof cfg.enabled === 'boolean') setAutoBackupEnabled(cfg.enabled);
+          if (cfg.intervalHours) setAutoBackupIntervalHours(Number(cfg.intervalHours) || 24);
+          if (cfg.retentionDays) setBackupRetentionDays(Number(cfg.retentionDays) || 30);
+        }
+        if (isMounted && historyData) {
+          const list = Array.isArray(historyData) ? historyData : (historyData.backups || historyData.history || []);
+          setBackupHistory(Array.isArray(list) ? list : []);
+        }
       } catch (e) {
         // Backup service optional on some installs
       }
@@ -288,13 +233,24 @@ const MaintenanceSettings = ({ settings, onSettingsChange, setMessage, onShowDel
     }
   };
 
+  const refreshBackups = async () => {
+    const [statusData, historyData] = await Promise.all([
+      backupService.getStatus().catch(() => null),
+      backupService.getHistory().catch(() => null)
+    ]);
+    if (statusData) setBackupStatus(statusData);
+    if (historyData) {
+      const list = Array.isArray(historyData) ? historyData : (historyData.backups || historyData.history || []);
+      setBackupHistory(Array.isArray(list) ? list : []);
+    }
+  };
+
   const handleCreateDbBackup = async () => {
     setCreatingBackup(true);
     try {
       const res = await backupService.createBackup('maintenance-manual');
       if (res?.success === false) throw new Error(res.error || 'Backup failed');
-      const status = await backupService.getStatus().catch(() => null);
-      if (status) setBackupStatus(status);
+      await refreshBackups();
       setMessage(res?.message || 'Database backup snapshot created successfully');
       setTimeout(() => setMessage(''), 4000);
     } catch (err) {
@@ -302,6 +258,96 @@ const MaintenanceSettings = ({ settings, onSettingsChange, setMessage, onShowDel
       setTimeout(() => setMessage(''), 4500);
     } finally {
       setCreatingBackup(false);
+    }
+  };
+
+  const handleDownloadBackup = async (filename) => {
+    try {
+      await backupService.downloadBackup(filename);
+      setMessage(`Downloading ${filename}...`);
+      setTimeout(() => setMessage(''), 3000);
+    } catch (err) {
+      setMessage('Download error: ' + (err.message || 'Server error'));
+      setTimeout(() => setMessage(''), 4000);
+    }
+  };
+
+  const handleRestoreBackup = async (filename) => {
+    if (!window.confirm(`Restore database from snapshot "${filename}"? Current operational data will be replaced by the snapshot.`)) {
+      return;
+    }
+    setRestoringBackup(true);
+    try {
+      const res = await backupService.restoreBackup(filename);
+      if (res?.success === false) throw new Error(res.error || 'Restore failed');
+      setMessage(res?.message || `Database restored from ${filename}.`);
+      setTimeout(() => setMessage(''), 5000);
+      await refreshBackups();
+    } catch (err) {
+      setMessage('Restore error: ' + (err.message || 'Server error'));
+      setTimeout(() => setMessage(''), 5000);
+    } finally {
+      setRestoringBackup(false);
+    }
+  };
+
+  const handleUploadAndRestore = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    event.target.value = '';
+    if (!window.confirm(`Upload and restore database from "${file.name}"? This replaces current operational data.`)) {
+      return;
+    }
+    setRestoringBackup(true);
+    try {
+      const formData = new FormData();
+      formData.append('backup', file);
+      const res = await backupService.uploadAndRestoreBackup(formData);
+      if (res?.success === false) throw new Error(res.error || 'Upload restore failed');
+      setMessage(res?.message || `Database restored from uploaded file "${file.name}".`);
+      setTimeout(() => setMessage(''), 5000);
+      await refreshBackups();
+    } catch (err) {
+      setMessage('Upload restore error: ' + (err.message || 'Server error'));
+      setTimeout(() => setMessage(''), 5000);
+    } finally {
+      setRestoringBackup(false);
+    }
+  };
+
+  const handleDeleteBackup = async (filename) => {
+    if (!window.confirm(`Delete backup snapshot "${filename}" permanently?`)) {
+      return;
+    }
+    try {
+      const res = await backupService.deleteBackup(filename);
+      if (res?.success === false) throw new Error(res.error || 'Delete failed');
+      setMessage(`Deleted backup "${filename}".`);
+      setTimeout(() => setMessage(''), 3500);
+      await refreshBackups();
+    } catch (err) {
+      setMessage('Delete error: ' + (err.message || 'Server error'));
+      setTimeout(() => setMessage(''), 4000);
+    }
+  };
+
+  const handleSaveBackupSchedule = async () => {
+    setSavingSchedule(true);
+    try {
+      const res = await backupService.updateConfig({
+        enabled: autoBackupEnabled,
+        intervalHours: Math.max(1, Math.min(168, Number(autoBackupIntervalHours) || 24)),
+        retentionDays: Math.max(1, Math.min(365, Number(backupRetentionDays) || 30))
+      });
+      if (res?.success === false) throw new Error(res.error || 'Failed to save schedule');
+      setMessage('Automated backup schedule saved.');
+      setTimeout(() => setMessage(''), 3500);
+      await refreshBackups();
+    } catch (err) {
+      setMessage('Backup schedule error: ' + (err.message || 'Server error'));
+      setTimeout(() => setMessage(''), 4500);
+    } finally {
+      setSavingSchedule(false);
     }
   };
 
@@ -456,10 +502,6 @@ const MaintenanceSettings = ({ settings, onSettingsChange, setMessage, onShowDel
   };
 
   const openDangerOp = (op) => {
-    if (op.id === 'reset_all_tickets') {
-      setShowResetAllTicketsModal(true);
-      return;
-    }
     if (op.id === 'wipe_all_data' && typeof onShowDeleteConfirm === 'function') {
       // Prefer existing SystemSettings DeleteConfirmationModal (same phrase + admin auth path)
       onShowDeleteConfirm();
@@ -475,26 +517,6 @@ const MaintenanceSettings = ({ settings, onSettingsChange, setMessage, onShowDel
       let resultMsg = '';
 
       switch (op.id) {
-        case 'daily_queue_reset': {
-          await adminService.resetSystem();
-          resultMsg = 'Active queue flushed and ticket numbers reset to 001 across all departments.';
-          break;
-        }
-        case 'ticket_sequence_reset': {
-          const res = await settingsService.resetTicketNumbers();
-          resultMsg = res?.message || 'Department ticket sequences reset to 001.';
-          break;
-        }
-        case 'purge_audit_logs': {
-          if (typeof adminService.clearOldData !== 'function') {
-            throw new Error(
-              'Purge historical logs is not available on this server build (no clearOldData API). Create a DB backup instead, or use a future maintenance endpoint.'
-            );
-          }
-          await adminService.clearOldData(30);
-          resultMsg = 'Activity audit logs older than 30 days purged.';
-          break;
-        }
         case 'reset_factory_settings': {
           const defaultSettings = await settingsService.getDefaultSettings();
           const updated = updateSettings
@@ -594,39 +616,181 @@ const MaintenanceSettings = ({ settings, onSettingsChange, setMessage, onShowDel
           </div>
         </div>
 
-        {/* Unique SystemMaintenance capability: DB snapshot */}
+        {/* Database Snapshots, Restore & Automated Backup Schedule */}
         <div className="maint-action-card" style={{ marginTop: 12 }}>
           <div className="maint-card-head">
             <div className="maint-icon-badge emerald">
               <HardDrive size={18} aria-hidden="true" />
             </div>
             <div>
-              <h3>Database Snapshot Backup</h3>
+              <h3>Database Snapshot Backup &amp; Restore</h3>
               <p>
-                Create a server-side PostgreSQL backup snapshot
+                Create, download, or restore server-side PostgreSQL snapshots (SHA-256 verified)
                 {backupStatus?.lastBackup?.date
                   ? ` · Last: ${new Date(backupStatus.lastBackup.date).toLocaleString()}`
                   : ' · No snapshot yet'}
               </p>
             </div>
           </div>
-          <div className="maint-btn-row">
+          <div className="maint-btn-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
             <button
               type="button"
               className="btn-primary-action"
               style={{ fontSize: '0.8rem', padding: '8px 14px', background: 'linear-gradient(135deg, #059669 0%, #047857 100%)' }}
               onClick={handleCreateDbBackup}
-              disabled={creatingBackup || saving}
+              disabled={creatingBackup || restoringBackup || saving}
               id="btn-create-db-backup"
             >
               <Database size={14} className={creatingBackup ? 'settings-skeleton-spinner' : ''} aria-hidden="true" />
               <span>{creatingBackup ? 'Creating Snapshot…' : 'Create DB Backup'}</span>
             </button>
+            <label
+              className="btn-secondary-action"
+              style={{ cursor: restoringBackup ? 'not-allowed' : 'pointer', fontSize: '0.8rem', padding: '8px 14px' }}
+            >
+              <Upload size={14} aria-hidden="true" />
+              <span>{restoringBackup ? 'Restoring…' : 'Upload & Restore Snapshot'}</span>
+              <input
+                type="file"
+                accept=".json"
+                onChange={handleUploadAndRestore}
+                style={{ display: 'none' }}
+                disabled={restoringBackup || creatingBackup || saving}
+              />
+            </label>
           </div>
+
+          {/* Automated Backup Schedule */}
+          <div
+            style={{
+              marginTop: 14,
+              paddingTop: 12,
+              borderTop: '1px solid var(--border-color, #e2e8f0)',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: '12px',
+              fontSize: '0.82rem'
+            }}
+          >
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={autoBackupEnabled}
+                onChange={(e) => setAutoBackupEnabled(e.target.checked)}
+              />
+              <Clock size={14} aria-hidden="true" />
+              <span>Auto-Backup Enabled</span>
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span>Every</span>
+              <input
+                type="number"
+                min="1"
+                max="168"
+                value={autoBackupIntervalHours}
+                onChange={(e) => setAutoBackupIntervalHours(Number(e.target.value) || 24)}
+                style={{ width: 64, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border-color, #cbd5e1)' }}
+              />
+              <span>hours</span>
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span>Keep</span>
+              <input
+                type="number"
+                min="1"
+                max="365"
+                value={backupRetentionDays}
+                onChange={(e) => setBackupRetentionDays(Number(e.target.value) || 30)}
+                style={{ width: 64, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border-color, #cbd5e1)' }}
+              />
+              <span>days</span>
+            </label>
+            <button
+              type="button"
+              className="btn-secondary-action"
+              style={{ fontSize: '0.78rem', padding: '6px 12px' }}
+              onClick={handleSaveBackupSchedule}
+              disabled={savingSchedule}
+            >
+              {savingSchedule ? 'Saving…' : 'Save Schedule'}
+            </button>
+          </div>
+
+          {/* Backup History List */}
+          {backupHistory.length > 0 && (
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border-color, #e2e8f0)' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, marginBottom: 8, color: 'var(--text-main, #0f172a)' }}>
+                Backup History ({backupHistory.length})
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 220, overflowY: 'auto' }}>
+                {backupHistory.map((item) => {
+                  const fname = item.filename || item.name;
+                  const sizeKb = item.size ? `${Math.max(1, Math.round(item.size / 1024))} KB` : '';
+                  const dt = item.createdAt || item.date ? new Date(item.createdAt || item.date).toLocaleString() : '';
+                  return (
+                    <div
+                      key={fname}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 8,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border-color, #e2e8f0)',
+                        background: 'var(--bg-subtle, #f8fafc)',
+                        fontSize: '0.8rem'
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <strong style={{ wordBreak: 'break-all' }}>{fname}</strong>
+                        <span style={{ fontSize: '0.74rem', color: 'var(--text-muted, #64748b)' }}>
+                          {[dt, sizeKb].filter(Boolean).join(' · ')}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn-secondary-action"
+                          style={{ fontSize: '0.74rem', padding: '4px 9px' }}
+                          onClick={() => handleDownloadBackup(fname)}
+                          title="Download snapshot"
+                        >
+                          <Download size={13} aria-hidden="true" /> Download
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary-action"
+                          style={{ fontSize: '0.74rem', padding: '4px 9px', borderColor: '#f59e0b', color: '#b45309' }}
+                          onClick={() => handleRestoreBackup(fname)}
+                          disabled={restoringBackup}
+                          title="Restore this snapshot"
+                        >
+                          <RotateCcw size={13} aria-hidden="true" /> Restore
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-danger-action"
+                          style={{ fontSize: '0.74rem', padding: '4px 9px' }}
+                          onClick={() => handleDeleteBackup(fname)}
+                          disabled={restoringBackup}
+                          title="Delete snapshot"
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Danger Zone — consolidated from Reset System + Maintenance */}
+      {/* Danger Zone — consolidated authorized reset controls */}
       <div className="settings-section-card danger-zone-section" id="maintenance-danger-zone">
         <div className="settings-section-header">
           <div className="section-title-wrap">
@@ -641,7 +805,7 @@ const MaintenanceSettings = ({ settings, onSettingsChange, setMessage, onShowDel
         </div>
 
         <div className="maintenance-cards-grid danger-zone-grid" role="list">
-          {DANGER_ZONE_OPS.filter(op => !['reset_all_tickets', 'daily_queue_reset', 'ticket_sequence_reset'].includes(op.id)).map((op) => {
+          {DANGER_ZONE_OPS.map((op) => {
             const OpIcon = op.icon;
             const tier =
               op.severity === 'critical' ? 'danger-tier' : op.severity === 'high' ? 'warning-tier' : '';
@@ -718,7 +882,7 @@ const MaintenanceSettings = ({ settings, onSettingsChange, setMessage, onShowDel
               <div className="diag-item-box">
                 <span className="diag-item-label">Database Name</span>
                 <span className="diag-item-value">
-                  {dbLoading ? 'Checking...' : dbError ? 'Unavailable' : (dbInfo?.databaseName || 'hospital_qms (Local PostgreSQL)')}
+                  {dbLoading ? 'Checking...' : dbError ? 'Unavailable' : (dbInfo?.databaseName || 'Local PostgreSQL')}
                 </span>
               </div>
               <div className="diag-item-box">
@@ -883,19 +1047,6 @@ const MaintenanceSettings = ({ settings, onSettingsChange, setMessage, onShowDel
           )}
         </span>
       </div>
-
-      {showResetAllTicketsModal && (
-        <ResetAllTicketsModal
-          onClose={() => setShowResetAllTicketsModal(false)}
-          onSuccess={(res) => {
-            if (typeof setMessage === 'function') {
-              setMessage(`All tickets reset successfully. ${res.ticketsCleared ?? 0} ticket(s) cleared. Next ticket: 001.`);
-              setTimeout(() => setMessage(''), 6000);
-            }
-          }}
-          setMessage={setMessage}
-        />
-      )}
 
       {activeDangerOp && (
         <DangerousOperationModal

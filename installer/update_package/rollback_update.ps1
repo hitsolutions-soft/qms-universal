@@ -184,6 +184,73 @@ if ($backupIntegrityFailed) {
 }
 Write-Log "All $($backupManifest.backedUpFiles.Count) backup files verified intact." 'OK'
 
+# Schema-aware rollback guard: refuse binary rollback if the local PostgreSQL database has applied
+# migrations newer than what the older backup binary supports (e.g. migrations added by the update).
+if ($effectiveRole -eq 'Server') {
+    $dbHighestNum = 0
+    $dbHighestFile = ''
+    $dbAppliedFiles = @()
+    $credsPath = Join-Path $DataPath 'credentials.json'
+    $psqlCandidates = @(
+        (Join-Path $InstallPath 'resources\pgsql\bin\psql.exe'),
+        'C:\Program Files\HitzQMS\resources\pgsql\bin\psql.exe',
+        'C:\Program Files\Hospital-QMS\resources\pgsql\bin\psql.exe'
+    )
+    $psqlExe = $psqlCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    if ($psqlExe -and (Test-Path -LiteralPath $credsPath)) {
+        $prevPass = $env:PGPASSWORD
+        $prevTimeout = $env:PGCONNECT_TIMEOUT
+        try {
+            $creds = Get-Content -LiteralPath $credsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $dbHost = if ($creds.host) { [string]$creds.host } else { '127.0.0.1' }
+            $dbPort = if ($creds.port) { [int]$creds.port } else { 5435 }
+            $dbName = if ($creds.database) { [string]$creds.database } else { 'hospital_qms' }
+            $dbUser = if ($creds.user) { [string]$creds.user } else { 'qms_app' }
+            $env:PGPASSWORD = if ($creds.password) { [string]$creds.password } else { '' }
+            $env:PGCONNECT_TIMEOUT = '3'
+            $rows = & $psqlExe -q -t -A -h $dbHost -p $dbPort -U $dbUser -d $dbName -c "SELECT filename FROM public.schema_migrations ORDER BY filename;" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $rows) {
+                foreach ($r in $rows) {
+                    $fn = ([string]$r).Trim()
+                    if (-not $fn) { continue }
+                    $dbAppliedFiles += $fn
+                    if ($fn -match '^(\d+)_') {
+                        $n = [int]$Matches[1]
+                        if ($n -gt $dbHighestNum -or ($n -eq $dbHighestNum -and $fn -gt $dbHighestFile)) {
+                            $dbHighestNum = $n
+                            $dbHighestFile = $fn
+                        }
+                    }
+                }
+            }
+        } catch {}
+        finally {
+            if ($null -eq $prevPass) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue } else { $env:PGPASSWORD = $prevPass }
+            if ($null -eq $prevTimeout) { Remove-Item Env:PGCONNECT_TIMEOUT -ErrorAction SilentlyContinue } else { $env:PGCONNECT_TIMEOUT = $prevTimeout }
+        }
+    }
+
+    # Compute which migrations would be removed by rollback (addedFiles under backend/db/migrations/)
+    $addedMigFiles = @()
+    if ($backupManifest.addedFiles) {
+        foreach ($af in $backupManifest.addedFiles) {
+            $normAf = ([string]$af) -replace '\\', '/'
+            if ($normAf -match '^backend/db/migrations/([^/]+\.sql)$') {
+                $addedMigFiles += $Matches[1]
+            }
+        }
+    }
+    $appliedRemovedMigs = @($addedMigFiles | Where-Object { $dbAppliedFiles -contains $_ })
+    $sourceMaxMig = 0
+    if ($null -ne $backupManifest.sourceHighestAppliedMigrationNumber) {
+        [void][int]::TryParse([string]$backupManifest.sourceHighestAppliedMigrationNumber, [ref]$sourceMaxMig)
+    }
+    if ($appliedRemovedMigs.Count -gt 0 -or ($sourceMaxMig -gt 0 -and $dbHighestNum -gt $sourceMaxMig)) {
+        Write-Log "[FATAL] SCHEMA_ROLLBACK_BLOCKED: Refusing binary rollback to version $($backupManifest.sourceVersion) because the local database already has newer migration(s) applied (highest=#$dbHighestNum $dbHighestFile; update-introduced applied=$($appliedRemovedMigs -join ', ')). Restore a verified pre-upgrade database backup first or stay on the newer binary. Target installation was NOT modified." 'ERROR'
+        exit 1
+    }
+}
+
 # Defect 3: Step 2 - Terminate running processes strictly belonging to target installation
 Write-Log "Stopping running processes belonging to target installation: $InstallPath"
 Stop-TargetProcesses -targetDir $InstallPath

@@ -315,7 +315,13 @@ export const SocketProvider = ({ children }) => {
     };
 
     const handleStorageChange = (e) => {
-      if (e.key === 'qms_access_token' || e.key === 'qms_auth_user') {
+      if (
+        e.key === 'accessToken' ||
+        e.key === 'token' ||
+        e.key === 'user' ||
+        e.key === 'qms_access_token' ||
+        e.key === 'qms_auth_user'
+      ) {
         const token = apiService.getToken();
         const user = apiService.getCurrentUser();
         const userId = user ? (user.id || user._id || user.username) : null;

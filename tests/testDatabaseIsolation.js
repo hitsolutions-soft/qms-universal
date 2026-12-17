@@ -20,6 +20,14 @@ const TEST_DB_NAME = 'hospital_qms_test';
  * Load database credentials from standard ProgramData or env
  */
 function getPgCredentials() {
+  if (process.env.LOCAL_PG_PORT || process.env.LOCAL_PG_HOST) {
+    return {
+      host: process.env.LOCAL_PG_HOST || '127.0.0.1',
+      port: parseInt(process.env.LOCAL_PG_PORT || '5433', 10),
+      user: process.env.LOCAL_PG_USER || 'postgres',
+      password: process.env.LOCAL_PG_PASSWORD || ''
+    };
+  }
   const credPath = path.join(process.env.ALLUSERSPROFILE || 'C:\\ProgramData', 'HospitalQMS', 'credentials.json');
   if (fs.existsSync(credPath)) {
     try {

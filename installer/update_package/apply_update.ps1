@@ -171,9 +171,84 @@ if ($mainHeaderText -notmatch 'Hospital-QMS' -and $mainHeaderText -notmatch 'Hos
     exit 1
 }
 
+function Get-LocalHighestAppliedMigration([string]$dataDir, [string]$installDir) {
+    $bestNum = 0
+    $bestFile = ''
+    $source = ''
+
+    # 1. Try authoritative PostgreSQL schema_migrations when credentials.json + psql.exe are available.
+    $credsPath = Join-Path $dataDir 'credentials.json'
+    $psqlCandidates = @(
+        (Join-Path $installDir 'resources\pgsql\bin\psql.exe'),
+        'C:\Program Files\HitzQMS\resources\pgsql\bin\psql.exe',
+        'C:\Program Files\Hospital-QMS\resources\pgsql\bin\psql.exe'
+    )
+    $psqlExe = $psqlCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    if ($psqlExe -and (Test-Path -LiteralPath $credsPath)) {
+        $prevPass = $env:PGPASSWORD
+        $prevTimeout = $env:PGCONNECT_TIMEOUT
+        try {
+            $creds = Get-Content -LiteralPath $credsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $dbHost = if ($creds.host) { [string]$creds.host } else { '127.0.0.1' }
+            $dbPort = if ($creds.port) { [int]$creds.port } else { 5435 }
+            $dbName = if ($creds.database) { [string]$creds.database } else { 'hospital_qms' }
+            $dbUser = if ($creds.user) { [string]$creds.user } else { 'qms_app' }
+            $env:PGPASSWORD = if ($creds.password) { [string]$creds.password } else { '' }
+            $env:PGCONNECT_TIMEOUT = '3'
+            $rows = & $psqlExe -q -t -A -h $dbHost -p $dbPort -U $dbUser -d $dbName -c "SELECT filename FROM public.schema_migrations ORDER BY filename;" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $rows) {
+                foreach ($r in $rows) {
+                    $fn = ([string]$r).Trim()
+                    if ($fn -match '^(\d+)_') {
+                        $n = [int]$Matches[1]
+                        if ($n -gt $bestNum -or ($n -eq $bestNum -and $fn -gt $bestFile)) {
+                            $bestNum = $n
+                            $bestFile = $fn
+                            $source = 'postgresql:schema_migrations'
+                        }
+                    }
+                }
+            }
+        } catch {}
+        finally {
+            if ($null -eq $prevPass) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue } else { $env:PGPASSWORD = $prevPass }
+            if ($null -eq $prevTimeout) { Remove-Item Env:PGCONNECT_TIMEOUT -ErrorAction SilentlyContinue } else { $env:PGCONNECT_TIMEOUT = $prevTimeout }
+        }
+    }
+
+    # 2. Secondary check via qms-runtime.json when pgdata exists.
+    $rtPath = Join-Path $dataDir 'qms-runtime.json'
+    $hasPgData = Test-Path -LiteralPath (Join-Path $dataDir 'pgdata\PG_VERSION')
+    if ($hasPgData -and (Test-Path -LiteralPath $rtPath)) {
+        try {
+            $rt = Get-Content -LiteralPath $rtPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $rtNum = 0
+            if ($null -ne $rt.highestAppliedMigrationNumber) { [void][int]::TryParse([string]$rt.highestAppliedMigrationNumber, [ref]$rtNum) }
+            $rtFile = if ($rt.highestAppliedMigration) { [string]$rt.highestAppliedMigration } else { '' }
+            if ($rtNum -gt $bestNum) {
+                $bestNum = $rtNum
+                $bestFile = $rtFile
+                $source = 'runtime-json+pgdata'
+            }
+        } catch {}
+    }
+
+    return [pscustomobject]@{ Number = $bestNum; Filename = $bestFile; Source = $source }
+}
+
 if ($manifest.supportedSourceVersions -notcontains $installedVer) {
     Write-Log "Installed version '$installedVer' is not in the supported update list: $($manifest.supportedSourceVersions -join ', ')" 'ERROR'
     exit 1
+}
+
+# Schema-aware downgrade protection: reject update packages whose maxSupportedMigration is below the local DB schema.
+$currentDbSchema = Get-LocalHighestAppliedMigration -dataDir $DataPath -installDir $InstallPath
+if ($manifest.maxSupportedMigration) {
+    $pkgMaxMig = [int]$manifest.maxSupportedMigration
+    if ($currentDbSchema.Number -gt $pkgMaxMig) {
+        Write-Log "[FATAL] SCHEMA_DOWNGRADE_BLOCKED: Update package supports up to migration #$pkgMaxMig, but local database already has migration #$($currentDbSchema.Number) ($($currentDbSchema.Filename)) applied [$($currentDbSchema.Source)]. Aborting before mutation." 'ERROR'
+        exit 1
+    }
 }
 
 # Defect 4: Baseline Hash Validation & Missing Required Baseline Check
@@ -275,6 +350,8 @@ $backupRecord = @{
     sourceVersion = $installedVer
     targetVersion = $manifest.targetVersion
     role = $effectiveRole
+    sourceHighestAppliedMigrationNumber = $currentDbSchema.Number
+    sourceHighestAppliedMigration = $currentDbSchema.Filename
     backedUpFiles = @()
     addedFiles = @()
 }

@@ -1,24 +1,193 @@
 import React, { useState, useCallback } from 'react';
-import { 
-  Tv, 
-  Ticket, 
-  Monitor, 
-  UserCheck, 
-  Image as ImageIcon, 
-  Palette, 
-  Type, 
-  ToggleRight, 
-  UploadCloud, 
-  Trash2, 
-  RefreshCw, 
+import {
+  Tv,
+  Ticket,
+  Monitor,
+  UserCheck,
+  Image as ImageIcon,
+  Palette,
+  Type,
+  ToggleRight,
+  UploadCloud,
+  Trash2,
+  RefreshCw,
   Sparkles,
   Printer,
-  Sliders,
-  CheckCircle2,
-  AlertTriangle
+  Sliders
 } from 'lucide-react';
 import { settingsService } from '../../../services/settingsService';
 import DisplayPreview from '../previews/DisplayPreview';
+
+/* Hoisted Subcomponents — declared at module scope so inputs preserve focus across re-renders */
+const BackgroundImageCard = ({
+  screenType,
+  screenName,
+  settings,
+  backgroundUploading,
+  backgroundDeleting,
+  onUpload,
+  onDelete
+}) => {
+  const bgUrl = settings?.[screenType]?.backgroundImage || '';
+  return (
+    <div className="setting-item-card full-width">
+      <div className="setting-card-icon">
+        <ImageIcon size={18} />
+      </div>
+      <div className="setting-card-body">
+        <label className="setting-field-label">
+          Background Image - {screenName}
+        </label>
+        {bgUrl ? (
+          <div className="logo-display-card" style={{ width: '100%' }}>
+            <div className="logo-preview-frame" style={{ width: 140, height: 80 }}>
+              <img src={bgUrl} alt={`${screenName} Background`} />
+            </div>
+            <div className="logo-actions-col">
+              <div style={{ fontSize: '0.84rem', fontWeight: 700 }}>Custom HD Background Active</div>
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted, #64748b)' }}>
+                Optimal aspect ratio: 16:9 (1920×1080px)
+              </div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                <label className="btn-secondary-action" style={{ cursor: 'pointer' }}>
+                  <RefreshCw size={14} className={backgroundUploading ? 'settings-skeleton-spinner' : ''} />
+                  <span>{backgroundUploading ? 'Uploading...' : 'Replace Background'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/gif,image/webp"
+                    onChange={(e) => onUpload(screenType, e)}
+                    style={{ display: 'none' }}
+                    disabled={backgroundUploading || backgroundDeleting}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn-danger-action"
+                  onClick={() => onDelete(screenType)}
+                  disabled={backgroundUploading || backgroundDeleting}
+                >
+                  <Trash2 size={14} />
+                  <span>{backgroundDeleting ? 'Removing...' : 'Delete Background'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="media-dropzone" style={{ padding: '18px 14px' }}>
+            <UploadCloud size={30} className="dropzone-icon" />
+            <div className="dropzone-text">
+              Click to upload background image for {screenName}, or{' '}
+              <label style={{ color: '#0284c7', textDecoration: 'underline', cursor: 'pointer' }}>
+                browse files
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
+                  onChange={(e) => onUpload(screenType, e)}
+                  style={{ display: 'none' }}
+                  disabled={backgroundUploading}
+                />
+              </label>
+            </div>
+            <div className="dropzone-hint">
+              Recommended: 1920×1080px JPG or WebP (under 5MB)
+            </div>
+            {backgroundUploading && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#0284c7', fontSize: '0.8rem', fontWeight: 600 }}>
+                <div className="settings-skeleton-spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />
+                Uploading background image...
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const ColorCard = ({ screenType, field, label, desc, defaultValue, settings, onChange, onUpdatePreview }) => (
+  <div className="setting-item-card">
+    <div className="setting-card-icon accent-indigo">
+      <Palette size={18} />
+    </div>
+    <div className="setting-card-body">
+      <label className="setting-field-label">{label}</label>
+      <div className="color-picker-input-group">
+        <input
+          type="color"
+          className="color-swatch-box"
+          value={settings?.[screenType]?.[field] || defaultValue}
+          onChange={(e) => onChange(screenType, field, e.target.value)}
+          onBlur={() => onUpdatePreview(screenType)}
+        />
+        <input
+          type="text"
+          className="form-input-text color-hex-input"
+          value={settings?.[screenType]?.[field] || defaultValue}
+          onChange={(e) => onChange(screenType, field, e.target.value)}
+          onBlur={() => onUpdatePreview(screenType)}
+          placeholder="#000000"
+        />
+      </div>
+      <div className="setting-field-desc">{desc}</div>
+    </div>
+  </div>
+);
+
+const ToggleCard = ({ screenType, field, label, desc, defaultValue = true, settings, onChange, onUpdatePreview }) => (
+  <div className="setting-item-card">
+    <div className="setting-card-icon accent-emerald">
+      <ToggleRight size={18} />
+    </div>
+    <div className="setting-card-body">
+      <label className="custom-toggle-wrap">
+        <span className="setting-field-label">{label}</span>
+        <span className="custom-switch">
+          <input
+            type="checkbox"
+            checked={settings?.[screenType]?.[field] !== undefined ? !!settings[screenType][field] : defaultValue}
+            onChange={(e) => {
+              onChange(screenType, field, e.target.checked);
+              onUpdatePreview(screenType);
+            }}
+          />
+          <span className="custom-slider-round" />
+        </span>
+      </label>
+      <div className="setting-field-desc">{desc}</div>
+    </div>
+  </div>
+);
+
+const TextCard = ({ screenType, field, label, desc, placeholder, type = 'text', settings, onChange, onUpdatePreview }) => (
+  <div className="setting-item-card">
+    <div className="setting-card-icon accent-purple">
+      <Type size={18} />
+    </div>
+    <div className="setting-card-body">
+      <label className="setting-field-label">{label}</label>
+      {type === 'textarea' ? (
+        <textarea
+          className="form-input-textarea"
+          value={settings?.[screenType]?.[field] || ''}
+          onChange={(e) => onChange(screenType, field, e.target.value)}
+          onBlur={() => onUpdatePreview(screenType)}
+          placeholder={placeholder}
+          rows={3}
+        />
+      ) : (
+        <input
+          type={type}
+          className="form-input-text"
+          value={settings?.[screenType]?.[field] || ''}
+          onChange={(e) => onChange(screenType, field, e.target.value)}
+          onBlur={() => onUpdatePreview(screenType)}
+          placeholder={placeholder}
+        />
+      )}
+      <div className="setting-field-desc">{desc}</div>
+    </div>
+  </div>
+);
 
 const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, setMessage }) => {
   const [activeSubTab, setActiveSubTab] = useState('waiting');
@@ -57,18 +226,18 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
     try {
       setBackgroundUploading(true);
       setMessage('Uploading background image...');
-      
+
       const formData = new FormData();
       formData.append('background', file);
       formData.append('screenType', screenType);
 
       const result = await settingsService.uploadBackground(formData, screenType);
-      
+
       handleDisplaySettingChange(screenType, 'backgroundImage', result.imageUrl);
-      
+
       setMessage('Background image uploaded successfully!');
       setTimeout(() => setMessage(''), 3500);
-      
+
       setPreviewSettings({
         type: screenType,
         settings: {
@@ -76,7 +245,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
           backgroundImage: result.imageUrl
         }
       });
-      
+
       event.target.value = '';
     } catch (error) {
       console.error('Error uploading background:', error);
@@ -95,13 +264,13 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
     try {
       setBackgroundDeleting(true);
       setMessage('Removing background image...');
-      
+
       await settingsService.deleteBackground(screenType);
       handleDisplaySettingChange(screenType, 'backgroundImage', '');
-      
+
       setMessage('Background image removed successfully!');
       setTimeout(() => setMessage(''), 3500);
-      
+
       setPreviewSettings({
         type: screenType,
         settings: {
@@ -118,177 +287,26 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
     }
   };
 
-  const updatePreview = (screenType) => {
+  const updatePreview = useCallback((screenType) => {
     setPreviewSettings({
       type: screenType,
-      settings: settings[screenType]
+      settings: settings?.[screenType]
     });
+  }, [settings]);
+
+  const sharedCardProps = {
+    settings,
+    onChange: handleDisplaySettingChange,
+    onUpdatePreview: updatePreview
   };
 
-  /* Background Image Card Subcomponent */
-  const BackgroundImageCard = ({ screenType, screenName }) => {
-    const bgUrl = settings?.[screenType]?.backgroundImage || '';
-    return (
-      <div className="setting-item-card full-width">
-        <div className="setting-card-icon">
-          <ImageIcon size={18} />
-        </div>
-        <div className="setting-card-body">
-          <label className="setting-field-label">
-            Background Image - {screenName}
-          </label>
-          {bgUrl ? (
-            <div className="logo-display-card" style={{ width: '100%' }}>
-              <div className="logo-preview-frame" style={{ width: 140, height: 80 }}>
-                <img src={bgUrl} alt={`${screenName} Background`} />
-              </div>
-              <div className="logo-actions-col">
-                <div style={{ fontSize: '0.84rem', fontWeight: 700 }}>Custom HD Background Active</div>
-                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
-                  Optimal aspect ratio: 16:9 (1920×1080px)
-                </div>
-                <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                  <label className="btn-secondary-action" style={{ cursor: 'pointer' }}>
-                    <RefreshCw size={14} className={backgroundUploading ? 'settings-skeleton-spinner' : ''} />
-                    <span>{backgroundUploading ? 'Uploading...' : 'Replace Background'}</span>
-                    <input 
-                      type="file" 
-                      accept="image/jpeg,image/png,image/gif,image/webp" 
-                      onChange={(e) => handleBackgroundUpload(screenType, e)}
-                      style={{ display: 'none' }}
-                      disabled={backgroundUploading || backgroundDeleting}
-                    />
-                  </label>
-                  <button 
-                    type="button"
-                    className="btn-danger-action"
-                    onClick={() => handleDeleteBackground(screenType)}
-                    disabled={backgroundUploading || backgroundDeleting}
-                  >
-                    <Trash2 size={14} />
-                    <span>{backgroundDeleting ? 'Removing...' : 'Delete Background'}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="media-dropzone" style={{ padding: '18px 14px' }}>
-              <UploadCloud size={30} className="dropzone-icon" />
-              <div className="dropzone-text">
-                Click to upload background image for {screenName}, or <label style={{ color: '#0284c7', textDecoration: 'underline', cursor: 'pointer' }}>
-                  browse files
-                  <input 
-                    type="file" 
-                    accept="image/jpeg,image/png,image/gif,image/webp" 
-                    onChange={(e) => handleBackgroundUpload(screenType, e)}
-                    style={{ display: 'none' }}
-                    disabled={backgroundUploading}
-                  />
-                </label>
-              </div>
-              <div className="dropzone-hint">
-                Recommended: 1920×1080px JPG or WebP (under 5MB)
-              </div>
-              {backgroundUploading && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#0284c7', fontSize: '0.8rem', fontWeight: 600 }}>
-                  <div className="settings-skeleton-spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />
-                  Uploading background image...
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    );
+  const sharedBgProps = {
+    settings,
+    backgroundUploading,
+    backgroundDeleting,
+    onUpload: handleBackgroundUpload,
+    onDelete: handleDeleteBackground
   };
-
-  /* Color Input Card Subcomponent */
-  const ColorCard = ({ screenType, field, label, desc, defaultValue }) => (
-    <div className="setting-item-card">
-      <div className="setting-card-icon accent-indigo">
-        <Palette size={18} />
-      </div>
-      <div className="setting-card-body">
-        <label className="setting-field-label">{label}</label>
-        <div className="color-picker-input-group">
-          <input
-            type="color"
-            className="color-swatch-box"
-            value={settings?.[screenType]?.[field] || defaultValue}
-            onChange={(e) => handleDisplaySettingChange(screenType, field, e.target.value)}
-            onBlur={() => updatePreview(screenType)}
-          />
-          <input
-            type="text"
-            className="form-input-text color-hex-input"
-            value={settings?.[screenType]?.[field] || defaultValue}
-            onChange={(e) => handleDisplaySettingChange(screenType, field, e.target.value)}
-            onBlur={() => updatePreview(screenType)}
-            placeholder="#000000"
-          />
-        </div>
-        <div className="setting-field-desc">{desc}</div>
-      </div>
-    </div>
-  );
-
-  /* Toggle Card Subcomponent */
-  const ToggleCard = ({ screenType, field, label, desc, defaultValue = true }) => (
-    <div className="setting-item-card">
-      <div className="setting-card-icon accent-emerald">
-        <ToggleRight size={18} />
-      </div>
-      <div className="setting-card-body">
-        <label className="custom-toggle-wrap">
-          <span className="setting-field-label">{label}</span>
-          <span className="custom-switch">
-            <input
-              type="checkbox"
-              checked={settings?.[screenType]?.[field] !== undefined ? !!settings[screenType][field] : defaultValue}
-              onChange={(e) => {
-                handleDisplaySettingChange(screenType, field, e.target.checked);
-                updatePreview(screenType);
-              }}
-            />
-            <span className="custom-slider-round" />
-          </span>
-        </label>
-        <div className="setting-field-desc">{desc}</div>
-      </div>
-    </div>
-  );
-
-  /* Text Card Subcomponent */
-  const TextCard = ({ screenType, field, label, desc, placeholder, type = 'text' }) => (
-    <div className="setting-item-card">
-      <div className="setting-card-icon accent-purple">
-        <Type size={18} />
-      </div>
-      <div className="setting-card-body">
-        <label className="setting-field-label">{label}</label>
-        {type === 'textarea' ? (
-          <textarea
-            className="form-input-textarea"
-            value={settings?.[screenType]?.[field] || ''}
-            onChange={(e) => handleDisplaySettingChange(screenType, field, e.target.value)}
-            onBlur={() => updatePreview(screenType)}
-            placeholder={placeholder}
-            rows={3}
-          />
-        ) : (
-          <input
-            type={type}
-            className="form-input-text"
-            value={settings?.[screenType]?.[field] || ''}
-            onChange={(e) => handleDisplaySettingChange(screenType, field, e.target.value)}
-            onBlur={() => updatePreview(screenType)}
-            placeholder={placeholder}
-          />
-        )}
-        <div className="setting-field-desc">{desc}</div>
-      </div>
-    </div>
-  );
 
   return (
     <div className="settings-tab-content-root">
@@ -300,12 +318,12 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               <Tv size={20} color="#0284c7" />
               Displays & Kiosks Configuration
             </h2>
-            <p>Customize waiting hall screens, physical ticket dispensers, counter terminals, and doctor room displays</p>
+            <p>Customize waiting hall screens, self-service ticket dispensers, counter terminals, and individual service room displays</p>
           </div>
         </div>
 
         <div className="display-subtabs-bar">
-          <button 
+          <button
             type="button"
             className={`display-subtab-btn ${activeSubTab === 'waiting' ? 'active' : ''}`}
             onClick={() => {
@@ -316,7 +334,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
             <Tv size={15} />
             <span>Waiting Hall TV</span>
           </button>
-          <button 
+          <button
             type="button"
             className={`display-subtab-btn ${activeSubTab === 'dispenser' ? 'active' : ''}`}
             onClick={() => {
@@ -327,7 +345,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
             <Ticket size={15} />
             <span>Ticket Dispenser Kiosk</span>
           </button>
-          <button 
+          <button
             type="button"
             className={`display-subtab-btn ${activeSubTab === 'counter' ? 'active' : ''}`}
             onClick={() => {
@@ -338,7 +356,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
             <Monitor size={15} />
             <span>Counter Desk Screens</span>
           </button>
-          <button 
+          <button
             type="button"
             className={`display-subtab-btn ${activeSubTab === 'individual' ? 'active' : ''}`}
             onClick={() => {
@@ -347,7 +365,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
             }}
           >
             <UserCheck size={15} />
-            <span>Individual Doctor Displays</span>
+            <span>Individual Service Displays</span>
           </button>
         </div>
       </div>
@@ -358,12 +376,12 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
           <div className="settings-section-header">
             <div className="section-title-wrap">
               <h2>Waiting Hall TV Display Settings</h2>
-              <p>Primary large-screen display for applicants in waiting lounges</p>
+              <p>Primary large-screen display for visitors in waiting lounges</p>
             </div>
           </div>
 
           <div className="settings-grid-2col">
-            <BackgroundImageCard screenType="waitingScreen" screenName="Waiting Hall TV" />
+            <BackgroundImageCard screenType="waitingScreen" screenName="Waiting Hall TV" {...sharedBgProps} />
 
             <TextCard
               screenType="waitingScreen"
@@ -371,6 +389,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Display Header Title"
               desc="Header text shown on top of the waiting hall screen"
               placeholder="Queue Management System"
+              {...sharedCardProps}
             />
 
             <TextCard
@@ -379,6 +398,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Display Subtitle"
               desc="Secondary banner text under the header"
               placeholder="QUEUE MANAGEMENT SYSTEM"
+              {...sharedCardProps}
             />
 
             <ColorCard
@@ -387,6 +407,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Background Color"
               desc="Base background theme color for waiting displays"
               defaultValue="#1a5276"
+              {...sharedCardProps}
             />
 
             <ColorCard
@@ -395,6 +416,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Text Color"
               desc="Foreground typography color"
               defaultValue="#ffffff"
+              {...sharedCardProps}
             />
 
             <ToggleCard
@@ -403,6 +425,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Show Live Clock & Date"
               desc="Display live digital clock in the top bar"
               defaultValue={true}
+              {...sharedCardProps}
             />
 
             <ToggleCard
@@ -411,22 +434,25 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Show Now Serving Hero Panel"
               desc="Prominently highlight currently called ticket"
               defaultValue={true}
+              {...sharedCardProps}
             />
 
             <ToggleCard
               screenType="waitingScreen"
               field="showWaitingQueue"
               label="Show Next In Queue Section"
-              desc="List upcoming tokens in waiting stream"
+              desc="List upcoming tickets in waiting stream"
               defaultValue={true}
+              {...sharedCardProps}
             />
 
             <ToggleCard
               screenType="waitingScreen"
               field="showAds"
               label="Show Advertisement Ticker"
-              desc="Broadcast promotional messages on bottom ticker"
+              desc="Broadcast informational messages on bottom ticker"
               defaultValue={true}
+              {...sharedCardProps}
             />
 
             <div className="setting-item-card full-width">
@@ -440,17 +466,17 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
                   value={settings?.waitingScreen?.customMessage || ''}
                   onChange={(e) => handleDisplaySettingChange('waitingScreen', 'customMessage', e.target.value)}
                   onBlur={() => updatePreview('waitingScreen')}
-                  placeholder="e.g. Welcome. Please observe silence and wait for your ticket to be called."
+                  placeholder="e.g. Welcome. Please watch the display and wait for your ticket to be called."
                   rows={2}
                 />
                 <div className="setting-field-desc">
-                  Live scrolling ticker message on the footer of all waiting room displays.
+                  Live scrolling ticker message on the footer of waiting room displays.
                 </div>
               </div>
             </div>
           </div>
 
-          <DisplayPreview 
+          <DisplayPreview
             type="waiting"
             settings={settings}
             screenSettings={previewSettings?.type === 'waitingScreen' ? previewSettings.settings : settings?.waitingScreen}
@@ -463,12 +489,12 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
           <div className="settings-section-header">
             <div className="section-title-wrap">
               <h2>Ticket Dispenser Touch Kiosk</h2>
-              <p>Self-service touchscreen kiosk for applicant ticket generation and thermal printing</p>
+              <p>Self-service touchscreen kiosk for visitor ticket generation and thermal printing</p>
             </div>
           </div>
 
           <div className="settings-grid-2col">
-            <BackgroundImageCard screenType="dispenserSettings" screenName="Ticket Dispenser" />
+            <BackgroundImageCard screenType="dispenserSettings" screenName="Ticket Dispenser" {...sharedBgProps} />
 
             <TextCard
               screenType="dispenserSettings"
@@ -476,15 +502,17 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Kiosk Welcome Title"
               desc="Greeting header rendered on touch kiosk"
               placeholder="Welcome to Queue Management System"
+              {...sharedCardProps}
             />
 
             <TextCard
               screenType="dispenserSettings"
               field="instructions"
-              label="Applicant Instructions"
-              desc="Guidance paragraph on how to select department"
-              placeholder="Please select your required department from below to generate your ticket."
+              label="Visitor Instructions"
+              desc="Guidance paragraph on how to select a department"
+              placeholder="Please select your required department below to generate your ticket."
               type="textarea"
+              {...sharedCardProps}
             />
 
             <ColorCard
@@ -493,6 +521,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Kiosk Background Color"
               desc="Base background tone for kiosk interface"
               defaultValue="#ffffff"
+              {...sharedCardProps}
             />
 
             <ColorCard
@@ -501,14 +530,16 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Kiosk Text Color"
               desc="Color for instructions and labels"
               defaultValue="#000000"
+              {...sharedCardProps}
             />
 
             <ToggleCard
               screenType="dispenserSettings"
               field="autoPrint"
               label="Automatic Thermal Print"
-              desc="Instantly dispatch print command when applicant taps a department"
+              desc="Instantly dispatch print command when visitor taps a department"
               defaultValue={true}
+              {...sharedCardProps}
             />
 
             <div className="setting-item-card">
@@ -519,18 +550,18 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
                 <label className="setting-field-label">Printed Ticket Slip Layout</label>
                 <select
                   className="form-input-select"
-                  value={settings?.dispenserSettings?.ticketLayout || 'standard'}
+                  value={settings?.dispenserSettings?.ticketLayout === 'detailed' ? 'large_number' : (settings?.dispenserSettings?.ticketLayout || 'standard')}
                   onChange={(e) => {
                     handleDisplaySettingChange('dispenserSettings', 'ticketLayout', e.target.value);
                     updatePreview('dispenserSettings');
                   }}
                 >
-                  <option value="standard">Standard (Header, Token, Department, Date/Time)</option>
+                  <option value="standard">Standard (Header, Ticket, Department, QR &amp; Date/Time)</option>
                   <option value="compact">Compact (Minimal Thermal Paper Save)</option>
-                  <option value="detailed">Detailed (Includes QR Code & Estimated Wait)</option>
+                  <option value="large_number">Large Number (High-Visibility Ticket &amp; QR)</option>
                 </select>
                 <div className="setting-field-desc">
-                  Formatting template sent to ESC/POS thermal slip printer.
+                  Formatting template sent to 80mm / 58mm thermal receipt printer. Configure fine-grained receipt options in the Ticket Receipts tab.
                 </div>
               </div>
             </div>
@@ -541,6 +572,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Thermal Ticket Header Text"
               desc="Custom organization header printed on physical slip"
               placeholder="Queue Management System"
+              {...sharedCardProps}
             />
 
             <TextCard
@@ -548,11 +580,12 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               field="ticketFooter"
               label="Thermal Ticket Footer Note"
               desc="Thank-you note or instructions printed on ticket slip"
-              placeholder="Thank you for your patience. Please wait for your token to be called."
+              placeholder="Thank you for your patience. Please wait for your ticket to be called."
+              {...sharedCardProps}
             />
           </div>
 
-          <DisplayPreview 
+          <DisplayPreview
             type="dispenser"
             settings={settings}
             screenSettings={previewSettings?.type === 'dispenserSettings' ? previewSettings.settings : settings?.dispenserSettings}
@@ -565,12 +598,12 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
           <div className="settings-section-header">
             <div className="section-title-wrap">
               <h2>Counter Desk Operator Screens</h2>
-              <p>Workstation monitors for doctors and counter receptionists</p>
+              <p>Workstation monitors for service officers and counter operators</p>
             </div>
           </div>
 
           <div className="settings-grid-2col">
-            <BackgroundImageCard screenType="counterScreen" screenName="Counter Screen" />
+            <BackgroundImageCard screenType="counterScreen" screenName="Counter Screen" {...sharedBgProps} />
 
             <ColorCard
               screenType="counterScreen"
@@ -578,6 +611,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Background Color"
               desc="Background color for counter operator interface"
               defaultValue="#f8f9fa"
+              {...sharedCardProps}
             />
 
             <ColorCard
@@ -586,14 +620,16 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Text Color"
               desc="Text and metric typography color"
               defaultValue="#333333"
+              {...sharedCardProps}
             />
 
             <ToggleCard
               screenType="counterScreen"
               field="soundAlerts"
               label="New Ticket Sound Alerts"
-              desc="Audible beep when an applicant registers for this counter"
+              desc="Audible beep when a visitor joins this counter queue"
               defaultValue={true}
+              {...sharedCardProps}
             />
 
             <ToggleCard
@@ -602,10 +638,11 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Show Session Activity Log"
               desc="Show live timestamped actions in sidebar"
               defaultValue={true}
+              {...sharedCardProps}
             />
           </div>
 
-          <DisplayPreview 
+          <DisplayPreview
             type="counter"
             settings={settings}
             screenSettings={previewSettings?.type === 'counterScreen' ? previewSettings.settings : settings?.counterScreen}
@@ -617,13 +654,13 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
         <div className="settings-section-card">
           <div className="settings-section-header">
             <div className="section-title-wrap">
-              <h2>Doctor Room & Individual Waiting Screens</h2>
-              <p>Dedicated digital screens mounted outside specific consultation rooms</p>
+              <h2>Service Room &amp; Individual Counter Displays</h2>
+              <p>Dedicated digital screens mounted outside individual service rooms or counters</p>
             </div>
           </div>
 
           <div className="settings-grid-2col">
-            <BackgroundImageCard screenType="individualWaiting" screenName="Doctor Room Screen" />
+            <BackgroundImageCard screenType="individualWaiting" screenName="Service Room Screen" {...sharedBgProps} />
 
             <div className="setting-item-card">
               <div className="setting-card-icon accent-purple">
@@ -639,11 +676,11 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
                     updatePreview('individualWaiting');
                   }}
                 >
-                  <option value="counter">Counter Specific (Single Doctor Room)</option>
-                  <option value="department">Department Wide (Multi-Room Clinic)</option>
+                  <option value="counter">Counter Specific (Single Service Counter / Room)</option>
+                  <option value="department">Department Wide (Multi-Counter Service Wing)</option>
                 </select>
                 <div className="setting-field-desc">
-                  Determines whether this display follows one counter or entire specialty.
+                  Determines whether this display follows one counter or an entire service department.
                 </div>
               </div>
             </div>
@@ -654,6 +691,7 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Background Color"
               desc="Base background tone"
               defaultValue="#1a5276"
+              {...sharedCardProps}
             />
 
             <ColorCard
@@ -662,14 +700,16 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Text Color"
               desc="Typography color"
               defaultValue="#ffffff"
+              {...sharedCardProps}
             />
 
             <ToggleCard
               screenType="individualWaiting"
               field="showTime"
               label="Show Live Clock"
-              desc="Display current time on room monitor"
+              desc="Display current time on service room monitor"
               defaultValue={true}
+              {...sharedCardProps}
             />
 
             <ToggleCard
@@ -678,10 +718,11 @@ const DisplaySettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               label="Show Organization Contact Info"
               desc="Display helpline and address"
               defaultValue={true}
+              {...sharedCardProps}
             />
           </div>
 
-          <DisplayPreview 
+          <DisplayPreview
             type="individual"
             settings={settings}
             screenSettings={previewSettings?.type === 'individualWaiting' ? previewSettings.settings : settings?.individualWaiting}

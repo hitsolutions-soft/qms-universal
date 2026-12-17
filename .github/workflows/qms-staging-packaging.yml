@@ -1,0 +1,226 @@
+name: QMS Universal Staging Packaging & Integrity Verification
+
+# INTERNAL STAGING VERIFICATION ONLY:
+# - Manual workflow_dispatch ONLY; never runs on push and never publishes to production.
+# - Uses staging-only signing credentials scoped to GitHub Environment 'release-staging'.
+# - Refuses any production Ed25519 key ID (must begin with 'staging-').
+on:
+  workflow_dispatch:
+    inputs:
+      staging_channel:
+        description: "Staging test channel"
+        required: true
+        default: "pilot"
+        type: choice
+        options:
+          - pilot
+          - canary
+      minimum_updater_version:
+        description: "Minimum HitzQMS-Updater version"
+        required: true
+        default: "1.0.0"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qms-staging-packaging-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  staging-package-and-verify:
+    name: Staging Build, NSIS Package, Sign & Integrity Verify (windows-latest)
+    runs-on: windows-latest
+    environment: release-staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: 1. Install dependencies & run QMS regression + Supabase Edge Function integration tests
+        shell: pwsh
+        run: |
+          npm ci --ignore-scripts
+          Push-Location backend
+          npm ci --ignore-scripts
+          Pop-Location
+          Push-Location frontend
+          npm ci --ignore-scripts
+          Pop-Location
+
+          $tests = @(
+            "tests/peshawarV2InstallerOrchestration.test.js",
+            "tests/peshawarUnifiedInstallerUpgradeSafety.test.js",
+            "tests/phase1bcSecurityAndDiscovery.test.js",
+            "tests/supabaseEnvScrubbing.test.js",
+            "tests/m24dStageA1Security.test.js",
+            "tests/migration047InstallerSecurity.test.js",
+            "tests/m3UpdaterPackaging.test.js",
+            "updater/supabase/tests/edgeFunctionsIntegration.test.js"
+          )
+          foreach ($t in $tests) {
+            if (Test-Path $t) {
+              Write-Host "Running $t..."
+              node $t
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+
+      - name: 2. Run HitzQMS-Updater .NET 10 test suite
+        shell: pwsh
+        run: dotnet test updater/HitzQMS.Updater.sln --configuration Release --verbosity normal
+
+      - name: 3. Publish self-contained win-x64 HitzQMS-Updater & ReleaseTool
+        shell: pwsh
+        run: |
+          dotnet publish updater/src/HitzQMS.Updater.Service/HitzQMS.Updater.Service.csproj `
+            --configuration Release `
+            --runtime win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=false `
+            --output installer/updater/bin/win-x64
+
+          dotnet build updater/src/HitzQMS.Updater.ReleaseTool/HitzQMS.Updater.ReleaseTool.csproj `
+            --configuration Release `
+            --output dist-release-tool
+
+          $exe = "installer/updater/bin/win-x64/HitzQMS.Updater.Service.exe"
+          if (-not (Test-Path $exe)) { throw "Self-contained updater binary missing at $exe" }
+
+      - name: 4. Staging-only Authenticode sign updater binary (when staging cert configured)
+        shell: pwsh
+        env:
+          STAGING_AUTHENTICODE_PFX_B64: ${{ secrets.STAGING_AUTHENTICODE_PFX_B64 }}
+          STAGING_AUTHENTICODE_PFX_PASSWORD: ${{ secrets.STAGING_AUTHENTICODE_PFX_PASSWORD }}
+        run: |
+          $updaterExe = "installer/updater/bin/win-x64/HitzQMS.Updater.Service.exe"
+          if ($env:STAGING_AUTHENTICODE_PFX_B64 -and $env:STAGING_AUTHENTICODE_PFX_PASSWORD) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "staging-codesign.pfx"
+            try {
+              [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:STAGING_AUTHENTICODE_PFX_B64))
+              & signtool.exe sign /f $pfxPath /p $env:STAGING_AUTHENTICODE_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $updaterExe
+              if ($LASTEXITCODE -ne 0) { throw "Staging signtool failed for updater binary." }
+            } finally {
+              if (Test-Path $pfxPath) { Remove-Item -Force $pfxPath }
+            }
+          } else {
+            Write-Host "Staging Authenticode PFX not configured in release-staging; continuing in unsigned staging-packaging verification mode."
+          }
+
+      - name: 5. Build NSIS package and verify bundled updater extraResources
+        shell: pwsh
+        run: |
+          npm run build:frontend
+          npx electron-builder --win nsis
+
+          $pkg = Get-Content -Raw "package.json" | ConvertFrom-Json
+          $version = [string]$pkg.version
+          $installer = "dist-installer-v2/HitzQMS-Setup-v${version}-x64.exe"
+          if (-not (Test-Path $installer)) { throw "NSIS installer artifact missing: $installer" }
+
+          $requiredUnpacked = @(
+            "dist-installer-v2/win-unpacked/resources/updater/HitzQMS.Updater.Service.exe",
+            "dist-installer-v2/win-unpacked/resources/installer/updater/install-updater-service.ps1",
+            "dist-installer-v2/win-unpacked/resources/installer/updater/uninstall-updater-service.ps1",
+            "dist-installer-v2/win-unpacked/resources/updater/config/updater-config.production.template.json"
+          )
+          foreach ($f in $requiredUnpacked) {
+            if (-not (Test-Path $f)) { throw "Required bundled updater extraResource missing: $f" }
+          }
+          Write-Host "Verified all 4 bundled updater extraResources in win-unpacked."
+
+      - name: 6. Staging-only Authenticode sign installer, generate Ed25519 manifest & verify integrity
+        shell: pwsh
+        env:
+          STAGING_AUTHENTICODE_PFX_B64: ${{ secrets.STAGING_AUTHENTICODE_PFX_B64 }}
+          STAGING_AUTHENTICODE_PFX_PASSWORD: ${{ secrets.STAGING_AUTHENTICODE_PFX_PASSWORD }}
+          HITZQMS_ED25519_PRIVATE_KEY_B64: ${{ secrets.STAGING_ED25519_PRIVATE_KEY_B64 }}
+        run: |
+          $pkg = Get-Content -Raw "package.json" | ConvertFrom-Json
+          $version = [string]$pkg.version
+          $installer = "dist-installer-v2/HitzQMS-Setup-v${version}-x64.exe"
+          $keyId = if ("${{ vars.STAGING_ED25519_KEY_ID }}") { "${{ vars.STAGING_ED25519_KEY_ID }}" } else { "staging-key-ephemeral-ci" }
+          if (-not $keyId.StartsWith("staging-")) {
+            throw "Staging workflow refuses non-staging key ID '$keyId'. Production signing keys are forbidden here."
+          }
+
+          $signedWithStagingCert = $false
+          if ($env:STAGING_AUTHENTICODE_PFX_B64 -and $env:STAGING_AUTHENTICODE_PFX_PASSWORD) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "staging-codesign.pfx"
+            try {
+              [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:STAGING_AUTHENTICODE_PFX_B64))
+              & signtool.exe sign /f $pfxPath /p $env:STAGING_AUTHENTICODE_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $installer
+              if ($LASTEXITCODE -ne 0) { throw "Staging signtool failed for installer." }
+              $signedWithStagingCert = $true
+            } finally {
+              if (Test-Path $pfxPath) { Remove-Item -Force $pfxPath }
+            }
+          }
+
+          if (-not $env:HITZQMS_ED25519_PRIVATE_KEY_B64) {
+            throw "STAGING_ED25519_PRIVATE_KEY_B64 secret must be configured in the 'release-staging' environment (never a production key)."
+          }
+
+          New-Item -ItemType Directory -Force -Path dist-staging-manifest | Out-Null
+          $packagePath = "releases/${{ inputs.staging_channel }}/${version}/HitzQMS-Setup-v${version}-x64.exe"
+          $subject = if ("${{ vars.STAGING_AUTHENTICODE_SUBJECT }}") { "${{ vars.STAGING_AUTHENTICODE_SUBJECT }}" } else { "CN=HitzQMS Staging Test Signer" }
+
+          $signArgs = @(
+            "manifest-sign",
+            "--installer", $installer,
+            "--version", $version,
+            "--channel", "${{ inputs.staging_channel }}",
+            "--min-updater", "${{ inputs.minimum_updater_version }}",
+            "--package-path", $packagePath,
+            "--publisher-subject", $subject,
+            "--classification", "optional",
+            "--key-id", $keyId,
+            "--out-manifest", "dist-staging-manifest/release-manifest.json",
+            "--out-sig", "dist-staging-manifest/release-manifest.sig.b64"
+          )
+          if ("${{ vars.STAGING_ED25519_PUBLIC_KEY_B64 }}") {
+            $signArgs += @("--pinned-pubkey", "${{ vars.STAGING_ED25519_PUBLIC_KEY_B64 }}")
+          }
+          if (-not $signedWithStagingCert) {
+            $signArgs += "--skip-authenticode-dev"
+          }
+
+          & dist-release-tool/HitzQMS.Updater.ReleaseTool.exe @signArgs
+          if ($LASTEXITCODE -ne 0) { throw "ReleaseTool manifest-sign failed." }
+
+          if ("${{ vars.STAGING_ED25519_PUBLIC_KEY_B64 }}") {
+            & dist-release-tool/HitzQMS.Updater.ReleaseTool.exe manifest-verify `
+              --manifest "dist-staging-manifest/release-manifest.json" `
+              --sig "dist-staging-manifest/release-manifest.sig.b64" `
+              --key-id $keyId `
+              --pubkey "${{ vars.STAGING_ED25519_PUBLIC_KEY_B64 }}" `
+              --channel "${{ inputs.staging_channel }}" `
+              --installer $installer
+            if ($LASTEXITCODE -ne 0) { throw "ReleaseTool manifest-verify failed." }
+          }
+
+          $actualHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA512).Hash.ToLowerInvariant()
+          $manifestObj = Get-Content -Raw "dist-staging-manifest/release-manifest.json" | ConvertFrom-Json
+          if ($manifestObj.sha512 -ne $actualHash) {
+            throw "Artifact SHA-512 mismatch after manifest generation."
+          }
+          if ([int64]$manifestObj.packageSizeBytes -ne (Get-Item $installer).Length) {
+            throw "Artifact packageSizeBytes mismatch after manifest generation."
+          }
+          Write-Host "Staging artifact integrity verified: size=$($manifestObj.packageSizeBytes), sha512=$actualHash"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hitzqms-staging-test-bundle
+          path: |
+            dist-installer-v2/HitzQMS-Setup-v*-x64.exe
+            dist-staging-manifest/release-manifest.json
+            dist-staging-manifest/release-manifest.sig.b64
+          retention-days: 5

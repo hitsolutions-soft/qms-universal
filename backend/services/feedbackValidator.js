@@ -71,32 +71,79 @@ function createFeedbackError(code, message, status = 400, details = null) {
 }
 
 /**
- * Scrub direct applicant PII (Pakistani CNIC, phone numbers, emails) and control chars
- * from free-text feedback before persistence or cloud transmission.
+ * Scrub direct applicant PII (Pakistani CNIC, phone numbers, emails),
+ * recognizable credentials/secrets, and control chars from free-text feedback
+ * before persistence or cloud transmission.
  */
 function sanitizeFeedbackText(rawText, maxLength = 500) {
   if (rawText === null || rawText === undefined) return null;
   if (typeof rawText !== 'string') return null;
 
   const safeCap = Math.min(1000, Math.max(10, parseInt(maxLength, 10) || 500));
+  const preRedactionCap = Math.max(safeCap * 4, 4000);
   let text = rawText
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
     .trim()
-    .slice(0, safeCap);
+    .slice(0, preRedactionCap);
 
   if (!text) return null;
 
-  // Redact Pakistani CNIC formats: 12345-1234567-1 or 13 consecutive digits
-  text = text.replace(/\b\d{5}-\d{7}-\d\b/g, '[REDACTED_ID]');
-  // Redact international or local phone numbers (9 to 15 digits with optional +, spaces, dashes)
-  text = text.replace(/(?:\+?\d[\s-]?){9,15}\b/g, (match) => {
+  // 1. Redact recognizable credentials & secret tokens BEFORE email/phone passes
+  //    so embedded '@' or digits inside URLs/JWTs/secrets never cause partial leaks.
+  text = text.replace(
+    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gi,
+    '[REDACTED_CREDENTIAL]'
+  );
+  text = text.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/gi, '[REDACTED_CREDENTIAL]');
+  text = text.replace(
+    /(https?|postgres(?:ql)?|mysql|redis|amqps?|ftp):\/\/[^\s/@:]+:[^\s@]+@/gi,
+    '$1://[REDACTED_CREDENTIAL]@'
+  );
+  text = text.replace(
+    /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{6,}/g,
+    '[REDACTED_CREDENTIAL]'
+  );
+  text = text.replace(/\binst_(?:live|test)_[A-Za-z0-9_-]{6,}/gi, '[REDACTED_CREDENTIAL]');
+  text = text.replace(/\bACT-[A-Za-z0-9]{4,}-[A-Za-z0-9]{4,}\b/gi, '[REDACTED_CREDENTIAL]');
+  text = text.replace(/\bsb_(?:secret|publishable)_[A-Za-z0-9_-]{12,}/gi, '[REDACTED_CREDENTIAL]');
+  text = text.replace(/\bsbp_[A-Za-z0-9]{20,}/gi, '[REDACTED_CREDENTIAL]');
+  text = text.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [REDACTED_CREDENTIAL]');
+  text = text.replace(
+    /\b(?:(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9_-]{12,}|sk-(?:proj-)?[A-Za-z0-9_-]{20,})/g,
+    '[REDACTED_CREDENTIAL]'
+  );
+  text = text.replace(
+    /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})/g,
+    '[REDACTED_CREDENTIAL]'
+  );
+  text = text.replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[REDACTED_CREDENTIAL]');
+  text = text.replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, '[REDACTED_CREDENTIAL]');
+  text = text.replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}/g, '[REDACTED_CREDENTIAL]');
+  // Explicit key=value / key:value secret assignments (excludes bare "token" so queue ticket tokens stay intact)
+  text = text.replace(
+    /\b((?:user_?|encrypted_?)?password|passwd|passphrase|api[_-]?key|api[_-]?secret|client[_-]?secret|shared[_-]?secret|secret[_-]?key|private[_-]?key|access[_-]?token|refresh[_-]?token|session[_-]?token|auth(?:entication)?[_-]?token|bearer[_-]?token|device[_-]?(?:login[_-]?)?token|operator[_-]?login[_-]?token|view[_-]?token|x-branch-key|x-api-key)\s*[:=]\s*["']?[^\s,;'"`]{4,}["']?/gi,
+    '$1=[REDACTED_CREDENTIAL]'
+  );
+  text = text.replace(
+    /\b((?:user|device|auth)[_-]?pin|pin)\s*[:=]\s*["']?\d{4,8}["']?/gi,
+    '$1=[REDACTED_CREDENTIAL]'
+  );
+
+  // 2. Redact Pakistani CNIC formats: 12345-1234567-1 or 12345 1234567 1
+  text = text.replace(/\b\d{5}[\s-]+\d{7}[\s-]+\d\b/g, '[REDACTED_ID]');
+
+  // 3. Redact email addresses
+  text = text.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED_EMAIL]');
+
+  // 4. Redact international, parenthesized, spaced, hyphenated, and bare phone numbers (9 to 15 digits)
+  text = text.replace(/\+?\(?\d(?:[\s().-]*\d){8,14}/g, (match) => {
     const digits = match.replace(/\D/g, '');
     return digits.length >= 9 && digits.length <= 15 ? '[REDACTED_PHONE]' : match;
   });
-  // Redact email addresses
-  text = text.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED_EMAIL]');
+  text = text.replace(/\b\d{9,15}\b/g, '[REDACTED_PHONE]');
 
-  return text;
+  const finalText = text.trim().slice(0, safeCap);
+  return finalText || null;
 }
 
 function isRtlLanguage(langCode) {

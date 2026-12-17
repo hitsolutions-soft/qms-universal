@@ -1,0 +1,3 @@
+# CI publishes the self-contained win-x64 HitzQMS-Updater binaries here prior to electron-builder NSIS packaging.
+bin/win-x64/*
+!bin/win-x64/.gitkeep

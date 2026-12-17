@@ -479,9 +479,11 @@ async function runTests() {
   await new Promise((resolve) => server.listen(TEST_PORT, resolve));
   console.log(`🚀 Isolated test server listening at ${BASE_URL}\n`);
 
+  const jwtSecretService = require('../services/jwtSecretService');
+  const activeJwtSecret = jwtSecretService.getJwtSecret();
   const adminToken = jwt.sign(
     { userId: testAdminId, id: testAdminId, username: 'test_admin', role: 'admin', tokenVersion: 1 },
-    JWT_SECRET,
+    activeJwtSecret,
     { expiresIn: '1h' }
   );
 
@@ -565,7 +567,8 @@ async function runTests() {
   }
 
   // Teardown isolated test server
-  await new Promise((resolve) => server.close(resolve));
+  if (printingSystem.cleanupInterval) clearInterval(printingSystem.cleanupInterval);
+  await new Promise((resolve) => io.close(() => server.close(resolve)));
   await testPool.end();
   console.log('✅ Isolated test server and database connection closed cleanly.');
 
@@ -579,9 +582,8 @@ async function runTests() {
   console.log('======================================================');
 
   if (failedCount > 0) {
-    process.exit(1);
+    process.exitCode = 1;
   }
-  process.exit(0);
 }
 
 runTests().catch((err) => {

@@ -23,6 +23,12 @@
 
 const crypto = require('crypto');
 const supervisorKeyService = require('./supervisorKeyService');
+const {
+  formatLocalDateString,
+  getTodayBounds,
+  formatTicketSequenceNumber,
+  resolveBranchTimezoneFromPool
+} = require('../utils/branchTimezone');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -70,17 +76,61 @@ class SequenceResetService {
     this.pool = pool;
   }
 
+  /**
+   * Detect Migration 051 optional column availability via pg_attribute catalog lookup.
+   * Safe both outside and inside BEGIN ... COMMIT (never throws SQLSTATE 42703 / 25P02).
+   */
+  async _detectSequenceMetadataSchema(queryable = this.pool) {
+    const { rows } = await queryable.query(
+      `SELECT attname AS column_name
+         FROM pg_attribute
+        WHERE attrelid = 'public.departments'::regclass
+          AND attnum > 0
+          AND NOT attisdropped
+          AND attname IN ('initial_sequence', 'last_sequence_reset_at', 'last_sequence_reset_type')`
+    );
+    const cols = new Set(rows.map((r) => r.column_name));
+    return {
+      hasInitialSequence: cols.has('initial_sequence'),
+      hasResetMetadata: cols.has('last_sequence_reset_at') && cols.has('last_sequence_reset_type')
+    };
+  }
+
   async list() {
+    const branchTz = await resolveBranchTimezoneFromPool(this.pool);
+    const bounds = getTodayBounds(branchTz, new Date());
+    const schema = await this._detectSequenceMetadataSchema(this.pool);
+
+    const selectInitialSeq = schema.hasInitialSequence
+      ? 'COALESCE(d.initial_sequence, 1) AS initial_sequence'
+      : '1 AS initial_sequence';
+    const selectResetMeta = schema.hasResetMetadata
+      ? 'd.last_sequence_reset_at, d.last_sequence_reset_type'
+      : 'NULL::timestamptz AS last_sequence_reset_at, NULL::text AS last_sequence_reset_type';
+
     const { rows } = await this.pool.query(`
       SELECT d.id, d.name, d.prefix, d.current_sequence, d.sequence_date,
-             s.request_id AS reset_id
+             TO_CHAR(d.sequence_date, 'YYYY-MM-DD') AS sequence_date_str,
+             ${selectInitialSeq},
+             ${selectResetMeta},
+             s.request_id AS reset_id,
+             s.reset_at AS manual_reset_at
         FROM departments d
         LEFT JOIN qms_sequence_reset_state s ON s.department_id = d.id
        ORDER BY d.name, d.id`);
 
+    let latestResetTs = null;
+    let latestResetType = null;
+    let latestResetDate = null;
+
     for (const d of rows) {
       const prefix = d.prefix == null ? 'A' : d.prefix;
-      
+      const initialSeq = Math.max(1, parseInt(d.initial_sequence, 10) || 1);
+      const seqDay = d.sequence_date_str || null;
+      const pendingAutoRollover = !seqDay || seqDay < bounds.todayDateStr;
+      const effectiveCurrentSequence = pendingAutoRollover ? 0 : Number(d.current_sequence || 0);
+      const nextSeqNum = effectiveCurrentSequence < initialSeq ? initialSeq : effectiveCurrentSequence + 1;
+
       const liveRes = await this.pool.query(liveCountSql, [d.id, prefix]);
       const liveCount = liveRes.rows[0].count;
 
@@ -93,18 +143,73 @@ class SequenceResetService {
       const skippedRes = await this.pool.query(historicalSkipped, [d.id, prefix]);
       const skippedCount = skippedRes.rows[0].count;
 
+      // Determine most recent reset timestamp & type for this department
+      const deptResetCandidates = [];
+      if (d.last_sequence_reset_at) {
+        deptResetCandidates.push({
+          at: new Date(d.last_sequence_reset_at),
+          type: d.last_sequence_reset_type || 'auto_daily'
+        });
+      }
+      if (d.manual_reset_at) {
+        deptResetCandidates.push({
+          at: new Date(d.manual_reset_at),
+          type: 'manual'
+        });
+      }
+      deptResetCandidates.sort((a, b) => b.at.getTime() - a.at.getTime());
+      const deptLastReset = deptResetCandidates[0] || null;
+      const deptLastResetAt = deptLastReset ? deptLastReset.at.toISOString() : null;
+      const deptLastResetDate = deptLastReset
+        ? formatLocalDateString(deptLastReset.at, branchTz)
+        : (seqDay || null);
+      const deptLastResetType = deptLastReset ? deptLastReset.type : (seqDay ? 'auto_daily' : 'none');
+
+      if (deptLastReset && (!latestResetTs || deptLastReset.at.getTime() > latestResetTs.getTime())) {
+        latestResetTs = deptLastReset.at;
+        latestResetType = deptLastReset.type;
+        latestResetDate = deptLastResetDate;
+      } else if (!latestResetDate && deptLastResetDate) {
+        latestResetDate = deptLastResetDate;
+        latestResetType = deptLastResetType;
+      }
+
+      d.initialSequence = initialSeq;
+      d.sequenceDay = seqDay || bounds.todayDateStr;
+      d.pendingAutoRollover = pendingAutoRollover;
+      d.effectiveCurrentSequence = effectiveCurrentSequence;
+      d.currentTicketLabel = effectiveCurrentSequence > 0
+        ? formatTicketSequenceNumber(prefix, effectiveCurrentSequence)
+        : null;
+      d.nextTicketNumber = formatTicketSequenceNumber(prefix, nextSeqNum);
+      d.lastResetAt = deptLastResetAt;
+      d.lastResetDate = deptLastResetDate;
+      d.lastResetType = deptLastResetType;
+
       d.activeTickets = liveCount; // Total live queue tickets (waiting, called, serving, hold)
       d.activeConsultations = activeCount; // Active desk consultations (called, serving, hold)
       d.waitingTickets = waitingCount;
       d.historicalSkippedTickets = skippedCount;
-      d.nextAfterReset = `${prefix}001`;
+      d.nextAfterReset = formatTicketSequenceNumber(prefix, initialSeq);
 
       // Policy M2.3-H: Active consultation tickets block reset. Waiting & skipped tickets do not block.
       d.blockedByLiveTickets = activeCount > 0;
       d.blockedBySkipped = false;
       d.canReset = activeCount === 0;
     }
-    return { departments: rows };
+
+    return {
+      timezone: branchTz,
+      currentDate: bounds.todayDateStr,
+      nextAutomaticResetAt: bounds.nextMidnightISO,
+      nextAutomaticResetDate: bounds.nextDateStr,
+      msUntilNextReset: bounds.msUntilNextMidnight,
+      lastResetAt: latestResetTs ? latestResetTs.toISOString() : null,
+      lastResetDate: latestResetDate || bounds.todayDateStr,
+      lastResetType: latestResetType || 'auto_daily',
+      automaticDailyResetEnabled: true,
+      departments: rows
+    };
   }
 
   async reset(adminId, adminName, input) {
@@ -132,6 +237,9 @@ class SequenceResetService {
       // 1. Transaction-level advisory lock serializes reset vs fn_generate_ticket's shared lock
       await client.query("SELECT pg_advisory_xact_lock(hashtext('qms_queue_maintenance_lock'))");
 
+      // Detect Migration 051 optional columns safely via pg_attribute (never aborts TX)
+      const schema = await this._detectSequenceMetadataSchema(client);
+
       // 2. Check previous request idempotency
       const previous = (await client.query(
         'SELECT * FROM qms_sequence_reset_requests WHERE id = $1',
@@ -151,13 +259,21 @@ class SequenceResetService {
       await client.query('LOCK TABLE tickets IN SHARE MODE');
 
       // 4. Lock selected departments in sorted order FOR UPDATE OF d
-      const { rows } = await client.query(`
+      const branchTz = await resolveBranchTimezoneFromPool(client);
+      const todayLocal = getTodayBounds(branchTz, new Date()).todayDateStr;
+
+      const selectInitialSeq = schema.hasInitialSequence
+        ? 'COALESCE(d.initial_sequence, 1) AS initial_sequence'
+        : '1 AS initial_sequence';
+      const deptRes = await client.query(`
         SELECT d.id, d.name, d.prefix, d.current_sequence, d.sequence_date,
+               ${selectInitialSeq},
                s.request_id AS reset_id
           FROM departments d
           LEFT JOIN qms_sequence_reset_state s ON s.department_id = d.id
          WHERE d.id = ANY($1::uuid[])
          ORDER BY d.id FOR UPDATE OF d`, [ids]);
+      const rows = deptRes.rows;
 
       if (rows.length !== ids.length) {
         throw fail('A selected department no longer exists.', 409);
@@ -234,17 +350,19 @@ class SequenceResetService {
         success: true,
         requestId: input.requestId,
         resetAt,
+        timezone: branchTz,
+        sequenceDate: todayLocal,
         supervisorOverride: isSupervisorOverride,
         departments: rows.map((d) => ({
           id: d.id,
           name: d.name,
           previousSequence: d.current_sequence,
-          nextNumber: `${d.prefix == null ? 'A' : d.prefix}001`,
+          nextNumber: formatTicketSequenceNumber(d.prefix == null ? 'A' : d.prefix, d.initial_sequence || 1),
           activeTicketsAtReset: activeTickets.filter(t => t.department_id === d.id).length
         })),
         message: isSupervisorOverride
           ? 'Numbering restarted via supervisor override. Existing active and queued tickets keep their IDs, printed numbers, status, and history.'
-          : 'Numbering restarted. Existing tickets keep their IDs, printed numbers, status, and history. Next new ticket for each selected department is prefix+001.'
+          : 'Numbering restarted. Existing tickets keep their IDs, printed numbers, status, and history. Next new ticket for each selected department starts from its configured initial sequence.'
       };
 
       // 8. Record request idempotency
@@ -256,7 +374,7 @@ class SequenceResetService {
       // 9. Update state, reset sequence, and record activity audit log
       for (const d of rows) {
         const prefix = d.prefix == null ? 'A' : d.prefix;
-        const nextNumber = `${prefix}001`;
+        const nextNumber = formatTicketSequenceNumber(prefix, d.initial_sequence || 1);
 
         if (isSupervisorOverride) {
           // M2.3-H2: Privileged Cryptographic Authorization via DPAPI Vault & HMAC-SHA256
@@ -305,6 +423,24 @@ class SequenceResetService {
               signature
             ]
           );
+
+          // Align branch-local sequence_date (and Migration 051 reset metadata when present)
+          // atomically within the same transaction without re-triggering current_sequence check.
+          if (schema.hasResetMetadata) {
+            await client.query(`
+              UPDATE departments
+                 SET sequence_date = $1::DATE,
+                     last_sequence_reset_at = $2,
+                     last_sequence_reset_type = 'supervisor_override',
+                     updated_at = NOW()
+               WHERE id = $3`, [todayLocal, resetAt, d.id]);
+          } else {
+            await client.query(`
+              UPDATE departments
+                 SET sequence_date = $1::DATE,
+                     updated_at = NOW()
+               WHERE id = $2`, [todayLocal, d.id]);
+          }
         } else {
           // Standard un-overridden reset (when zero active consultation tickets exist)
           await client.query(`
@@ -316,12 +452,23 @@ class SequenceResetService {
             [d.id, resetAt, input.requestId]
           );
 
-          await client.query(`
-            UPDATE departments
-               SET current_sequence = 0,
-                   sequence_date = (NOW() AT TIME ZONE 'Asia/Karachi')::DATE,
-                   updated_at = NOW()
-             WHERE id = $1`, [d.id]);
+          if (schema.hasResetMetadata) {
+            await client.query(`
+              UPDATE departments
+                 SET current_sequence = 0,
+                     sequence_date = $1::DATE,
+                     last_sequence_reset_at = $2,
+                     last_sequence_reset_type = 'manual',
+                     updated_at = NOW()
+               WHERE id = $3`, [todayLocal, resetAt, d.id]);
+          } else {
+            await client.query(`
+              UPDATE departments
+                 SET current_sequence = 0,
+                     sequence_date = $1::DATE,
+                     updated_at = NOW()
+               WHERE id = $2`, [todayLocal, d.id]);
+          }
 
           const auditDetails = {
             requestId: input.requestId,

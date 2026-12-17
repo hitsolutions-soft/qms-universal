@@ -43,6 +43,7 @@ import { displayService } from '../services/displayService';
 import { DISPLAY_APPEARANCE_OPTIONS } from './AppearanceSelector';
 import { normalizeDisplayAppearance } from '../utils/appearanceStorage';
 import { adminService } from '../services/adminService';
+import authStorage from '../utils/authStorage';
 import { counterService } from '../services/counterService';
 import { apiService } from '../services/apiService';
 import { mediaService } from '../services/mediaService';
@@ -164,8 +165,8 @@ const DisplayManagement = () => {
       : (window.location.hostname && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
         ? window.location.hostname
         : serverIp || '127.0.0.1');
-    const port = window.location.port || '5000';
-    return `http://${host}:${port}`;
+    const port = window.location.port || '5200';
+    return `${window.location.protocol || 'http:'}//${host}:${port}`;
   }, [serverIp]);
 
   // URL Helper strictly anchored to serverAddressUrl
@@ -308,7 +309,7 @@ const DisplayManagement = () => {
 
     const handleConnect = () => {
       loadData(true);
-      const token = localStorage.getItem('token') || localStorage.getItem('accessToken');
+      const token = authStorage.getAccessToken();
       if (token) {
         socket.emit('request-presence-snapshot', { token }, (res) => {
           if (res?.success && res.presence?.displays) {
@@ -2111,7 +2112,7 @@ const DisplayManagement = () => {
                         <div>
                           <div style={{ fontSize: 13, fontWeight: 600, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 6 }}>
                             <Sparkles size={16} color="#D97706" />
-                            <span>Show Healthcare Promotions & Media Banner</span>
+                            <span>Show Information &amp; Media Promotions Banner</span>
                           </div>
                           <span className="wdisp-field-hint">Display rotating informational slides alongside ticket callouts</span>
                         </div>

@@ -1,18 +1,19 @@
 # ==============================================================================
-# Hospital QMS -- Automated Local PostgreSQL Installation & Service Registration
+# HitzQMS Universal -- Automated Local PostgreSQL Installation & Service Registration
 # Production-Hardened Provisioning Engine for Windows x64
 # ==============================================================================
 [CmdletBinding()]
 param(
     [string]$PgBinDir = "",
-    [string]$DataDir = "C:\ProgramData\HospitalQMS-IBCC-Lahore\pgdata",
-    [int]$Port = 0, # 0 = auto-select: prefer 5435 (Lahore), fallback bounded range 5435..5445
-    [string]$ServiceName = "HospitalQMS-IBCC-Lahore-PostgreSQL",
-    [string]$CredentialsPath = "C:\ProgramData\HospitalQMS-IBCC-Lahore\credentials.json",
-    [string]$RuntimeConfigPath = "C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json",
+    [string]$DataDir = "C:\ProgramData\HitzQMS\pgdata",
+    [int]$Port = 0, # 0 = auto-select: prefer 5435, fallback bounded range 5435..5445
+    [string]$ServiceName = "HitzQMS-PostgreSQL",
+    [string]$BackendTaskName = "HitzQMS-Backend",
+    [string]$CredentialsPath = "C:\ProgramData\HitzQMS\credentials.json",
+    [string]$RuntimeConfigPath = "C:\ProgramData\HitzQMS\qms-runtime.json",
     [string]$BackendUser = "",
     [string]$MigrationsDir = "",
-    [string]$LogPath = "C:\ProgramData\HospitalQMS-IBCC-Lahore\pg-install.log",
+    [string]$LogPath = "C:\ProgramData\HitzQMS\pg-install.log",
     [string]$InstallerVersion = "",
     [switch]$AllowNonAdmin
 )
@@ -46,7 +47,7 @@ if ($targetLogDir -and -not (Test-Path $targetLogDir)) {
     New-Item -ItemType Directory -Force -Path $targetLogDir | Out-Null
 }
 
-$consolidatedLog = if ($env:QMS_CONSOLIDATED_LOG) { $env:QMS_CONSOLIDATED_LOG } else { "C:\ProgramData\HospitalQMS-IBCC-Lahore\install.log" }
+$consolidatedLog = if ($env:QMS_CONSOLIDATED_LOG) { $env:QMS_CONSOLIDATED_LOG } else { Join-Path (Split-Path -Parent $LogPath) "install.log" }
 $consDir = Split-Path -Parent $consolidatedLog
 if ($consDir -and -not (Test-Path $consDir)) {
     New-Item -ItemType Directory -Force -Path $consDir | Out-Null
@@ -266,6 +267,7 @@ Invoke-ScriptStage -StageName "Stage 1: Environment & Architecture Preflight Che
     $explicitBinRequested = -not [string]::IsNullOrWhiteSpace($script:RequestedPgBinDir)
     $candidateBinDirs = @(
         $script:RequestedPgBinDir,
+        "C:\Program Files\HitzQMS\resources\pgsql\bin",
         "C:\Program Files\Hospital-QMS\resources\pgsql\bin",
         "C:\Program Files\Hospital Queue Management System\Hospital-QMS\resources\pgsql\bin",
         "C:\Program Files\Hospital Queue Management System\resources\pgsql\bin",
@@ -301,7 +303,7 @@ Invoke-ScriptStage -StageName "Stage 1: Environment & Architecture Preflight Che
 
     if (-not $foundBin) {
         $err = if ($explicitBinRequested) {
-            "Explicit -PgBinDir '$script:RequestedPgBinDir' is missing postgres.exe/pg_ctl.exe. Refusing to fall back to system PostgreSQL (would orphan the Lahore service / wrong binaries)."
+            "Explicit -PgBinDir '$script:RequestedPgBinDir' is missing postgres.exe/pg_ctl.exe. Refusing to fall back to system PostgreSQL (would orphan the HitzQMS service / wrong binaries)."
         }
         else {
             "PostgreSQL runtime binaries (postgres.exe + pg_ctl.exe) not found in candidate paths: $($candidateBinDirs -join ', ')"
@@ -408,6 +410,7 @@ Invoke-ScriptStage -StageName "Stage 1: Environment & Architecture Preflight Che
             (Join-Path $scriptDir "..\..\package.json"),
             (Join-Path $scriptDir "..\..\resources\app\package.json"),
             (Join-Path (Split-Path (Split-Path $scriptDir -Parent) -Parent) "package.json"),
+            "C:\Program Files\HitzQMS\resources\app\package.json",
             "C:\Program Files\Hospital Queue Management System\resources\app\package.json",
             "C:\Program Files\Hospital-QMS\resources\app\package.json"
         )
@@ -492,7 +495,7 @@ Invoke-ScriptStage -StageName "Stage 2: Detect Existing QMS Installation Safely"
         }
     }
     elseif ($existingConfiguredPort) {
-        Log-Message "Ignoring saved database port $existingConfiguredPort because $DataDir has no PG_VERSION. A new Lahore cluster will be created and will not attach to another PostgreSQL."
+        Log-Message "Ignoring saved database port $existingConfiguredPort because $DataDir has no PG_VERSION. A new HitzQMS cluster will be created and will not attach to another PostgreSQL."
         $script:existingConfiguredPort = $null
         $script:isExistingCluster = $false
     }
@@ -548,8 +551,9 @@ Invoke-ScriptStage -StageName "Stage 3: Port Selection & Clean Handover" -StageC
     function Stop-QmsRestartMechanismsAndOwners() {
         Log-Message "Stopping verified QMS background restart mechanisms and owners..."
 
-        # 1. Stop HospitalQMS Scheduled Tasks if active
-        foreach ($taskName in @("HospitalQMS-IBCC-Lahore-Backend")) {
+        # 1. Stop HitzQMS Backend Scheduled Task if active
+        foreach ($taskName in @($BackendTaskName)) {
+            if (-not $taskName) { continue }
             try {
                 $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
                 if ($task -and $task.State -ne "Disabled") {
@@ -560,10 +564,8 @@ Invoke-ScriptStage -StageName "Stage 3: Port Selection & Clean Handover" -StageC
             catch {}
         }
 
-        # 2. Stop running QMS applications / backend processes strictly belonging to this Lahore installation.
-        # Derive the exact application root from the packaged PostgreSQL path.
-        # Do not use wildcard Hospital-QMS/IBCC matching: other QMS branches may
-        # be running on the same PC and must remain untouched.
+        # 2. Stop running QMS applications / backend processes strictly belonging to this installation.
+        # Derive the exact application root from the packaged PostgreSQL path and DataDir parent.
         try {
             $targetInstallRootNorm = ''
             try {
@@ -575,7 +577,9 @@ Invoke-ScriptStage -StageName "Stage 3: Port Selection & Clean Handover" -StageC
                 }
             }
             catch {}
-            $targetProgramDataNorm = ([System.IO.Path]::GetFullPath('C:\ProgramData\HospitalQMS-IBCC-Lahore')).TrimEnd('\').ToLowerInvariant().Replace('/', '\')
+            $targetProgramDataDir = Split-Path -Parent $DataDir
+            if (-not $targetProgramDataDir) { $targetProgramDataDir = 'C:\ProgramData\HitzQMS' }
+            $targetProgramDataNorm = ([System.IO.Path]::GetFullPath($targetProgramDataDir)).TrimEnd('\').ToLowerInvariant().Replace('/', '\')
 
             $qmsProcs = Get-CimInstance Win32_Process | Where-Object {
                 $pName = if ($_.Name) { $_.Name.ToLower() } else { "" }
@@ -587,7 +591,7 @@ Invoke-ScriptStage -StageName "Stage 3: Port Selection & Clean Handover" -StageC
                     $pPath.StartsWith($targetInstallRootNorm + '\') -or
                     $pCmd.Contains($targetInstallRootNorm + '\')
                 }
-                $isExactLahoreDataPath = $pCmd.Contains($targetProgramDataNorm + '\')
+                $isExactDataPath = $pCmd.Contains($targetProgramDataNorm + '\')
                 $isBackendCommand = ($pCmd -match 'backend\\server\.js') -or
                 ($pCmd -match 'start-backend-service\.bat') -or
                 ($pCmd -match 'launch-setup-preview\.js')
@@ -595,8 +599,8 @@ Invoke-ScriptStage -StageName "Stage 3: Port Selection & Clean Handover" -StageC
                 if ($pName -eq 'hospital-qms.exe') {
                     $isExactInstallPath
                 }
-                elseif (($pName -eq 'node.exe') -or ($pName -like '*electron*')) {
-                    ($isBackendCommand -and ($isExactInstallPath -or $isExactLahoreDataPath))
+                elseif (($pName -eq 'node.exe') -or ($pName -like '*electron*') -or ($pName -eq 'cmd.exe')) {
+                    ($isBackendCommand -and ($isExactInstallPath -or $isExactDataPath))
                 }
                 else {
                     $false
@@ -604,7 +608,7 @@ Invoke-ScriptStage -StageName "Stage 3: Port Selection & Clean Handover" -StageC
             }
 
             foreach ($p in $qmsProcs) {
-                Log-Message "Stopping verified Lahore QMS process '$($p.Name)' (PID: $($p.ProcessId), Path: '$($p.ExecutablePath)') to prevent database reconnect interference..."
+                Log-Message "Stopping verified HitzQMS process '$($p.Name)' (PID: $($p.ProcessId), Path: '$($p.ExecutablePath)') to prevent database reconnect interference..."
                 Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
             }
         }
@@ -707,13 +711,13 @@ Invoke-ScriptStage -StageName "Stage 3: Port Selection & Clean Handover" -StageC
         return @{ State = 'Foreign'; Detail = "$($check.OwnerName) pid=$($check.OwnerPid)" }
     }
 
-    # Stop only this Lahore installation's restart helpers before choosing a port.
+    # Stop only this installation's restart helpers before choosing a port.
     Stop-QmsRestartMechanismsAndOwners
 
     $preferredPort = if ($Port -gt 0) { [int]$Port } else { 5435 }
     $savedPort = if ($existingConfiguredPort) { [int]$existingConfiguredPort } else { 0 }
     try {
-        $script:SelectedPort = Resolve-LahoreDatabasePort -PreferredPort $preferredPort -SavedPort $savedPort -HasCluster ([bool]$isExistingCluster) -GetState { param($p) Get-LahorePortState -testPort $p }
+        $script:SelectedPort = Resolve-QmsDatabasePortSelection -PreferredPort $preferredPort -SavedPort $savedPort -HasCluster ([bool]$isExistingCluster) -LogPath $LogPath -GetState { param($p) Get-LahorePortState -testPort $p }
     }
     catch {
         Log-Message $_.Exception.Message -IsError
@@ -1012,14 +1016,35 @@ Invoke-ScriptStage -StageName "Stage 7: Windows Service Registration" -StageCode
     $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
     if ($isAdmin) {
+        # If an existing service is marked for deletion (e.g. immediately after an upgrade uninstall),
+        # wait up to 20s for Service Control Manager to finalize deletion before re-registering.
+        if ($existingService) {
+            $cfgProbe = Invoke-NativeCommand { & sc.exe config $ServiceName start= auto }
+            if ($cfgProbe.ExitCode -eq 1072) {
+                Log-Message "Service '$ServiceName' is marked for deletion (SCM 1072). Waiting up to 20s for removal..." -IsWarning
+                for ($w = 1; $w -le 20; $w++) {
+                    Start-Sleep -Seconds 1
+                    if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) {
+                        $existingService = $null
+                        Log-Message "Previous service '$ServiceName' removal finalized after ${w}s."
+                        break
+                    }
+                }
+            }
+        }
+
         if (-not $existingService) {
             # Ensure service registration points to the permanent installed location, NEVER a transient Temp folder
-            $permanentPgCtl = "C:\Program Files\Hospital-QMS\resources\pgsql\bin\pg_ctl.exe"
             $servicePgCtl = $pgCtlExe
             if ($pgCtlExe -match '(?i)\\Temp\\|\\tmp\\|AppData\\Local\\Temp') {
-                if (Test-Path $permanentPgCtl) {
-                    Log-Message "Service registration redirected from transient Temp path to permanent path: $permanentPgCtl"
-                    $servicePgCtl = $permanentPgCtl
+                $permanentCandidates = @(
+                    "C:\Program Files\HitzQMS\resources\pgsql\bin\pg_ctl.exe",
+                    "C:\Program Files\Hospital-QMS\resources\pgsql\bin\pg_ctl.exe"
+                )
+                $foundPerm = $permanentCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+                if ($foundPerm) {
+                    Log-Message "Service registration redirected from transient Temp path to permanent path: $foundPerm"
+                    $servicePgCtl = $foundPerm
                 }
                 else {
                     Log-Message "WARNING: pg_ctl.exe is in a temporary path ($pgCtlExe) and permanent path not found!" -IsWarning
@@ -1034,7 +1059,7 @@ Invoke-ScriptStage -StageName "Stage 7: Windows Service Registration" -StageCode
             if ($regCode -ne 0 -and -not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) {
                 Log-Message "pg_ctl register returned code $regCode. Trying sc.exe create..." -IsWarning
                 $binPathStr = "`"$servicePgCtl`" runservice -N `"$ServiceName`" -D `"$DataDir`" -w -o `"-p $SelectedPort`""
-                $scRes = Invoke-NativeCommand { & sc.exe create $ServiceName binPath= $binPathStr start= auto DisplayName= "Hospital QMS PostgreSQL Service" }
+                $scRes = Invoke-NativeCommand { & sc.exe create $ServiceName binPath= $binPathStr start= auto DisplayName= "HitzQMS PostgreSQL Service" }
                 $scOut = $scRes.Output
                 $scCode = $scRes.ExitCode
                 Log-Message "sc.exe create output: $(Redact-Secrets ($scOut | Out-String))"
@@ -1048,12 +1073,24 @@ Invoke-ScriptStage -StageName "Stage 7: Windows Service Registration" -StageCode
             throw $fatal
         }
 
-        # Configure service for Automatic startup and Failure Recovery (auto-restart)
+        # Enforce Automatic startup (never leave Disabled/Manual) and Failure Recovery (auto-restart)
+        $cfgRes = Invoke-NativeCommand { & sc.exe config $ServiceName start= auto DisplayName= "HitzQMS PostgreSQL Service" }
+        if ($cfgRes.ExitCode -ne 0) {
+            $fatal = "Failed to configure service '$ServiceName' for Automatic startup (sc.exe config exit=$($cfgRes.ExitCode)): $(Redact-Secrets ($cfgRes.Output | Out-String))"
+            Log-Message $fatal -IsError
+            throw $fatal
+        }
+        $svcAfterCfg = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
+        if ($svcAfterCfg -and $svcAfterCfg.StartMode -ne 'Auto') {
+            $fatal = "Service '$ServiceName' StartMode verification failed: expected 'Auto', found '$($svcAfterCfg.StartMode)'."
+            Log-Message $fatal -IsError
+            throw $fatal
+        }
         try {
-            Set-Service -Name $ServiceName -StartupType Automatic -ErrorAction SilentlyContinue
-            $failRes = Invoke-NativeCommand { & sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/10000/restart/60000 }
-            $failOut = $failRes.Output
-            Log-Message "Service '$ServiceName' configured for Automatic startup and resilient auto-restart on failure."
+            Invoke-NativeCommand { & sc.exe description $ServiceName "HitzQMS Universal embedded PostgreSQL database service." } | Out-Null
+            Invoke-NativeCommand { & sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/10000/restart/60000 } | Out-Null
+            Invoke-NativeCommand { & sc.exe failureflag $ServiceName 1 } | Out-Null
+            Log-Message "Service '$ServiceName' verified Automatic startup and resilient auto-restart on failure."
         }
         catch {
             Log-Message "Warning configuring service recovery actions: $_" -IsWarning
@@ -1184,11 +1221,11 @@ Invoke-ScriptStage -StageName "Stage 8: Server Readiness & Connection Verificati
 
     if (Get-Command Test-QmsListenerOwnsDataDir -ErrorAction SilentlyContinue) {
         if (-not (Test-QmsListenerOwnsDataDir -Port $SelectedPort -DataDir $DataDir)) {
-            $fatal = "Port $SelectedPort accepted connections, but that process is not the Lahore data directory '$DataDir'. Setup stopped before creating roles or changing another database. Log: $LogPath"
+            $fatal = "Port $SelectedPort accepted connections, but that process is not the HitzQMS data directory '$DataDir'. Setup stopped before creating roles or changing another database. Log: $LogPath"
             Log-Message $fatal -IsError
             throw $fatal
         }
-        Log-Message "Confirmed PostgreSQL on port $SelectedPort is the Lahore data directory."
+        Log-Message "Confirmed PostgreSQL on port $SelectedPort owns data directory '$DataDir'."
     }
 
     # Verify authenticated database access with postgres superuser
@@ -1413,6 +1450,7 @@ Invoke-ScriptStage -StageName "Stage 9: Runtime Configuration & Credentials" -St
 Invoke-ScriptStage -StageName "Stage 10: Database Schema Migrations" -StageCode 20 -Action {
     $candidateMigDirs = @(
         $MigrationsDir,
+        "C:\Program Files\HitzQMS\resources\app\backend\db\migrations",
         (Join-Path $scriptDir "..\..\resources\app\backend\db\migrations"),
         (Join-Path $scriptDir "..\..\app\backend\db\migrations"),
         (Join-Path $scriptDir "..\app\backend\db\migrations"),
@@ -1443,6 +1481,98 @@ Invoke-ScriptStage -StageName "Stage 10: Database Schema Migrations" -StageCode 
             $sqlFiles = Get-ChildItem -Path $migDir -Filter "*.sql" | Where-Object {
                 $_.Name -notmatch '^rollback_' -and $_.Name -notmatch '_rollback' -and $_.Name -notmatch 'preflight'
             } | Sort-Object Name
+
+            # -----------------------------------------------------------------
+            # Schema-aware downgrade & checksum compatibility preflight
+            # Refuses to proceed if the database contains migrations newer than
+            # or unknown to this installer build, or if applied checksums drifted.
+            # -----------------------------------------------------------------
+            $supportedFilesMap = @{}
+            $maxSupportedMigrationNum = 0
+            $maxSupportedMigrationFile = ""
+            foreach ($sf in $sqlFiles) {
+                $supportedFilesMap[$sf.Name] = $sf.FullName
+                if ($sf.Name -match '^(\d+)_') {
+                    $n = [int]$Matches[1]
+                    if ($n -gt $maxSupportedMigrationNum -or ($n -eq $maxSupportedMigrationNum -and $sf.Name -gt $maxSupportedMigrationFile)) {
+                        $maxSupportedMigrationNum = $n
+                        $maxSupportedMigrationFile = $sf.Name
+                    }
+                }
+            }
+
+            $compatibleLegacyChecksums = @{
+                '054_sync_outbox_aggregate_sequence.sql' = @(
+                    '678c56f344b927c03d58c07b5830a954',
+                    '152aca3498306f483fe1b56854eb47bb'
+                )
+            }
+
+            $appliedListRes = Invoke-NativeCommand { & $psqlExe -q -t -A -h 127.0.0.1 -p $SelectedPort -U qms_app -d hospital_qms -c "SET client_min_messages = WARNING; SELECT filename || '|' || COALESCE(checksum, '') FROM schema_migrations ORDER BY filename;" }
+            if ($appliedListRes.ExitCode -ne 0) {
+                $fatal = "Failed to inspect applied schema_migrations before upgrade (exit code $($appliedListRes.ExitCode)): $(Redact-Secrets ($appliedListRes.Output | Out-String))"
+                Log-Message $fatal -IsError
+                throw $fatal
+            }
+
+            $unknownApplied = @()
+            $checksumMismatches = @()
+            $dbHighestNum = 0
+            $dbHighestFile = ""
+            foreach ($rawLine in @($appliedListRes.Output)) {
+                $trimmedLine = ([string]$rawLine).Trim()
+                if (-not $trimmedLine -or $trimmedLine -notmatch '\|') { continue }
+                $parts = $trimmedLine.Split('|', 2)
+                $appFile = $parts[0].Trim()
+                $appHash = $parts[1].Trim().ToLowerInvariant()
+                if (-not $appFile) { continue }
+
+                $appNum = 0
+                if ($appFile -match '^(\d+)_') { $appNum = [int]$Matches[1] }
+                if ($appNum -gt $dbHighestNum -or ($appNum -eq $dbHighestNum -and $appFile -gt $dbHighestFile)) {
+                    $dbHighestNum = $appNum
+                    $dbHighestFile = $appFile
+                }
+
+                if (-not $supportedFilesMap.ContainsKey($appFile) -or ($maxSupportedMigrationNum -gt 0 -and $appNum -gt $maxSupportedMigrationNum)) {
+                    $unknownApplied += $appFile
+                    continue
+                }
+
+                if ($appHash) {
+                    $diskFullPath = $supportedFilesMap[$appFile]
+                    $diskContent = [System.IO.File]::ReadAllText($diskFullPath, [System.Text.Encoding]::UTF8)
+                    $lfContent = $diskContent -replace "`r`n", "`n"
+                    $crlfContent = $lfContent -replace "`n", "`r`n"
+                    $md5Alg = [System.Security.Cryptography.MD5]::Create()
+                    try {
+                        $hRaw = ([System.BitConverter]::ToString($md5Alg.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($diskContent)))).Replace('-', '').ToLowerInvariant()
+                        $hLf = ([System.BitConverter]::ToString($md5Alg.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($lfContent)))).Replace('-', '').ToLowerInvariant()
+                        $hCrlf = ([System.BitConverter]::ToString($md5Alg.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($crlfContent)))).Replace('-', '').ToLowerInvariant()
+                    } finally {
+                        $md5Alg.Dispose()
+                    }
+                    $acceptedHashes = @($hRaw, $hLf, $hCrlf)
+                    if ($compatibleLegacyChecksums.ContainsKey($appFile)) {
+                        $acceptedHashes += $compatibleLegacyChecksums[$appFile]
+                    }
+                    if ($acceptedHashes -notcontains $appHash) {
+                        $checksumMismatches += "$appFile (db=$appHash, disk=$hRaw)"
+                    }
+                }
+            }
+
+            if ($unknownApplied.Count -gt 0) {
+                $fatal = "SCHEMA_DOWNGRADE_BLOCKED: Local database contains newer/unsupported migration(s) ($($unknownApplied -join ', '); highest applied: #$dbHighestNum $dbHighestFile) beyond this installer's highest supported migration (#$maxSupportedMigrationNum $maxSupportedMigrationFile). Refusing downgrade; existing data was NOT modified."
+                Log-Message $fatal -IsError
+                throw $fatal
+            }
+
+            if ($checksumMismatches.Count -gt 0) {
+                $fatal = "MIGRATION_CHECKSUM_MISMATCH: Applied migration checksum drift detected ($($checksumMismatches -join '; ')). Refusing upgrade; existing data was NOT modified."
+                Log-Message $fatal -IsError
+                throw $fatal
+            }
 
             foreach ($sqlFile in $sqlFiles) {
                 $migFileName = $sqlFile.Name
@@ -1516,6 +1646,22 @@ Invoke-ScriptStage -StageName "Stage 10: Database Schema Migrations" -StageCode 
                 $fatal = "Migration check failed: $appliedCount of $expect migrations are recorded. Installation is not successful. The data directory was not deleted. Log: $LogPath"
                 Log-Message $fatal -IsError
                 throw $fatal
+            }
+
+            # Persist authoritative highest applied migration marker into qms-runtime.json so pre-copy
+            # installer and updater downgrade checks remain schema-aware even if PostgreSQL is stopped.
+            if ($RuntimeConfigPath -and (Test-Path -LiteralPath $RuntimeConfigPath) -and $maxSupportedMigrationNum -gt 0) {
+                try {
+                    $rtData = Get-Content -LiteralPath $RuntimeConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                    $rtData | Add-Member -NotePropertyName highestAppliedMigration -NotePropertyValue $maxSupportedMigrationFile -Force
+                    $rtData | Add-Member -NotePropertyName highestAppliedMigrationNumber -NotePropertyValue $maxSupportedMigrationNum -Force
+                    $rtData | Add-Member -NotePropertyName schemaUpdatedAt -NotePropertyValue ((Get-Date).ToUniversalTime().ToString('o')) -Force
+                    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+                    [System.IO.File]::WriteAllText($RuntimeConfigPath, ($rtData | ConvertTo-Json -Depth 8), $utf8NoBom)
+                    Log-Message "Updated qms-runtime.json schema marker: highestAppliedMigration=#$maxSupportedMigrationNum ($maxSupportedMigrationFile)"
+                } catch {
+                    Log-Message "Warning: failed to persist schema migration marker to qms-runtime.json: $($_.Exception.Message)" -IsWarning
+                }
             }
 
             # Reconcile and verify M2.3-H2 security-owner privilege model cleanly as postgres

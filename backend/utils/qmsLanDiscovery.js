@@ -62,11 +62,9 @@ function makeInstanceId() {
 
 function resolveBranchKey(env = process.env) {
   if (env.QMS_BRANCH_KEY) return String(env.QMS_BRANCH_KEY).trim();
-  if (env.QMS_LAHORE_DEV === '1') return 'ibcc-lahore-dev';
-  if (env.QMS_LAHORE_PRODUCT === '1') return 'ibcc-lahore';
+  if (env.QMS_DEV === '1' || env.QMS_LAHORE_DEV === '1') return 'qms-dev';
   if (env.QMS_PESHAWAR_DEV === '1') return 'ibcc-peshawar-dev';
-  // This workspace is the Lahore Branch 3 product tree; default LAN key is Lahore.
-  return 'ibcc-lahore';
+  return 'qms-universal';
 }
 
 function safeJsonParse(buf) {

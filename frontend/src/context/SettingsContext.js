@@ -1,7 +1,7 @@
 import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
 import { settingsService } from '../services/settingsService';
 
-const SettingsContext = createContext();
+export const SettingsContext = createContext();
 
 export const useSettings = () => {
   const context = useContext(SettingsContext);
@@ -221,15 +221,24 @@ export const SettingsProvider = ({ children }) => {
         }
       }
 
-      // Try to load setup status from authoritative API
+      // Load setup status and system settings in parallel to halve initial boot latency
       let apiIsSetupComplete = false;
-      try {
-        const setupRes = await settingsService.checkSetupStatus();
-        if (setupRes && setupRes.success) {
-          apiIsSetupComplete = Boolean(setupRes.isSetupComplete || setupRes.hasAdmin);
-        }
-      } catch (setupErr) {
-        console.warn('Could not check setup status via API:', setupErr);
+      const localSettings = localStorage.getItem('hospitalSettings');
+      let settingsData = localSettings ? JSON.parse(localSettings) : null;
+
+      const [setupRes, apiSettings] = await Promise.all([
+        settingsService.checkSetupStatus().catch((setupErr) => {
+          console.warn('Could not check setup status via API:', setupErr);
+          return null;
+        }),
+        settingsService.getSettings().catch((apiError) => {
+          console.warn('Failed to load settings from API, using local storage:', apiError);
+          return null;
+        })
+      ]);
+
+      if (setupRes && setupRes.success) {
+        apiIsSetupComplete = Boolean(setupRes.isSetupComplete || setupRes.hasAdmin);
       }
 
       // Check setup status: In Server mode, the central database is authoritative.
@@ -248,33 +257,23 @@ export const SettingsProvider = ({ children }) => {
 
       setIsSetupComplete(finalSetupStatus);
 
-      // Try to load from localStorage first for immediate access
-      const localSettings = localStorage.getItem('hospitalSettings');
-      let settingsData = localSettings ? JSON.parse(localSettings) : null;
-
-      // Then try to load from API/service
-      try {
-        const apiSettings = await settingsService.getSettings();
-        if (apiSettings) {
-          if (apiSettings.patient_counter_screen != null && apiSettings.patientCounterScreen == null) {
-            apiSettings.patientCounterScreen = apiSettings.patient_counter_screen;
-          }
-          if (apiSettings.hospitalContact == null && apiSettings.phone != null) {
-            apiSettings.hospitalContact = apiSettings.phone;
-          }
-          if (apiSettings.counter_screen != null && apiSettings.counterScreen == null) {
-            apiSettings.counterScreen = apiSettings.counter_screen;
-          }
-          if (apiSettings.individual_waiting != null && apiSettings.individualWaiting == null) {
-            apiSettings.individualWaiting = apiSettings.individual_waiting;
-          }
-          if (apiSettings.voice_settings != null && apiSettings.voiceSettings == null) {
-            apiSettings.voiceSettings = apiSettings.voice_settings;
-          }
-          settingsData = apiSettings;
+      if (apiSettings) {
+        if (apiSettings.patient_counter_screen != null && apiSettings.patientCounterScreen == null) {
+          apiSettings.patientCounterScreen = apiSettings.patient_counter_screen;
         }
-      } catch (apiError) {
-        console.warn('Failed to load settings from API, using local storage:', apiError);
+        if (apiSettings.hospitalContact == null && apiSettings.phone != null) {
+          apiSettings.hospitalContact = apiSettings.phone;
+        }
+        if (apiSettings.counter_screen != null && apiSettings.counterScreen == null) {
+          apiSettings.counterScreen = apiSettings.counter_screen;
+        }
+        if (apiSettings.individual_waiting != null && apiSettings.individualWaiting == null) {
+          apiSettings.individualWaiting = apiSettings.individual_waiting;
+        }
+        if (apiSettings.voice_settings != null && apiSettings.voiceSettings == null) {
+          apiSettings.voiceSettings = apiSettings.voice_settings;
+        }
+        settingsData = apiSettings;
       }
 
       // Ensure all required fields exist with defaults
@@ -451,8 +450,19 @@ export const SettingsProvider = ({ children }) => {
     }
   };
 
+  // Synchronize document language & text direction (LTR/RTL) whenever settings.language changes
+  useEffect(() => {
+    const rawLang = String(settings?.language || 'en').trim().toLowerCase();
+    const lang = (rawLang === 'ur' || rawLang === 'urdu' || rawLang.startsWith('ur-')) ? 'ur' : 'en';
+    const dir = lang === 'ur' ? 'rtl' : 'ltr';
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.lang = lang;
+      document.documentElement.dir = dir;
+    }
+  }, [settings?.language]);
+
   const refreshSettings = () => {
-    loadSettings();
+    return loadSettings();
   };
 
   /**

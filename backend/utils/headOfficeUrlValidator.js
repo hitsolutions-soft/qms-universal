@@ -31,6 +31,33 @@ const { isLahoreProduct, isLahoreDev, isPeshawarDev } = require('../config/qmsRu
 
 const FORBIDDEN_PESHAWAR_PROJECT_REFS = ['gyfhbulsjpzbretqykjy'];
 
+/**
+ * Exact allowlist of trusted Head Office Supabase project references.
+ * Arbitrary *.supabase.co / *.supabase.in hosts are strictly rejected.
+ */
+const DEFAULT_TRUSTED_SUPABASE_PROJECT_REFS = Object.freeze([
+  'unygusdidjexyehptagy',
+  'cqihgaxxpyrhuxbdldhw'
+]);
+const SUPABASE_PROJECT_REF_REGEX = /^[a-z0-9]{20}$/;
+
+function getTrustedSupabaseProjectRefs(env = process.env) {
+  const allowed = new Set(DEFAULT_TRUSTED_SUPABASE_PROJECT_REFS);
+  const extraRaw = env.QMS_TRUSTED_SUPABASE_PROJECT_REFS || env.HEAD_OFFICE_SUPABASE_PROJECT_REFS || '';
+  if (typeof extraRaw === 'string' && extraRaw.trim()) {
+    for (const part of extraRaw.split(',')) {
+      const ref = part.trim().toLowerCase();
+      if (ref && SUPABASE_PROJECT_REF_REGEX.test(ref) && !FORBIDDEN_PESHAWAR_PROJECT_REFS.includes(ref)) {
+        allowed.add(ref);
+      }
+    }
+  }
+  for (const forbidden of FORBIDDEN_PESHAWAR_PROJECT_REFS) {
+    allowed.delete(forbidden);
+  }
+  return allowed;
+}
+
 const FORBIDDEN_HOST_SUFFIXES = [
   '.local',
   '.internal',
@@ -424,6 +451,31 @@ function validateHeadOfficeUrl(urlStr, options = {}) {
     }
   }
 
+  // Enforce exact trusted Supabase project-reference allowlisting (reject arbitrary Supabase hosts)
+  // Universal discovery exception: when an endpoint was discovered via a verified HTTPS Head Office Portal
+  // (`allowDiscoveredSupabaseHost: true`), any valid single-level 20-char project ref on supabase.co is permitted
+  // (still rejecting multi-level subdomain spoofing and forbidden cross-branch refs).
+  if (
+    hostLower === 'supabase.co' ||
+    hostLower.endsWith('.supabase.co') ||
+    hostLower === 'supabase.in' ||
+    hostLower.endsWith('.supabase.in')
+  ) {
+    const subMatch = hostLower.match(/^([a-z0-9-]+)\.supabase\.co$/);
+    const projectRef = subMatch ? subMatch[1] : null;
+    const isValidSingleLevelRef = Boolean(projectRef && SUPABASE_PROJECT_REF_REGEX.test(projectRef));
+    const allowDiscovered = Boolean(options && options.allowDiscoveredSupabaseHost === true);
+    const trustedRefs = getTrustedSupabaseProjectRefs(env);
+    const isForbiddenRef = Boolean(projectRef && FORBIDDEN_PESHAWAR_PROJECT_REFS.includes(projectRef) && (isLahoreProduct(env) || isLahoreDev(env)));
+    if (!isValidSingleLevelRef || isForbiddenRef || (!allowDiscovered && !trustedRefs.has(projectRef))) {
+      const err = new Error(
+        'Untrusted Supabase host rejected. Only allowlisted or portal-discovered Head Office Supabase project references are permitted.'
+      );
+      err.code = 'QMS_UNTRUSTED_SUPABASE_HOST';
+      throw err;
+    }
+  }
+
   return parsed;
 }
 
@@ -547,6 +599,7 @@ function redactSensitiveError(message) {
   if (!message || typeof message !== 'string') return '';
   return message
     .replace(/inst_live_[A-Za-z0-9_-]+/gi, 'inst_live_[REDACTED]')
+    .replace(/ACT-[A-F0-9]{8}-[A-F0-9]{8}/gi, 'ACT-[REDACTED]')
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[REDACTED]')
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, '[REDACTED_JWT]')
     .replace(/(https?:\/\/)([^:@\s/]+:[^@\s/]*@)/gi, '$1[REDACTED]@')
@@ -633,6 +686,7 @@ function requestJsonWithSecurity(targetUrl, options = {}) {
     }
 
     let settled = false;
+    let responseStarted = false;
     const done = (err, result) => {
       if (settled) return;
       settled = true;
@@ -645,6 +699,7 @@ function requestJsonWithSecurity(targetUrl, options = {}) {
     };
 
     const req = transport.request(reqOptions, (res) => {
+      responseStarted = true;
       if (res.statusCode >= 300 && res.statusCode < 400) {
         res.resume();
         const err = new Error(
@@ -659,6 +714,9 @@ function requestJsonWithSecurity(targetUrl, options = {}) {
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
         rawData += chunk;
+      });
+      res.on('error', (resErr) => {
+        done(resErr);
       });
       res.on('end', () => {
         let body;
@@ -676,6 +734,12 @@ function requestJsonWithSecurity(targetUrl, options = {}) {
     });
 
     req.on('error', (err) => {
+      // Preserve early HTTP responses (e.g., HTTP 413 PAYLOAD_TOO_LARGE returned before
+      // request body upload finishes) when the write side receives EPIPE/ECONNRESET.
+      const code = String(err && err.code || '').toUpperCase();
+      if (responseStarted && (code === 'EPIPE' || code === 'ECONNRESET' || code === 'ECONNABORTED')) {
+        return;
+      }
       done(err);
     });
 
@@ -694,6 +758,8 @@ function requestJsonWithSecurity(targetUrl, options = {}) {
 
 module.exports = {
   FORBIDDEN_PESHAWAR_PROJECT_REFS,
+  DEFAULT_TRUSTED_SUPABASE_PROJECT_REFS,
+  getTrustedSupabaseProjectRefs,
   isProductionTransportMode,
   isTestHttpLoopbackAllowed,
   isBlockedIpAddress,

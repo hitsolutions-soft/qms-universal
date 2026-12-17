@@ -29,8 +29,45 @@ function generateDeviceToken() {
 }
 
 function generatePairingCode() {
-  // 6-digit numeric, easy to read aloud across the LAN desk
-  return String(Math.floor(100000 + Math.random() * 900000));
+  // Cryptographically strong 6-digit numeric code, easy to read aloud across the LAN desk
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+function timingSafeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length === 0 || a.length !== b.length) {
+    return false;
+  }
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+const registerRateWindowMs = 60 * 1000;
+const registerRateMaxAttempts = 15;
+const registerRateMap = new Map();
+
+function checkWorkstationRegisterRateLimit(ipKey) {
+  const now = Date.now();
+  const key = String(ipKey || 'unknown');
+  const entry = registerRateMap.get(key);
+  if (!entry || (now - entry.windowStart) > registerRateWindowMs) {
+    registerRateMap.set(key, { windowStart: now, count: 1 });
+    if (registerRateMap.size > 1000) {
+      for (const [k, v] of registerRateMap.entries()) {
+        if ((now - v.windowStart) > registerRateWindowMs) registerRateMap.delete(k);
+      }
+    }
+    return { allowed: true };
+  }
+  entry.count += 1;
+  if (entry.count > registerRateMaxAttempts) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((registerRateWindowMs - (now - entry.windowStart)) / 1000))
+    };
+  }
+  return { allowed: true };
 }
 
 function normalizeRole(role) {
@@ -101,6 +138,15 @@ router.post('/pairing-code', authenticateToken, requireAdmin, async (req, res) =
 // Pairing code → approved immediately. Without code → pending admin approval.
 router.post('/register', async (req, res) => {
   try {
+    const rateCheck = checkWorkstationRegisterRateLimit(req.ip || req.socket?.remoteAddress);
+    if (!rateCheck.allowed) {
+      res.set('Retry-After', String(rateCheck.retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        code: 'WORKSTATION_REGISTER_RATE_LIMITED',
+        error: 'Too many workstation registration attempts. Please wait and try again.'
+      });
+    }
     const body = req.body || {};
     const deviceId = String(body.deviceId || '').trim();
     const deviceRole = normalizeRole(body.deviceRole);
@@ -148,7 +194,7 @@ router.post('/register', async (req, res) => {
     // Reconnecting approved device with valid token keeps approval
     if (existing && existing.status === 'approved' && body.deviceToken) {
       const expected = existing.deviceTokenHash || existing.device_token_hash;
-      if (expected && expected === hashToken(body.deviceToken)) {
+      if (expected && timingSafeEqualHex(expected, hashToken(body.deviceToken))) {
         const updated = await dal.upsertRegisteredWorkstation({
           deviceId,
           deviceName,
@@ -231,7 +277,7 @@ router.post('/heartbeat', async (req, res) => {
       return res.status(403).json({ success: false, error: 'Workstation is pending approval', status: existing.status });
     }
     const expected = existing.deviceTokenHash || existing.device_token_hash;
-    if (!expected || expected !== hashToken(deviceToken)) {
+    if (!expected || !timingSafeEqualHex(expected, hashToken(deviceToken))) {
       return res.status(401).json({ success: false, error: 'Invalid device token' });
     }
 

@@ -1,9 +1,8 @@
+import React, { useState, useEffect, useRef } from 'react';
 import TicketRegister from '../components/TicketRegister';
 import PendingQueueClear from '../components/PendingQueueClear';
-import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard,
   Home,
   ListOrdered,
   Building2,
@@ -23,8 +22,7 @@ import {
   LogOut,
   Loader2,
   AlertCircle,
-  ShieldCheck,
-  MessageSquareHeart
+  ShieldCheck
 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { adminService } from '../services/adminService';
@@ -34,7 +32,6 @@ import { useSettings } from '../context/SettingsContext';
 import { useAppearance } from '../context/AppearanceContext';
 import { authService } from '../services/authService';
 import AppearanceSelector, { ADMIN_APPEARANCE_OPTIONS } from '../components/AppearanceSelector';
-import QueueControl from '../components/QueueControl';
 import CounterControl from '../components/CounterControl';
 import DepartmentManagement from '../components/DepartmentManagement';
 import CounterManagement from '../components/CounterManagement';
@@ -44,18 +41,39 @@ import UserManagement from '../components/UserManagement';
 import ConnectionCenter from '../components/ConnectionCenter';
 import DispenserManagement from '../components/DispenserManagement';
 import DisplayManagement from '../components/DisplayManagement';
-import FeedbackManagement from '../components/feedback/FeedbackManagement';
+import TicketSequenceControl from '../components/TicketSequenceControl';
 import { openExternalUrl } from '../utils/openExternalUrl';
+import { useTranslation } from '../utils/i18n';
 import DashboardView from '../components/dashboard/DashboardView';
 import '../styles/AdminDashboard.css';
 
-/** Legacy sidebar keys → Settings > Maintenance (Danger Zone consolidated there). */
+/** Legacy sidebar keys → Settings tabs (consolidated into Settings & Maintenance). */
 const MAINTENANCE_REDIRECT_TABS = new Set(['maintenance', 'reset-system', 'reset', 'system-reset']);
+const FEEDBACK_REDIRECT_TABS = new Set(['feedback', 'feedback-management']);
+
+// Isolated header clock so updating the displayed minute never re-renders the entire AdminDashboard tree
+const AdminHeaderClock = React.memo(() => {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(new Date());
+    }, 15000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <div className="current-time-theme">
+      <span className="time-text">
+        {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })}
+      </span>
+    </div>
+  );
+});
 
 const AdminDashboardRenamed = ({ initialTab }) => {
   const socket = useSocket();
   const { user, logout } = useAuth();
   const { settings } = useSettings();
+  const { t, dir, lang } = useTranslation();
   const {
     appearanceMode: adminAppearanceMode,
     resolvedAppearance: adminResolvedAppearance,
@@ -85,6 +103,12 @@ const AdminDashboardRenamed = ({ initialTab }) => {
         if (MAINTENANCE_REDIRECT_TABS.has(tabParam)) {
           try {
             sessionStorage.setItem('qms_settings_tab', 'maintenance');
+          } catch (e) {}
+          return 'settings';
+        }
+        if (FEEDBACK_REDIRECT_TABS.has(tabParam)) {
+          try {
+            sessionStorage.setItem('qms_settings_tab', 'feedback');
           } catch (e) {}
           return 'settings';
         }
@@ -121,7 +145,15 @@ const AdminDashboardRenamed = ({ initialTab }) => {
         const searchParams = new URLSearchParams(window.location.search);
         const tabParam = event?.state?.tab || hashParams.get('tab') || searchParams.get('tab');
         if (tabParam) {
-          setCurrentActiveTab(tabParam);
+          if (FEEDBACK_REDIRECT_TABS.has(tabParam)) {
+            try { sessionStorage.setItem('qms_settings_tab', 'feedback'); } catch (e) {}
+            setCurrentActiveTab('settings');
+          } else if (MAINTENANCE_REDIRECT_TABS.has(tabParam)) {
+            try { sessionStorage.setItem('qms_settings_tab', 'maintenance'); } catch (e) {}
+            setCurrentActiveTab('settings');
+          } else {
+            setCurrentActiveTab(tabParam);
+          }
         } else if (location.pathname.includes('users')) {
           setCurrentActiveTab('users');
         } else if (location.pathname.includes('queue')) {
@@ -160,6 +192,8 @@ const AdminDashboardRenamed = ({ initialTab }) => {
   const profileBoxRef = useRef(null);
   const debounceTimerRef = useRef(null);
   const fetchSequenceRef = useRef(0);
+  const activeTabRef = useRef(currentActiveTab);
+  activeTabRef.current = currentActiveTab;
 
   const themeConfig = settings?.themes || {};
   const textFontFamily = themeConfig.fontFamily || "'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif";
@@ -175,18 +209,9 @@ const AdminDashboardRenamed = ({ initialTab }) => {
       : `${baseUrl}${hospitalLogoRaw}`)
     : '';
 
-  const [currentTime, setCurrentTime] = useState(new Date());
-
   useEffect(() => {
     setLogoError(false);
   }, [hospitalLogoRaw]);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   // Close profile dropdown when clicking outside
   useEffect(() => {
@@ -322,15 +347,24 @@ const AdminDashboardRenamed = ({ initialTab }) => {
     }
   };
 
-  // Debounced State Synchronization on Socket Events
+  // Debounced State Synchronization on Socket Events (skip redundant 5-endpoint storms on unrelated tabs)
   const triggerDebouncedSync = () => {
+    const tab = activeTabRef.current;
+    const isDashboardConsumerTab = tab === 'dashboard' || tab === 'counters';
+    if (!isDashboardConsumerTab) return;
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
     debounceTimerRef.current = setTimeout(() => {
       fetchDashboardData(false);
-    }, 100);
+    }, 400);
   };
+
+  useEffect(() => {
+    if (currentActiveTab === 'dashboard' || currentActiveTab === 'counters') {
+      fetchDashboardData(false);
+    }
+  }, [currentActiveTab]);
 
   useEffect(() => {
     window.__triggerDashboardFetch = (isManual = false) => fetchDashboardData(isManual);
@@ -512,7 +546,12 @@ const AdminDashboardRenamed = ({ initialTab }) => {
       case 'reports':
         return <ReportsTab />;
       case 'feedback':
-        return <FeedbackManagement />;
+      case 'feedback-management':
+        // Separate Feedback page removed — questionnaire config consolidated into Settings > Feedback
+        try {
+          sessionStorage.setItem('qms_settings_tab', 'feedback');
+        } catch (e) {}
+        return <SystemSettings />;
       case 'settings':
         return <SystemSettings />;
       case 'users':
@@ -542,29 +581,28 @@ const AdminDashboardRenamed = ({ initialTab }) => {
 
   const navigationGroups = [
     {
-      group: 'OPERATIONS',
+      group: lang === 'ur' ? 'آپریشنز' : 'OPERATIONS',
       items: [
-        { key: 'dashboard', icon: Home, label: 'Dashboard' },
-        { key: 'queue-control', icon: ListOrdered, label: 'Queue Control' },
-        { key: 'departments', icon: Building2, label: 'Departments' },
-        { key: 'counters', icon: Monitor, label: 'Counters' }
+        { key: 'dashboard', icon: Home, label: t('nav.overview') },
+        { key: 'queue-control', icon: ListOrdered, label: lang === 'ur' ? 'قطار کنٹرول' : 'Queue Control' },
+        { key: 'departments', icon: Building2, label: t('nav.departments') },
+        { key: 'counters', icon: Monitor, label: t('nav.counters') }
       ]
     },
     {
-      group: 'DISPLAYS & DEVICES',
+      group: lang === 'ur' ? 'ڈسپلے اور آلات' : 'DISPLAYS & DEVICES',
       items: [
-        { key: 'connections', icon: Network, label: 'Screen Connections' },
-        { key: 'dispenser', icon: Ticket, label: 'Ticket Dispensers' },
-        { key: 'waiting', icon: Tv, label: 'Waiting Displays' }
+        { key: 'connections', icon: Network, label: lang === 'ur' ? 'اسکرین کنکشنز' : 'Screen Connections' },
+        { key: 'dispenser', icon: Ticket, label: t('nav.dispensers') },
+        { key: 'waiting', icon: Tv, label: t('nav.displays') }
       ]
     },
     {
-      group: 'ADMINISTRATION',
+      group: lang === 'ur' ? 'انتظامیہ' : 'ADMINISTRATION',
       items: [
-        { key: 'users', icon: Users, label: 'User Management' },
-        { key: 'feedback', icon: MessageSquareHeart, label: 'Feedback' },
-        { key: 'reports', icon: BarChart3, label: 'Reports & Analytics' },
-        { key: 'settings', icon: Settings, label: 'Settings & Maintenance' }
+        { key: 'users', icon: Users, label: t('nav.users') },
+        { key: 'reports', icon: BarChart3, label: t('nav.reports') },
+        { key: 'settings', icon: Settings, label: t('nav.settings') }
       ]
     }
   ];
@@ -572,6 +610,7 @@ const AdminDashboardRenamed = ({ initialTab }) => {
   return (
     <div
       className="admin-panel-theme"
+      dir={dir}
       data-qms-appearance={adminResolvedAppearance}
       data-qms-appearance-mode={adminAppearanceMode}
       data-qms-appearance-preview={adminAppearancePreview ? 'true' : 'false'}
@@ -599,9 +638,7 @@ const AdminDashboardRenamed = ({ initialTab }) => {
                 />
               ) : (
                 <div className="hospital-logo-theme-icon" aria-label="Organization Emblem">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="#0284c7">
-                    <path d="M19 10.5h-5.5V5c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v5.5H5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5h5.5V19c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-5.5H19c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5z" />
-                  </svg>
+                  <Building2 size={20} color="#0284c7" aria-hidden="true" />
                 </div>
               )}
               <div className="hospital-info-theme">
@@ -676,16 +713,20 @@ const AdminDashboardRenamed = ({ initialTab }) => {
               <span>{isFullscreen ? "Exit" : "Full Screen"}</span>
             </button>
 
-            {/* Time without seconds in 12-hour AM/PM format */}
-            <div className="current-time-theme">
-              <span className="time-text">
-                {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })}
-              </span>
-            </div>
+            {/* Time without seconds in 12-hour AM/PM format (isolated to prevent dashboard re-renders) */}
+            <AdminHeaderClock />
+
+            {/* Consolidated Ticket Sequence Control + Preserved Admin Queue Utilities (Admin Only) */}
+            {user?.role === 'admin' && (
+              <>
+                <TicketSequenceControl />
+                <TicketRegister />
+                <PendingQueueClear />
+              </>
+            )}
 
             {/* Profile Menu in Top Header */}
-            {user?.role === 'admin' && <><TicketRegister /><PendingQueueClear /></>}
-<div className="header-profile-box" ref={profileBoxRef}>
+            <div className="header-profile-box" ref={profileBoxRef}>
               <button
                 type="button"
                 className="header-user-btn"

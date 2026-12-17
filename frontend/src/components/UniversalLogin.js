@@ -34,7 +34,13 @@ const UniversalLogin = ({ component = 'counter', redirectPath }) => {
   const [boundCounter, setBoundCounter] = useState(null);
   const [boundDispenser, setBoundDispenser] = useState(null);
   const [loginToken, setLoginToken] = useState(null);
+  const [liveTime, setLiveTime] = useState(() => new Date());
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const timer = setInterval(() => setLiveTime(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
   const location = useLocation();
   const { settings } = useSettings();
   const { login: loginAuthContext, getRequestedCounterPath, clearRequestedCounterPath } = useAuth();
@@ -276,7 +282,7 @@ const UniversalLogin = ({ component = 'counter', redirectPath }) => {
         const defaultComponentPath = component === 'admin' ? '/admin' :
                                      component === 'dispenser' ? '/dispenser' :
                                      component === 'waiting' ? '/waiting' :
-                                     component === 'display' ? '/display' :
+                                     component === 'display' ? '/waiting' :
                                      component === 'counter' ? '/counter/select' : '/admin';
         const savedReturnUrl = sessionStorage.getItem('qms_return_url');
         const assignedCounterId = result.user?.counter_id || result.user?.counterId || result.user?.counter?.id || result.user?.counter?._id;
@@ -382,7 +388,7 @@ const UniversalLogin = ({ component = 'counter', redirectPath }) => {
               <span>System Online</span>
             </div>
             <div className="current-time-theme">
-              {new Date().toLocaleTimeString()}
+              {liveTime.toLocaleTimeString()}
             </div>
           </div>
         </div>

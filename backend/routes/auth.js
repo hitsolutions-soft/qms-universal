@@ -329,8 +329,44 @@ router.post('/login', async (req, res) => {
         hasAccess = ['admin', 'reception', 'operator'].includes(user.role);
         redirectPath = '/reception';
         break;
-      default:
+      case undefined:
+      case null:
+      case '':
+      case 'general': {
+        if (boundCounter || boundDispenser) {
+          hasAccess = false;
+          break;
+        }
         hasAccess = true;
+        if (user.role === 'admin') redirectPath = '/admin';
+        else if (['operator', 'counter'].includes(user.role)) {
+          const cid = user.counter_id || user.counterId || user.counter?.id || user.counter?._id || null;
+          if (!cid) {
+            return res.status(403).json({
+              success: false,
+              message: 'This account is not assigned to a counter.'
+            });
+          }
+          redirectPath = `/counter/${cid}`;
+        } else if (user.role === 'dispenser') {
+          const did = user.dispenser_id || user.dispenserId || user.dispenser?.id || user.dispenser?._id || null;
+          const dcode = user.dispenser?.dispenserId || user.dispenser?.dispenser_id || null;
+          if (!did && !dcode) {
+            return res.status(403).json({
+              success: false,
+              message: 'This account is not assigned to a dispenser.'
+            });
+          }
+          redirectPath = dcode ? `/dispenser/${dcode}` : '/dispenser';
+        } else if (user.role === 'display') {
+          redirectPath = '/waiting';
+        } else if (user.role === 'reception') {
+          redirectPath = '/reception';
+        }
+        break;
+      }
+      default:
+        hasAccess = false;
     }
 
     if (!hasAccess) {
@@ -909,14 +945,56 @@ router.post('/users/:id/reset-password', authenticateToken, requireAdmin, async 
   }
 });
 
+// Per-admin rate limit map for sensitive credential reveal re-authentication
+const revealPasswordRateLimit = new Map();
+const REVEAL_MAX_FAILURES = 5;
+const REVEAL_LOCK_WINDOW_MS = 15 * 60 * 1000;
+
+function checkRevealRateLimit(key) {
+  const now = Date.now();
+  const entry = revealPasswordRateLimit.get(key);
+  if (!entry) return { allowed: true };
+  if (entry.lockUntil && entry.lockUntil > now) {
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((entry.lockUntil - now) / 1000)) };
+  }
+  if (entry.lockUntil && entry.lockUntil <= now) {
+    revealPasswordRateLimit.delete(key);
+  }
+  return { allowed: true };
+}
+
+function recordRevealFailure(key) {
+  const now = Date.now();
+  const entry = revealPasswordRateLimit.get(key) || { count: 0, lockUntil: 0 };
+  entry.count += 1;
+  if (entry.count >= REVEAL_MAX_FAILURES) {
+    entry.lockUntil = now + REVEAL_LOCK_WINDOW_MS;
+  }
+  revealPasswordRateLimit.set(key, entry);
+  return entry;
+}
+
 // POST /api/auth/users/:id/reveal-password - Admin re-auth reveal of user password
 router.post('/users/:id/reveal-password', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const { adminPassword } = req.body || {};
     const adminUserId = req.user.id || req.user.userId;
+    const rateKey = `reveal:${adminUserId || req.ip || 'unknown'}`;
+    const rateCheck = checkRevealRateLimit(rateKey);
+    if (!rateCheck.allowed) {
+      res.set('Retry-After', String(rateCheck.retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        code: 'REAUTH_RATE_LIMITED',
+        retryAfterSeconds: rateCheck.retryAfterSeconds,
+        message: 'Too many failed password verification attempts. Please wait before trying again.'
+      });
+    }
+
     const adminUser = await dal.getUserByIdWithPassword(adminUserId) || await dal.getUserByUsername(req.user.username);
 
     if (!adminPassword || typeof adminPassword !== 'string' || !adminUser || !adminUser.password) {
+      recordRevealFailure(rateKey);
       await dal.createActivity({
         action: 'CREDENTIAL_REVEAL_DENIED',
         details: `Admin re-authentication missing for reveal attempt on User ${req.params.id}`,
@@ -931,17 +1009,29 @@ router.post('/users/:id/reveal-password', authenticateToken, requireAdmin, async
 
     const isValid = await bcrypt.compare(adminPassword, adminUser.password);
     if (!isValid) {
+      const state = recordRevealFailure(rateKey);
       await dal.createActivity({
         action: 'CREDENTIAL_REVEAL_DENIED',
         details: `Admin re-authentication invalid password for reveal attempt on User ${req.params.id}`,
         user: req.user
       });
+      if (state.lockUntil && state.lockUntil > Date.now()) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((state.lockUntil - Date.now()) / 1000));
+        res.set('Retry-After', String(retryAfterSeconds));
+        return res.status(429).json({
+          success: false,
+          code: 'REAUTH_RATE_LIMITED',
+          retryAfterSeconds,
+          message: 'Too many failed password verification attempts. Please wait before trying again.'
+        });
+      }
       return res.status(401).json({
         success: false,
         code: 'REAUTH_FAILED',
         message: 'Administrator password verification failed.'
       });
     }
+    revealPasswordRateLimit.delete(rateKey);
 
     const targetUser = await dal.getUserById(req.params.id);
     if (!targetUser || targetUser.isDeleted) {

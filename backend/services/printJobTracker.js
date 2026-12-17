@@ -176,7 +176,7 @@ class PrintJobTracker {
       const backupFile = `${this.storageFile}.bak`;
       const walFile = `${this.storageFile}.wal`;
       const jobsArray = Array.from(this.jobsById.values());
-      const serialized = JSON.stringify(jobsArray, null, 2);
+      const serialized = JSON.stringify(jobsArray);
 
       const dir = path.dirname(this.storageFile);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -252,10 +252,12 @@ class PrintJobTracker {
   }
 
   _prune() {
+    let pruned = false;
     const cutoff = this._now() - this.retainMs;
     for (const [id, job] of this.jobsById) {
       const ts = job.updatedAt || job.createdAt || 0;
       if (ts < cutoff) {
+        pruned = true;
         this.jobsById.delete(id);
         if (job.idempotencyKey) this.idempotencyIndex.delete(job.idempotencyKey);
         if (job.printRequestId) this.requestIdIndex.delete(job.printRequestId);
@@ -271,6 +273,7 @@ class PrintJobTracker {
       for (const job of sorted) {
         if (this.jobsById.size <= this.maxJobs) break;
         if (job.status === JOB_STATES.SUBMITTED) {
+          pruned = true;
           this.jobsById.delete(job.jobId);
           if (job.idempotencyKey) this.idempotencyIndex.delete(job.idempotencyKey);
           if (job.printRequestId) this.requestIdIndex.delete(job.printRequestId);
@@ -280,7 +283,9 @@ class PrintJobTracker {
         }
       }
     }
-    this._persistJobs();
+    if (pruned) {
+      this._persistJobs();
+    }
   }
 
   /**

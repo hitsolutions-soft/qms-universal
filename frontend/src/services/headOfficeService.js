@@ -31,6 +31,17 @@ export const headOfficeService = {
   },
 
   /**
+   * Probe a Head Office Portal HTTPS URL for dynamic endpoint discovery
+   * (`/.well-known/qms-head-office.json` -> `/api/branch/discover` -> fallback).
+   */
+  async discoverPortal(portalUrl) {
+    return apiService.request('/settings/head-office/discover', {
+      method: 'POST',
+      body: { portalUrl }
+    });
+  },
+
+  /**
    * Test Head Office connectivity:
    * - Authenticated heartbeat against active DPAPI gateway when configured
    * - Hardened HTTPS/SSRF reachability probe when testing a candidate Portal URL

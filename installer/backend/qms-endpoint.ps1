@@ -1,6 +1,17 @@
 # Detect this PC's LAN address and the Hospital QMS PostgreSQL port, then
 # start the existing Windows service if it is stopped. Does not create a second
 # postgres.exe and does not read or print database passwords.
+# Note: Parameter names are uniquely prefixed so dot-sourcing this script from
+# install-pg.ps1 or install-backend-service.ps1 never overwrites caller variables.
+[CmdletBinding()]
+param(
+    [int]$QmsEndpointHttpPort = 0,
+    [string]$QmsEndpointRuntimePath = 'C:\ProgramData\HitzQMS\qms-runtime.json',
+    [string]$QmsEndpointCredentialsPath = 'C:\ProgramData\HitzQMS\credentials.json',
+    [string]$QmsEndpointServiceName = 'HitzQMS-PostgreSQL',
+    [string]$QmsEndpointLogPath = 'C:\ProgramData\HitzQMS\backend-service.log',
+    [int]$QmsEndpointMaxWaitSeconds = 45
+)
 $ErrorActionPreference = 'Stop'
 
 function Get-QmsLanIPv4 {
@@ -79,7 +90,7 @@ function Test-QmsTcpOpen {
 }
 
 function Get-QmsServiceCommandLine {
-    param([string]$ServiceName = 'HospitalQMS-IBCC-Lahore-PostgreSQL')
+    param([string]$ServiceName = 'HitzQMS-PostgreSQL')
     try {
         $svc = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
         if ($svc -and $svc.PathName) { return [string]$svc.PathName }
@@ -88,7 +99,7 @@ function Get-QmsServiceCommandLine {
 }
 
 function Get-QmsServiceConfiguredPort {
-    param([string]$ServiceName = 'HospitalQMS-IBCC-Lahore-PostgreSQL')
+    param([string]$ServiceName = 'HitzQMS-PostgreSQL')
     $pathName = Get-QmsServiceCommandLine -ServiceName $ServiceName
     if ($pathName -match '-p\s+(\d+)') { return [int]$Matches[1] }
     return 0
@@ -96,9 +107,9 @@ function Get-QmsServiceConfiguredPort {
 
 function Resolve-QmsDatabasePort {
     param(
-        [string]$RuntimePath = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json',
-        [string]$CredentialsPath = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\credentials.json',
-        [string]$ServiceName = 'HospitalQMS-IBCC-Lahore-PostgreSQL'
+        [string]$RuntimePath = 'C:\ProgramData\HitzQMS\qms-runtime.json',
+        [string]$CredentialsPath = 'C:\ProgramData\HitzQMS\credentials.json',
+        [string]$ServiceName = 'HitzQMS-PostgreSQL'
     )
     foreach ($path in @($RuntimePath)) {
         if (-not $path -or -not (Test-Path $path)) { continue }
@@ -138,10 +149,33 @@ function Test-QmsListenerOwnsDataDir {
     if ($Port -lt 1 -or -not $DataDir) { return $false }
     $norm = ''
     try { $norm = ([System.IO.Path]::GetFullPath($DataDir)).TrimEnd('\').ToLowerInvariant() } catch { return $false }
+    $pidFromFile = 0
+    $portFromFile = 0
+    $pidFile = Join-Path $DataDir 'postmaster.pid'
+    if (Test-Path -LiteralPath $pidFile) {
+        try {
+            $pidLines = @(Get-Content -LiteralPath $pidFile -ErrorAction SilentlyContinue)
+            if ($pidLines.Count -ge 1) { [void][int]::TryParse(([string]$pidLines[0]).Trim(), [ref]$pidFromFile) }
+            if ($pidLines.Count -ge 4) { [void][int]::TryParse(([string]$pidLines[3]).Trim(), [ref]$portFromFile) }
+        } catch {}
+    }
+
     $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
     foreach ($listener in $listeners) {
-        $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $($listener.OwningProcess)" -ErrorAction SilentlyContinue
-        if (-not $proc -or -not $proc.CommandLine) { continue }
+        $ownerPid = [int]$listener.OwningProcess
+        if ($pidFromFile -gt 0 -and $ownerPid -eq $pidFromFile) {
+            if ($portFromFile -le 0 -or $portFromFile -eq $Port) {
+                return $true
+            }
+        }
+        $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $ownerPid" -ErrorAction SilentlyContinue
+        if (-not $proc) { continue }
+        if ($pidFromFile -gt 0 -and [int]$proc.ParentProcessId -eq $pidFromFile) {
+            if ($portFromFile -le 0 -or $portFromFile -eq $Port) {
+                return $true
+            }
+        }
+        if (-not $proc.CommandLine) { continue }
         $cmd = $proc.CommandLine.ToLowerInvariant().Replace('/', '\')
         if ($cmd.Contains($norm)) { return $true }
     }
@@ -150,7 +184,7 @@ function Test-QmsListenerOwnsDataDir {
 
 function Update-QmsAdvertisedEndpoint {
     param(
-        [string]$RuntimePath = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json',
+        [string]$RuntimePath = 'C:\ProgramData\HitzQMS\qms-runtime.json',
         [int]$DatabasePort,
         [int]$HttpPort = 0,
         [string]$LanIp
@@ -173,24 +207,26 @@ function Update-QmsAdvertisedEndpoint {
     if (-not $map.Contains('serverHost') -or -not $map['serverHost']) {
         $map['serverHost'] = '127.0.0.1'
     }
-    # Keep the persisted URL and port as one endpoint contract.  An older or
-    # shared profile may contain http://127.0.0.1:5000 even after the Lahore
-    # backend selected 5200, so always canonicalize the loopback URL here.
+    # Keep persisted URL and port as one canonical endpoint contract.
     $map['serverUrl'] = "http://127.0.0.1:$HttpPort"
     $map['updatedAt'] = (Get-Date).ToString('o')
     $json = $map | ConvertTo-Json -Depth 6
-    # Keep the file object in place.  The elevated installer grants the
-    # interactive Users group Modify access to this Lahore runtime file so
-    # Electron can persist setup changes without elevation.  Replacing it
-    # with Move-Item would discard that file ACL and restore the parent
-    # directory's read-only inheritance, causing an EPERM on app launch.
+    # Write in place so the installer-granted file ACL is preserved.
     Write-QmsUtf8NoBom -Path $RuntimePath -Content $json
 }
 
 function Start-QmsPostgresServiceIfStopped {
-    param([string]$ServiceName = 'HospitalQMS-IBCC-Lahore-PostgreSQL')
+    param([string]$ServiceName = 'HitzQMS-PostgreSQL')
     $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
     if (-not $svc) { return $false }
+    try {
+        $cim = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
+        if ($cim -and $cim.StartMode -ne 'Auto') {
+            & sc.exe config $ServiceName start= auto 2>&1 | Out-Null
+            & sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/10000/restart/60000 2>&1 | Out-Null
+            & sc.exe failureflag $ServiceName 1 2>&1 | Out-Null
+        }
+    } catch {}
     if ($svc.Status -eq 'Running') { return $true }
     try {
         Start-Service -Name $ServiceName -ErrorAction Stop
@@ -205,10 +241,10 @@ function Start-QmsPostgresServiceIfStopped {
 function Find-QmsClusterPort {
     param(
         [int]$PreferredPort,
-        [string]$ServiceName = 'HospitalQMS-IBCC-Lahore-PostgreSQL',
-        [string]$DataDir = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\pgdata'
+        [string]$ServiceName = 'HitzQMS-PostgreSQL',
+        [string]$DataDir = 'C:\ProgramData\HitzQMS\pgdata'
     )
-    # An open port is not enough. Only the Lahore data directory counts.
+    # An open port is not enough. Only this installation's data directory counts.
     if ($PreferredPort -gt 0 -and (Test-QmsListenerOwnsDataDir -Port $PreferredPort -DataDir $DataDir)) {
         return $PreferredPort
     }
@@ -225,22 +261,28 @@ function Find-QmsClusterPort {
 function Invoke-QmsPostgresReady {
     param(
         [int]$HttpPort = 0,
-        [string]$RuntimePath = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\qms-runtime.json',
-        [string]$CredentialsPath = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\credentials.json',
-        [string]$ServiceName = 'HospitalQMS-IBCC-Lahore-PostgreSQL',
-        [string]$LogPath = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\backend-service.log'
+        [string]$RuntimePath = 'C:\ProgramData\HitzQMS\qms-runtime.json',
+        [string]$CredentialsPath = 'C:\ProgramData\HitzQMS\credentials.json',
+        [string]$ServiceName = 'HitzQMS-PostgreSQL',
+        [string]$LogPath = 'C:\ProgramData\HitzQMS\backend-service.log',
+        [int]$MaxWaitSeconds = 45
     )
+    if ($MaxWaitSeconds -lt 1) { $MaxWaitSeconds = 1 }
+    if ($MaxWaitSeconds -gt 90) { $MaxWaitSeconds = 90 }
     $preferred = Resolve-QmsDatabasePort -RuntimePath $RuntimePath -CredentialsPath $CredentialsPath -ServiceName $ServiceName
     $started = Start-QmsPostgresServiceIfStopped -ServiceName $ServiceName
     $listeningPort = 0
-    for ($i = 1; $i -le 30; $i++) {
-        $dataDir = 'C:\ProgramData\HospitalQMS-IBCC-Lahore\pgdata'
-        if ($RuntimePath) {
-            $runtimeParent = Split-Path -Parent $RuntimePath
-            if ($runtimeParent) { $dataDir = Join-Path $runtimeParent 'pgdata' }
-        }
+    $dataDir = 'C:\ProgramData\HitzQMS\pgdata'
+    if ($RuntimePath) {
+        $runtimeParent = Split-Path -Parent $RuntimePath
+        if ($runtimeParent) { $dataDir = Join-Path $runtimeParent 'pgdata' }
+    }
+    for ($i = 1; $i -le $MaxWaitSeconds; $i++) {
         $listeningPort = Find-QmsClusterPort -PreferredPort $preferred -ServiceName $ServiceName -DataDir $dataDir
         if ($listeningPort -gt 0) { break }
+        if ($i -eq 10 -or $i -eq 25) {
+            Start-QmsPostgresServiceIfStopped -ServiceName $ServiceName | Out-Null
+        }
         Start-Sleep -Seconds 1
     }
     $lan = Get-QmsLanIPv4
@@ -252,14 +294,20 @@ function Invoke-QmsPostgresReady {
         try { Add-Content -Path $LogPath -Value $line -ErrorAction SilentlyContinue } catch {}
         return @{ Listening = $true; Port = $listeningPort; LanIp = $lan; ServiceStarted = [bool]$started }
     }
-    $line = "[{0}] PostgreSQL not accepting connections (configured port {1})." -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $preferred
+    $line = "[{0}] PostgreSQL not accepting connections (configured port {1}, waited {2}s)." -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $preferred, $MaxWaitSeconds
     try { Add-Content -Path $LogPath -Value $line -ErrorAction SilentlyContinue } catch {}
     return @{ Listening = $false; Port = $preferred; LanIp = $lan; ServiceStarted = [bool]$started }
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
     try {
-        $ready = Invoke-QmsPostgresReady
+        $ready = Invoke-QmsPostgresReady `
+            -HttpPort $QmsEndpointHttpPort `
+            -RuntimePath $QmsEndpointRuntimePath `
+            -CredentialsPath $QmsEndpointCredentialsPath `
+            -ServiceName $QmsEndpointServiceName `
+            -LogPath $QmsEndpointLogPath `
+            -MaxWaitSeconds $QmsEndpointMaxWaitSeconds
         if (-not $ready.Listening) { exit 1 }
         exit 0
     } catch {

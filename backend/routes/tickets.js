@@ -193,15 +193,27 @@ router.post('/generate', ticketGenerateLock(), async (req, res) => {
     let trackingUrl = null;
     try {
       const { validateHeadOfficeUrl } = require('../utils/headOfficeUrlValidator');
+      const branchVault = require('../services/branchVault');
       const sysSettings = await dal.getSystemSettings().catch(() => null);
       const fbCfg = sysSettings?.feedbackSettings || sysSettings?.feedback_settings || {};
-      const candidateBase = (
+      let candidateBase = (
         (typeof fbCfg.publicBaseUrl === 'string' && fbCfg.publicBaseUrl.trim()) ||
         (typeof process.env.PUBLIC_FEEDBACK_URL === 'string' && process.env.PUBLIC_FEEDBACK_URL.trim()) ||
         (typeof process.env.PUBLIC_TRACKING_URL === 'string' && process.env.PUBLIC_TRACKING_URL.trim()) ||
         (typeof process.env.HEAD_OFFICE_PORTAL_URL === 'string' && process.env.HEAD_OFFICE_PORTAL_URL.trim()) ||
         ''
       );
+      if (!candidateBase) {
+        // Non-blocking memory-only vault lookup first (never spawn PowerShell on ticket hot path)
+        let hoPortalFallback = (typeof branchVault.getCachedPortalUrl === 'function' ? branchVault.getCachedPortalUrl() : '') || '';
+        if (!hoPortalFallback) {
+          try {
+            const hoCfg = await dal.getHeadOfficeConfig();
+            hoPortalFallback = hoCfg?.portalUrl || hoCfg?.serviceUrl || '';
+          } catch (_) {}
+        }
+        candidateBase = typeof hoPortalFallback === 'string' ? hoPortalFallback.trim() : '';
+      }
       if (candidateBase) {
         const validated = validateHeadOfficeUrl(candidateBase, { forceProduction: true });
         const cleanBase = (validated.origin + validated.pathname).replace(/\/+$/, '');
@@ -250,12 +262,6 @@ router.post('/generate', ticketGenerateLock(), async (req, res) => {
 
     console.log(`✅ Ticket ${populatedTicket.ticketNumber} saved successfully (Queue: ${waitingCount})`);
 
-    // Local commit is authoritative; outbox row is in the same DB transaction via trigger.
-    // Kick cloud upload immediately when online — never claim synced until cloud confirms.
-    try {
-      require('../utils/requestCloudSync').requestCloudSync('ticket_issued');
-    } catch (_) {}
-
     // 4. Generate scoped print authorization token tied strictly to this ticket
     const printToken = jwt.sign(
       {
@@ -277,6 +283,14 @@ router.post('/generate', ticketGenerateLock(), async (req, res) => {
       trackingToken: rawTrackingToken,
       trackingUrl,
       message: `Ticket ${populatedTicket.ticketNumber} generated successfully`
+    });
+
+    // Local commit is authoritative; outbox row is in the same DB transaction via trigger.
+    // Kick cloud upload asynchronously AFTER responding so Head Office checks/network never delay ticket printing.
+    setImmediate(() => {
+      try {
+        require('../utils/requestCloudSync').requestCloudSync('ticket_issued');
+      } catch (_) {}
     });
 
   } catch (error) {

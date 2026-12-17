@@ -328,7 +328,7 @@ export const settingsService = {
     return {
       ...settings,
       exportDate: new Date().toISOString(),
-      version: '2.0.0',
+      version: '2.0.1',
       exportType: 'system-settings'
     };
   },

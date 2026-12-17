@@ -288,22 +288,22 @@ class PrintingSystem {
   }
 
   _resolveConfirmedPrintersFile() {
-    if (process.env.QMS_LAHORE_DEV === '1' || process.env.QMS_PESHAWAR_DEV === '1') {
+    const { getMachineProgramDataDir } = require('../config/qmsRuntimePaths');
+    if (process.env.QMS_DEV === '1' || process.env.QMS_LAHORE_DEV === '1' || process.env.QMS_PESHAWAR_DEV === '1') {
       if (!process.env.QMS_RUNTIME_ROOT) {
-        throw new Error(`${process.env.QMS_LAHORE_DEV === '1' ? 'QMS_LAHORE_DEV' : 'QMS_PESHAWAR_DEV'}=1 requires QMS_RUNTIME_ROOT for printer confirmation isolation.`);
+        throw new Error(`${process.env.QMS_PESHAWAR_DEV === '1' ? 'QMS_PESHAWAR_DEV' : 'QMS_DEV'}=1 requires QMS_RUNTIME_ROOT for printer confirmation isolation.`);
       }
       return path.join(process.env.QMS_RUNTIME_ROOT, 'confirmed-printers.json');
     }
-    const programDataApp = process.env.QMS_LAHORE_PRODUCT === '1' ? 'HospitalQMS-IBCC-Lahore' : 'HospitalQMS';
+    const defaultDir = getMachineProgramDataDir();
     const candidates = [
-      path.join(process.env.ALLUSERSPROFILE || 'C:\\ProgramData', programDataApp, 'confirmed-printers.json'),
+      path.join(defaultDir, 'confirmed-printers.json'),
       path.join(__dirname, '..', 'data', 'confirmed-printers.json'),
       path.join(process.cwd(), 'backend', 'data', 'confirmed-printers.json')
     ];
     for (const c of candidates) {
       if (fs.existsSync(c)) return c;
     }
-    const defaultDir = path.join(process.env.ALLUSERSPROFILE || 'C:\\ProgramData', programDataApp);
     if (fs.existsSync(defaultDir)) {
       return path.join(defaultDir, 'confirmed-printers.json');
     }
@@ -325,12 +325,26 @@ class PrintingSystem {
 
   confirmPrinter(printerName, isConfirmed = true) {
     if (!printerName || typeof printerName !== 'string') return;
-    this.invalidatePrintersCache();
     const norm = printerName.trim().toLowerCase();
+    const alreadyConfirmed = this.confirmedPrinters.has(norm);
+    if (Boolean(isConfirmed) === alreadyConfirmed) {
+      return; // No state change — avoid redundant cache mutation or disk writes
+    }
     if (isConfirmed) {
       this.confirmedPrinters.add(norm);
     } else {
       this.confirmedPrinters.delete(norm);
+    }
+    // Update cached printer metadata in-place instead of invalidating the entire cache
+    // (avoids triggering a cold 1-2s PowerShell Get-Printer query on the very next ticket).
+    if (this._printersCache && Array.isArray(this._printersCache.printers)) {
+      for (const p of this._printersCache.printers) {
+        if (p && typeof p.name === 'string' && p.name.trim().toLowerCase() === norm && !p.isVirtualOrPrompt) {
+          p.isConfirmedByAdmin = Boolean(isConfirmed);
+          p.isThermalReceipt = Boolean(isConfirmed);
+          p.receiptCapability = isConfirmed ? 'CONFIRMED_THERMAL' : (p.hasCapabilityHint ? 'CAPABILITY_HINT' : 'UNKNOWN');
+        }
+      }
     }
     try {
       if (this.confirmedPrintersFile) {
@@ -541,169 +555,190 @@ class PrintingSystem {
   }
 
   /**
-   * Enumerate installed Windows printers and classify them as eligible thermal/receipt
-   * vs virtual/file-prompt printers, detecting offline and disconnected states.
+   * Enumerate installed Windows printers asynchronously (non-blocking) and classify them as
+   * eligible thermal/receipt vs virtual/file-prompt printers, detecting offline and disconnected states.
    */
   async getPrinters(forceRefresh = false) {
-    try {
-      const now = Date.now();
-      if (
-        !forceRefresh &&
-        this._printersCache &&
-        now - this._printersCacheAt < this.printersCacheTtlMs
-      ) {
-        return { ...this._printersCache, fromCache: true };
-      }
+    const now = Date.now();
+    if (
+      !forceRefresh &&
+      this._printersCache &&
+      now - this._printersCacheAt < this.printersCacheTtlMs
+    ) {
+      return { ...this._printersCache, fromCache: true };
+    }
 
-      const pwshExe = getPowerShellExe();
-      const stdout = execFileSync(
-        pwshExe,
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-Command',
-          'Get-Printer | Select-Object Name, DriverName, PortName, Shared, PrinterStatus, WorkOffline, Default | ConvertTo-Json -Compress'
-        ],
-        { encoding: 'utf8', timeout: 5000, windowsHide: true }
-      ).trim();
+    if (this._printersRefreshInFlight) {
+      return this._printersRefreshInFlight;
+    }
 
-      if (!stdout) {
-        const empty = { printers: [], eligiblePrinters: [], selectedPrinter: null, status: 'NO_PRINTERS' };
-        this._printersCache = empty;
-        this._printersCacheAt = now;
-        return { ...empty, fromCache: false };
-      }
-
-      let parsed = JSON.parse(stdout);
-      if (!Array.isArray(parsed)) {
-        parsed = [parsed];
-      }
-
-      const printers = parsed.map((p) => {
-        const name = (p.Name || '').trim();
-        const port = (p.PortName || '').trim();
-        const driver = (p.DriverName || '').trim();
-        const isDefault = Boolean(p.Default);
-
-        // Classify virtual or prompt-based printers
-        const portUpper = port.toUpperCase();
-        const nameUpper = name.toUpperCase();
-        const driverUpper = driver.toUpperCase();
-
-        const isVirtualOrPrompt =
-          portUpper.includes('PORTPROMPT') ||
-          portUpper.includes('NUL:') ||
-          portUpper.includes('SHRFAX') ||
-          portUpper.includes('FILE:') ||
-          portUpper.startsWith('MICROSOFT.OFFICE') ||
-          nameUpper.includes('MICROSOFT PRINT TO PDF') ||
-          nameUpper.includes('MICROSOFT XPS') ||
-          nameUpper.includes('ONENOTE') ||
-          nameUpper.includes('FAX') ||
-          nameUpper.includes('PDF') ||
-          nameUpper.includes('XPS') ||
-          driverUpper.includes('PRINT TO PDF') ||
-          driverUpper.includes('XPS DOCUMENT') ||
-          driverUpper.includes('ONENOTE') ||
-          driverUpper.includes('FAX') ||
-          driverUpper.includes('PDF') ||
-          driverUpper.includes('XPS');
-
-        // Get-Printer PrinterStatus is an enum (Error=2, Offline=8). Do NOT use Win32_Printer numbering.
-        const readiness = classifyGetPrinterStatus({
-          PrinterStatus: p.PrinterStatus,
-          WorkOffline: p.WorkOffline
+    const runRefresh = async () => {
+      try {
+        const pwshExe = getPowerShellExe();
+        const stdout = await new Promise((resolve, reject) => {
+          execFile(
+            pwshExe,
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-ExecutionPolicy',
+              'Bypass',
+              '-Command',
+              'Get-Printer | Select-Object Name, DriverName, PortName, Shared, PrinterStatus, WorkOffline, Default | ConvertTo-Json -Compress'
+            ],
+            { encoding: 'utf8', timeout: 5000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
+            (err, out) => {
+              if (err) return reject(err);
+              resolve(String(out || '').trim());
+            }
+          );
         });
-        const isOffline = readiness.isOffline;
-        const isNotReady = !readiness.ready;
 
-        // Known thermal receipt printer keyword signatures (treated strictly as capability HINTS, not confirmed support)
-        const receiptKeywords = [
-          'THERMAL', 'RECEIPT', 'POS', 'TICKET', '80MM', '58MM',
-          'TM-', 'TSP', 'STAR ', 'BIXOLON', 'SRP-', 'CITIZEN', 'CTS',
-          'RONGTA', 'RP-', 'XPRINTER', 'XP-', 'ZEBRA', 'ESC/POS'
-        ];
-
-        const hasCapabilityHint = !isVirtualOrPrompt && receiptKeywords.some(kw =>
-          nameUpper.includes(kw) || driverUpper.includes(kw)
-        );
-
-        const isConfirmedByAdmin = !isVirtualOrPrompt && (
-          this.isPrinterConfirmed(name) ||
-          (this.configuredPrinter && this.configuredPrinter.trim().toLowerCase() === name.toLowerCase())
-        );
-
-        let receiptCapability = 'UNKNOWN';
-        if (isVirtualOrPrompt) {
-          receiptCapability = 'VIRTUAL';
-        } else if (isConfirmedByAdmin) {
-          receiptCapability = 'CONFIRMED_THERMAL';
-        } else if (hasCapabilityHint) {
-          receiptCapability = 'CAPABILITY_HINT';
-        } else {
-          receiptCapability = 'UNKNOWN';
+        const refreshedAt = Date.now();
+        if (!stdout) {
+          const empty = { printers: [], eligiblePrinters: [], selectedPrinter: null, status: 'NO_PRINTERS' };
+          this._printersCache = empty;
+          this._printersCacheAt = refreshedAt;
+          return { ...empty, fromCache: false };
         }
 
-        return {
-          name,
-          driverName: driver,
-          portName: port,
-          isDefault,
-          isEligible: !isVirtualOrPrompt,
-          isVirtualOrPrompt,
-          driverInstalled: true,
-          physicalHardwareAttached: false, // Windows driver presence does NOT prove physical device connection
-          physicalHardwareStatus: isNotReady
-            ? (isOffline ? 'OFFLINE_OR_DISCONNECTED' : 'ERROR_OR_NOT_READY')
-            : 'DRIVER_INSTALLED_HARDWARE_UNCONFIRMED',
-          isThermalReceipt: isConfirmedByAdmin, // True ONLY when confirmed by administrator
-          hasCapabilityHint,
-          receiptCapability,
-          isConfirmedByAdmin,
-          isOffline,
-          isNotReady,
-          readinessCode: readiness.code,
-          readinessLabel: readiness.label,
-          status: isNotReady ? (readiness.label || 'NotReady') : (readiness.label || 'Ready'),
-          statusNote: isNotReady
-            ? (readiness.message || 'Windows driver queue installed but printer is not ready for silent printing.')
-            : 'Windows driver queue installed. Physical hardware presence unverified.'
+        let parsed = JSON.parse(stdout);
+        if (!Array.isArray(parsed)) {
+          parsed = [parsed];
+        }
+
+        const printers = parsed.map((p) => {
+          const name = (p.Name || '').trim();
+          const port = (p.PortName || '').trim();
+          const driver = (p.DriverName || '').trim();
+          const isDefault = Boolean(p.Default);
+
+          // Classify virtual or prompt-based printers
+          const portUpper = port.toUpperCase();
+          const nameUpper = name.toUpperCase();
+          const driverUpper = driver.toUpperCase();
+
+          const isVirtualOrPrompt =
+            portUpper.includes('PORTPROMPT') ||
+            portUpper.includes('NUL:') ||
+            portUpper.includes('SHRFAX') ||
+            portUpper.includes('FILE:') ||
+            portUpper.startsWith('MICROSOFT.OFFICE') ||
+            nameUpper.includes('MICROSOFT PRINT TO PDF') ||
+            nameUpper.includes('MICROSOFT XPS') ||
+            nameUpper.includes('ONENOTE') ||
+            nameUpper.includes('FAX') ||
+            nameUpper.includes('PDF') ||
+            nameUpper.includes('XPS') ||
+            driverUpper.includes('PRINT TO PDF') ||
+            driverUpper.includes('XPS DOCUMENT') ||
+            driverUpper.includes('ONENOTE') ||
+            driverUpper.includes('FAX') ||
+            driverUpper.includes('PDF') ||
+            driverUpper.includes('XPS');
+
+          // Get-Printer PrinterStatus is an enum (Error=2, Offline=8). Do NOT use Win32_Printer numbering.
+          const readiness = classifyGetPrinterStatus({
+            PrinterStatus: p.PrinterStatus,
+            WorkOffline: p.WorkOffline
+          });
+          const isOffline = readiness.isOffline;
+          const isNotReady = !readiness.ready;
+
+          // Known thermal receipt printer keyword signatures (treated strictly as capability HINTS, not confirmed support)
+          const receiptKeywords = [
+            'THERMAL', 'RECEIPT', 'POS', 'TICKET', '80MM', '58MM',
+            'TM-', 'TSP', 'STAR ', 'BIXOLON', 'SRP-', 'CITIZEN', 'CTS',
+            'RONGTA', 'RP-', 'XPRINTER', 'XP-', 'ZEBRA', 'ESC/POS'
+          ];
+
+          const hasCapabilityHint = !isVirtualOrPrompt && receiptKeywords.some(kw =>
+            nameUpper.includes(kw) || driverUpper.includes(kw)
+          );
+
+          const isConfirmedByAdmin = !isVirtualOrPrompt && (
+            this.isPrinterConfirmed(name) ||
+            (this.configuredPrinter && this.configuredPrinter.trim().toLowerCase() === name.toLowerCase())
+          );
+
+          let receiptCapability = 'UNKNOWN';
+          if (isVirtualOrPrompt) {
+            receiptCapability = 'VIRTUAL';
+          } else if (isConfirmedByAdmin) {
+            receiptCapability = 'CONFIRMED_THERMAL';
+          } else if (hasCapabilityHint) {
+            receiptCapability = 'CAPABILITY_HINT';
+          } else {
+            receiptCapability = 'UNKNOWN';
+          }
+
+          return {
+            name,
+            driverName: driver,
+            portName: port,
+            isDefault,
+            isEligible: !isVirtualOrPrompt,
+            isVirtualOrPrompt,
+            driverInstalled: true,
+            physicalHardwareAttached: false, // Windows driver presence does NOT prove physical device connection
+            physicalHardwareStatus: isNotReady
+              ? (isOffline ? 'OFFLINE_OR_DISCONNECTED' : 'ERROR_OR_NOT_READY')
+              : 'DRIVER_INSTALLED_HARDWARE_UNCONFIRMED',
+            isThermalReceipt: isConfirmedByAdmin, // True ONLY when confirmed by administrator
+            hasCapabilityHint,
+            receiptCapability,
+            isConfirmedByAdmin,
+            isOffline,
+            isNotReady,
+            readinessCode: readiness.code,
+            readinessLabel: readiness.label,
+            status: isNotReady ? (readiness.label || 'NotReady') : (readiness.label || 'Ready'),
+            statusNote: isNotReady
+              ? (readiness.message || 'Windows driver queue installed but printer is not ready for silent printing.')
+              : 'Windows driver queue installed. Physical hardware presence unverified.'
+          };
+        });
+
+        const eligiblePrinters = printers.filter((p) => p.isEligible);
+        const targetSelection = this.determineTargetPrinterSync(printers, eligiblePrinters, this.configuredPrinter);
+
+        const result = {
+          printers,
+          eligiblePrinters,
+          selectedPrinter: targetSelection.printer ? targetSelection.printer.name : null,
+          selectionMode: targetSelection.mode,
+          selectionMessage: targetSelection.message || null,
+          paperWidth: this.defaultPaperWidth,
+          sumatraAvailable: Boolean(this.findSumatraExecutable()),
+          puppeteerAvailable: Boolean(
+            (this.internalBrowser && this.internalBrowser.isConnected()) ||
+            this._puppeteerVerifiedUsable
+          )
         };
-      });
+        this._printersCache = result;
+        this._printersCacheAt = refreshedAt;
+        return { ...result, fromCache: false };
+      } catch (err) {
+        console.warn('⚠️ Error querying Windows printers:', err.message);
+        this.invalidatePrintersCache();
+        return {
+          printers: [],
+          eligiblePrinters: [],
+          selectedPrinter: null,
+          status: 'QUERY_ERROR',
+          error: err.message,
+          fromCache: false
+        };
+      }
+    };
 
-      const eligiblePrinters = printers.filter((p) => p.isEligible);
-      const targetSelection = this.determineTargetPrinterSync(printers, eligiblePrinters, this.configuredPrinter);
-
-      const result = {
-        printers,
-        eligiblePrinters,
-        selectedPrinter: targetSelection.printer ? targetSelection.printer.name : null,
-        selectionMode: targetSelection.mode,
-        selectionMessage: targetSelection.message || null,
-        paperWidth: this.defaultPaperWidth,
-        sumatraAvailable: Boolean(this.findSumatraExecutable()),
-        puppeteerAvailable: Boolean(
-          (this.internalBrowser && this.internalBrowser.isConnected()) ||
-          this._puppeteerVerifiedUsable
-        )
-      };
-      this._printersCache = result;
-      this._printersCacheAt = now;
-      return { ...result, fromCache: false };
-    } catch (err) {
-      console.warn('⚠️ Error querying Windows printers:', err.message);
-      this.invalidatePrintersCache();
-      return {
-        printers: [],
-        eligiblePrinters: [],
-        selectedPrinter: null,
-        status: 'QUERY_ERROR',
-        error: err.message,
-        fromCache: false
-      };
-    }
+    const inflight = runRefresh().finally(() => {
+      if (this._printersRefreshInFlight === inflight) {
+        this._printersRefreshInFlight = null;
+      }
+    });
+    this._printersRefreshInFlight = inflight;
+    return inflight;
   }
 
   /**
@@ -742,8 +777,9 @@ class PrintingSystem {
         return {
           printer: null,
           mode: match.readinessCode || (match.isOffline ? 'PRINTER_OFFLINE' : 'PRINTER_NOT_READY'),
-          message: match.statusNote ||
-            `Configured printer "${match.name}" is not ready (status: ${match.readinessLabel || match.status}). Clear printer errors and stuck jobs before printing.`
+          message: match.statusNote || (match.isOffline
+            ? `Configured printer "${match.name}" is offline or disconnected (status: ${match.readinessLabel || match.status || 'Offline'}). Check power, cables, and Work Offline mode.`
+            : `Configured printer "${match.name}" is not ready (status: ${match.readinessLabel || match.status}). Clear printer errors and stuck jobs before printing.`)
         };
       }
 
@@ -873,7 +909,9 @@ class PrintingSystem {
     }
 
     const targetPrinter = targetInfo.printer;
-    printJobTracker.updateJob(trackedJob.jobId, { printerName: targetPrinter.name });
+    if (trackedJob.printerName !== targetPrinter.name) {
+      printJobTracker.updateJob(trackedJob.jobId, { printerName: targetPrinter.name });
+    }
 
     // Resolve logo for embedding (optional)
     let logoDataUri = printData.logoDataUri || null;
@@ -1013,7 +1051,13 @@ class PrintingSystem {
       waitingCount,
       waitTime,
       customization,
-      printRequestId
+      printRequestId,
+      trackingUrl,
+      qrCodeDataUri,
+      qrCodeSvg,
+      showQrTracking,
+      qrLabelEn,
+      qrLabelUr
     } = printData;
 
     const tStart = startHrTime || process.hrtime.bigint();
@@ -1041,7 +1085,13 @@ class PrintingSystem {
       isReprint,
       waitingCount,
       waitTime,
-      customization
+      customization,
+      trackingUrl,
+      qrCodeDataUri,
+      qrCodeSvg,
+      showQrTracking,
+      qrLabelEn,
+      qrLabelUr
     });
     const htmlMs = Number(process.hrtime.bigint() - tHtml0) / 1e6;
 
@@ -1082,17 +1132,20 @@ class PrintingSystem {
       await page.setContent(htmlContent, { waitUntil: 'domcontentloaded', timeout: 8000 });
       try {
         await page.evaluate(async () => {
+          const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
           if (document.fonts && document.fonts.ready) {
-            try { await document.fonts.ready; } catch (_) {}
+            try { await withTimeout(document.fonts.ready, 1500); } catch (_) {}
           }
           const imgs = Array.from(document.images || []);
-          await Promise.all(imgs.map((img) => {
-            if (img.complete) return Promise.resolve();
-            return new Promise((res) => {
-              img.addEventListener('load', () => res(), { once: true });
-              img.addEventListener('error', () => res(), { once: true });
-            });
-          }));
+          if (imgs.length > 0) {
+            await withTimeout(Promise.all(imgs.map((img) => {
+              if (img.complete) return Promise.resolve();
+              return new Promise((res) => {
+                img.addEventListener('load', () => res(), { once: true });
+                img.addEventListener('error', () => res(), { once: true });
+              });
+            })), 1500);
+          }
         });
       } catch (_) {}
 
@@ -1109,11 +1162,14 @@ class PrintingSystem {
         fullHeight = 200;
       }
 
-      const pdfHeightMm = Math.ceil(fullHeight * 25.4 / 96 + 4);
+      const pdfWidthMm = paperWidth === '58mm' ? 58 : 80;
+      // Never let a short ticket produce a page wider than tall (landscape).
+      const pdfHeightMm = Math.max(Math.ceil(fullHeight * 25.4 / 96 + 4), pdfWidthMm + 1);
       await page.pdf({
         path: tempPdf,
         width: paperWidth === '58mm' ? '58mm' : '80mm',
         height: `${pdfHeightMm}mm`,
+        landscape: false,
         margin: { top: '0mm', right: '0mm', bottom: '0mm', left: '0mm' },
         printBackground: true
       });
@@ -1213,11 +1269,10 @@ class PrintingSystem {
 
     setImmediate(() => {
       const tEv = process.hrtime.bigint();
-      try {
-        const evidence = this.querySpoolerJobs(targetPrinter.name, {
-          uniqueDocId,
-          submissionStartTime
-        });
+      this.querySpoolerJobsAsync(targetPrinter.name, {
+        uniqueDocId,
+        submissionStartTime
+      }).then((evidence) => {
         const evMs = Number(process.hrtime.bigint() - tEv) / 1e6;
         if (evidence && evidence.verified && evidence.correlated && evidence.matchedJob) {
           console.log(
@@ -1228,9 +1283,9 @@ class PrintingSystem {
             `🖨️ [SPOOL EVIDENCE] req=${reqId} not_correlated evidenceMs=${evMs.toFixed(1)} reason=${(evidence && evidence.reason) || 'none'} (async)`
           );
         }
-      } catch (evErr) {
+      }).catch((evErr) => {
         console.log(`🖨️ [SPOOL EVIDENCE] req=${reqId} error=${evErr.message} (async)`);
-      }
+      });
     });
 
     console.log(
@@ -1269,6 +1324,96 @@ class PrintingSystem {
     };
   }
 
+  _parseSpoolerJobsOutput(out, options = {}) {
+    const { uniqueDocId, submissionStartTime } = options;
+    if (!out) {
+      return { verified: true, jobCount: 0, correlated: false, matchedJob: null, jobs: [] };
+    }
+    let parsed = JSON.parse(out);
+    if (!Array.isArray(parsed)) parsed = [parsed];
+
+    const mappedJobs = parsed.map(j => {
+      let submittedEpoch = null;
+      if (typeof j.SubmittedTime === 'string') {
+        const match = j.SubmittedTime.match(/\/Date\((\d+)\)\//);
+        if (match) {
+          submittedEpoch = Number(match[1]);
+        } else {
+          const parsedDate = Date.parse(j.SubmittedTime);
+          if (!Number.isNaN(parsedDate)) submittedEpoch = parsedDate;
+        }
+      }
+      return {
+        id: j.Id,
+        status: j.JobStatus,
+        document: j.DocumentName,
+        submitted: j.SubmittedTime,
+        submittedEpoch
+      };
+    });
+
+    let matchedJob = null;
+    if (uniqueDocId) {
+      const needle = String(uniqueDocId).toLowerCase();
+      matchedJob = mappedJobs.find(j => {
+        if (!j.document) return false;
+        const docLower = String(j.document).toLowerCase();
+        const docMatches = docLower.includes(needle) || needle.includes(docLower);
+        if (!docMatches) return false;
+        if (submissionStartTime && j.submittedEpoch) {
+          return j.submittedEpoch >= (submissionStartTime - 5000);
+        }
+        return true;
+      });
+    }
+
+    return {
+      verified: true,
+      jobCount: mappedJobs.length,
+      correlated: Boolean(matchedJob),
+      matchedJob: matchedJob || null,
+      jobs: mappedJobs
+    };
+  }
+
+  /**
+   * Non-blocking async Windows Spooler job query — never blocks the Node event loop.
+   */
+  querySpoolerJobsAsync(printerName, options = {}) {
+    if (!printerName || process.platform !== 'win32') {
+      return Promise.resolve({ verified: false, jobCount: 0, correlated: false, matchedJob: null, reason: 'Unsupported platform or empty printer' });
+    }
+    return new Promise((resolve) => {
+      const psScript = `
+$raw = [Console]::In.ReadToEnd() | ConvertFrom-Json
+Get-PrintJob -PrinterName $raw.printerName -ErrorAction SilentlyContinue | Select-Object -Property Id, JobStatus, DocumentName, SubmittedTime | ConvertTo-Json -Compress
+`.trim();
+      const pwshExe = getPowerShellExe();
+      const child = execFile(
+        pwshExe,
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+        { encoding: 'utf8', timeout: 3000, windowsHide: true, maxBuffer: 1024 * 1024 },
+        (err, stdout) => {
+          if (err) {
+            return resolve({ verified: false, jobCount: 0, correlated: false, matchedJob: null, error: err.message });
+          }
+          try {
+            resolve(this._parseSpoolerJobsOutput(String(stdout || '').trim(), options));
+          } catch (parseErr) {
+            resolve({ verified: false, jobCount: 0, correlated: false, matchedJob: null, error: parseErr.message });
+          }
+        }
+      );
+      try {
+        child.stdin.setEncoding('utf8');
+        child.stdin.write(JSON.stringify({ printerName: String(printerName || '') }));
+        child.stdin.end();
+      } catch (pipeErr) {
+        resolve({ verified: false, jobCount: 0, correlated: false, matchedJob: null, error: pipeErr.message });
+      }
+    });
+  }
+
   /**
    * Queries the Windows Spooler for active print jobs to obtain concrete correlated evidence.
    * Correlates submission with unique document identifier, printer name, and submission time.
@@ -1277,7 +1422,6 @@ class PrintingSystem {
     if (!printerName || process.platform !== 'win32') {
       return { verified: false, jobCount: 0, correlated: false, matchedJob: null, reason: 'Unsupported platform or empty printer' };
     }
-    const { uniqueDocId, submissionStartTime } = options;
     try {
       const psScript = `
 $raw = [Console]::In.ReadToEnd() | ConvertFrom-Json
@@ -1294,55 +1438,7 @@ Get-PrintJob -PrinterName $raw.printerName -ErrorAction SilentlyContinue | Selec
           windowsHide: true
         }
       ).trim();
-      if (!out) {
-        return { verified: true, jobCount: 0, correlated: false, matchedJob: null, jobs: [] };
-      }
-      let parsed = JSON.parse(out);
-      if (!Array.isArray(parsed)) parsed = [parsed];
-
-      const mappedJobs = parsed.map(j => {
-        let submittedEpoch = null;
-        if (typeof j.SubmittedTime === 'string') {
-          const match = j.SubmittedTime.match(/\/Date\((\d+)\)\//);
-          if (match) {
-            submittedEpoch = Number(match[1]);
-          } else {
-            const parsedDate = Date.parse(j.SubmittedTime);
-            if (!Number.isNaN(parsedDate)) submittedEpoch = parsedDate;
-          }
-        }
-        return {
-          id: j.Id,
-          status: j.JobStatus,
-          document: j.DocumentName,
-          submitted: j.SubmittedTime,
-          submittedEpoch
-        };
-      });
-
-      let matchedJob = null;
-      if (uniqueDocId) {
-        const needle = String(uniqueDocId).toLowerCase();
-        matchedJob = mappedJobs.find(j => {
-          if (!j.document) return false;
-          const docLower = String(j.document).toLowerCase();
-          const docMatches = docLower.includes(needle) || needle.includes(docLower);
-          if (!docMatches) return false;
-          if (submissionStartTime && j.submittedEpoch) {
-            // Allow 5s clock skew before submission start
-            return j.submittedEpoch >= (submissionStartTime - 5000);
-          }
-          return true;
-        });
-      }
-
-      return {
-        verified: true,
-        jobCount: mappedJobs.length,
-        correlated: Boolean(matchedJob),
-        matchedJob: matchedJob || null,
-        jobs: mappedJobs
-      };
+      return this._parseSpoolerJobsOutput(out, options);
     } catch (e) {
       return { verified: false, jobCount: 0, correlated: false, matchedJob: null, error: e.message };
     }
@@ -1353,7 +1449,7 @@ Get-PrintJob -PrinterName $raw.printerName -ErrorAction SilentlyContinue | Selec
    */
   submitViaSumatra(sumatraExe, pdfPath, printerName, copies = 2) {
     return new Promise((resolve, reject) => {
-      const args = ['-print-to', printerName, '-print-settings', String(copies) + 'x', '-silent', '-exit-when-done', pdfPath];
+      const args = ['-print-to', printerName, '-print-settings', String(copies) + 'x,portrait', '-silent', '-exit-when-done', pdfPath];
       const proc = spawn(sumatraExe, args, { timeout: 8000, windowsVerbatimArguments: false });
 
       let stderrData = '';

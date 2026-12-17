@@ -1,6 +1,6 @@
 // Shared by the universal display. The source remains administrator-selected.
 function qmsAdvertisementLive(v) { return !!v && v.isConnected && !v.qmsDisposed; }
-function qmsStopAdvertisement(v) {
+function qmsStopAdvertisement(v, releaseSource = false) {
   if (!v) return;
   v.qmsDisposed = true;
   clearTimeout(v.qmsRetryTimer); clearTimeout(v.qmsStallTimer);
@@ -9,6 +9,13 @@ function qmsStopAdvertisement(v) {
   if (v.qmsResumeHandler) v.removeEventListener('loadedmetadata', v.qmsResumeHandler);
   v.qmsOnlineHandler = null; v.qmsResumeHandler = null;
   v.qmsGeneration = (v.qmsGeneration || 0) + 1;
+  if (releaseSource) {
+    try {
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
+    } catch (_) {}
+  }
 }
 function qmsWatchAdvertisement(v, state) {
   if (!v || !v.isConnected) return;
@@ -128,6 +135,12 @@ function qmsAdvertisementError(v, state) {
       v.currentTime >= v.duration - 1 && !v.qmsEndRecovery) {
     v.qmsEndRecovery = true;
     qmsRestartAdvertisement(v, state);
+    return;
+  }
+  // Transient server restarts / 502-503 JSON responses trigger code 4 (MEDIA_ERR_SRC_NOT_SUPPORTED).
+  // Retry with bounded exponential backoff before declaring permanent failure so displays auto-recover.
+  if (code === 4 && (v.qmsRetryCount || 0) < 5) {
+    qmsScheduleAdvertisementRetry(v, state);
     return;
   }
   qmsAdvertisementFailure(v, state, code, message);

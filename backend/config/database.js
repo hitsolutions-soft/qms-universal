@@ -81,22 +81,37 @@ class DatabaseManager extends EventEmitter {
 
   getHealthReport() {
     const isConn = this.isConnected();
+    const isInitializing = typeof localPgPool.isInitializing === 'function'
+      ? localPgPool.isInitializing()
+      : false;
     const port = localPgPool.port;
     const host = localPgPool.host;
-    const dbName = process.env.LOCAL_PG_DATABASE || 'hospital_qms';
+    const dbName = (localPgPool._config && localPgPool._config.database) || process.env.LOCAL_PG_DATABASE || 'hospital_qms';
     return {
       dbState: this.state,
       dbConnected: isConn,
+      isInitializing,
+      isAuthFailure: Boolean(localPgPool._isAuthFailure),
+      isStartupUnavailability: Boolean(localPgPool._isStartupUnavailability),
+      retriesExhausted: Boolean(localPgPool._retriesExhausted),
       dbName: `${dbName} (Local PostgreSQL)`,
       dbHost: `${host}:${port} (Authoritative)`,
       dbPort: port,
-      lastError: localPgPool._lastError,
+      lastError: isInitializing ? null : localPgPool._lastError,
+      startupDiagnostic: isInitializing ? localPgPool._lastError : null,
       connectedAt: localPgPool._connectedAt ? localPgPool._connectedAt.toISOString() : null,
       retryCount: localPgPool._reconnectAttempts,
       readyState: isConn ? 1 : 0,
-      database: isConn ? 'Connected' : 'Disconnected',
+      database: isConn ? 'Connected' : (isInitializing ? 'Connecting' : 'Disconnected'),
       isOfflineMode: false,
     };
+  }
+
+  async verifyLiveConnectivity(options = {}) {
+    if (typeof localPgPool.verifyLiveConnectivity === 'function') {
+      return localPgPool.verifyLiveConnectivity(options);
+    }
+    return { ok: this.isConnected(), latencyMs: null, error: null };
   }
 
   async close() {

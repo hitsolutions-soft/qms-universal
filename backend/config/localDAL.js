@@ -3,6 +3,12 @@ const bcrypt = require('bcryptjs');
 const localPgPool = require('./localPgPool');
 const { hashRefreshProof, refreshProofMatches } = require('../utils/refreshProof');
 const credentialVault = require('../utils/credentialVault');
+const {
+  DEFAULT_BRANCH_TIMEZONE,
+  formatLocalDateString,
+  getTodayBounds,
+  resolveBranchTimezoneFromPool
+} = require('../utils/branchTimezone');
 
 /**
  * Normalizes a database row from PostgreSQL:
@@ -102,6 +108,19 @@ function normalizeRow(row) {
     file_size: 'fileSize',
     branch_uuid: 'branchUuid',
     service_url: 'serviceUrl',
+    portal_url: 'portalUrl',
+    branch_id: 'branchId',
+    branch_code: 'branchCode',
+    branch_name: 'branchName',
+    installation_id: 'installationId',
+    installation_code: 'installationCode',
+    installation_name: 'installationName',
+    ingest_endpoint_display: 'ingestEndpointDisplay',
+    registered_at: 'registeredAt',
+    credentials_rotated_at: 'credentialsRotatedAt',
+    auto_sync_enabled: 'autoSyncEnabled',
+    sync_interval_seconds: 'syncIntervalSeconds',
+    connection_mode: 'connectionMode',
     display_name: 'displayName',
     pairing_status: 'pairingStatus',
     pairing_code: 'pairingCode',
@@ -145,7 +164,16 @@ class LocalDAL {
     this._userCache = new Map();
     this._userCacheTTL = 30000;
 
+    this._systemSettingsCache = null;
+    this._systemSettingsCacheAt = 0;
+    this._systemSettingsCacheTTL = 5000;
+
     this._revokedFamilyCache = new Map();
+  }
+
+  invalidateSystemSettingsCache() {
+    this._systemSettingsCache = null;
+    this._systemSettingsCacheAt = 0;
   }
 
   get pool() {
@@ -173,66 +201,31 @@ class LocalDAL {
     return;
   }
 
-  getTodayStartISO(timeZone = 'Asia/Karachi', now = new Date()) {
-    const formatter = new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    });
-    const dateStr = formatter.format(now);
-    // Midnight PKT on dateStr is dateStr + "T00:00:00+05:00"
-    const karachiMidnight = new Date(`${dateStr}T00:00:00+05:00`);
-    return karachiMidnight.toISOString();
+  getTodayStartISO(timeZone = DEFAULT_BRANCH_TIMEZONE, now = new Date()) {
+    return getTodayBounds(timeZone, now).startISO;
   }
 
-  getTodayEndISO(timeZone = 'Asia/Karachi', now = new Date()) {
-    const formatter = new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    });
-    const dateStr = formatter.format(now);
-    // End of day PKT on dateStr is dateStr + "T23:59:59.999+05:00"
-    const karachiEndOfDay = new Date(`${dateStr}T23:59:59.999+05:00`);
-    return karachiEndOfDay.toISOString();
+  getTodayEndISO(timeZone = DEFAULT_BRANCH_TIMEZONE, now = new Date()) {
+    return getTodayBounds(timeZone, now).endISO;
   }
 
   /**
-   * Calendar day string (YYYY-MM-DD) in Asia/Karachi.
+   * Calendar day string (YYYY-MM-DD) in the configured branch timezone (default Asia/Karachi).
    *
    * IMPORTANT: Never use Date#toISOString().slice(0,10) for PostgreSQL DATE values.
    * node-pg returns DATE as a JS Date at local midnight; in UTC+5 that is the previous
    * UTC calendar day (e.g. DATE '2026-11-03' → 2026-11-02T19:00:00.000Z → "2026-11-02").
    */
-  toKarachiDateString(value, timeZone = 'Asia/Karachi') {
-    if (value == null || value === '') return '';
-    if (value instanceof Date && !Number.isNaN(value.getTime())) {
-      return new Intl.DateTimeFormat('en-CA', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).format(value);
-    }
-    const text = String(value).trim();
-    const match = text.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (match) return match[1];
-    const parsed = new Date(text);
-    if (!Number.isNaN(parsed.getTime())) {
-      return new Intl.DateTimeFormat('en-CA', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).format(parsed);
-    }
-    return text.slice(0, 10);
+  toKarachiDateString(value, timeZone = DEFAULT_BRANCH_TIMEZONE) {
+    return formatLocalDateString(value, timeZone);
   }
 
-  getTodayKarachiDateString(timeZone = 'Asia/Karachi', now = new Date()) {
-    return this.toKarachiDateString(now, timeZone);
+  getTodayKarachiDateString(timeZone = DEFAULT_BRANCH_TIMEZONE, now = new Date()) {
+    return formatLocalDateString(now, timeZone);
+  }
+
+  async getBranchTimezone() {
+    return resolveBranchTimezoneFromPool(this.pool);
   }
 
   /**
@@ -2406,11 +2399,12 @@ class LocalDAL {
   }
 
   async generateTicket({ departmentId, patientName, patientPhone, priority = 'normal', dispenserId = null, patientId = null, requestId = null, qrTokenHash = null }) {
-    const maxRetries = 3;
+    const maxRetries = 5;
     let attempt = 0;
 
     while (attempt < maxRetries) {
       attempt++;
+      let shouldRetry = false;
       const client = await this.pool.connect();
       try {
         await client.query('BEGIN');
@@ -2460,15 +2454,17 @@ class LocalDAL {
         // Bounded retry on transient PostgreSQL lock contention or serialization conflicts
         const isTransient = ['40P01', '40001', '55P03'].includes(err.code);
         if (isTransient && attempt < maxRetries) {
-          client.release();
-          const jitterMs = 25 + Math.floor(Math.random() * 40);
-          await new Promise(r => setTimeout(r, jitterMs));
-          continue;
+          shouldRetry = true;
+        } else {
+          throw err;
         }
-
-        throw err;
       } finally {
         client.release();
+      }
+
+      if (shouldRetry) {
+        const jitterMs = 25 + Math.floor(Math.random() * 40);
+        await new Promise(r => setTimeout(r, jitterMs));
       }
     }
   }
@@ -2636,7 +2632,8 @@ class LocalDAL {
     const params = [departmentId];
 
     if (!options.allDates) {
-      const todayStart = options.todayStart || this.getTodayStartISO();
+      const branchTz = options.timeZone || (await this.getBranchTimezone());
+      const todayStart = options.todayStart || this.getTodayStartISO(branchTz);
       params.push(todayStart);
       sql += ` AND t.generated_at >= $${params.length}`;
     }
@@ -2656,7 +2653,8 @@ class LocalDAL {
     const params = [departmentId];
 
     if (!options.allDates) {
-      const todayStart = options.todayStart || this.getTodayStartISO();
+      const branchTz = options.timeZone || (await this.getBranchTimezone());
+      const todayStart = options.todayStart || this.getTodayStartISO(branchTz);
       params.push(todayStart);
       sql += ` AND generated_at >= $${params.length}`;
     }
@@ -2777,7 +2775,7 @@ class LocalDAL {
       const now = new Date().toISOString();
       const { rows: tRows } = await client.query(
         `UPDATE tickets
-         SET status = 'completed', completed_at = $1, served_at = COALESCE(served_at, $1), updated_at = $1
+         SET status = 'completed', completed_at = $1, served_at = COALESCE(served_at, called_at, $1), updated_at = $1
          WHERE id = $2 AND status IN ('called', 'serving')
          RETURNING *`,
         [now, ticketId]
@@ -2933,7 +2931,7 @@ class LocalDAL {
       if (counter.currentTicketId) {
         await client.query(
           `UPDATE tickets
-           SET status = 'completed', completed_at = $1, served_at = COALESCE(served_at, $1), updated_at = $1
+           SET status = 'completed', completed_at = $1, served_at = COALESCE(served_at, called_at, $1), updated_at = $1
            WHERE id = $2 AND status IN ('called', 'serving')`,
           [now, counter.currentTicketId]
         );
@@ -5082,7 +5080,15 @@ class LocalDAL {
   // SYSTEM SETTINGS
   // ==========================================
 
-  async getSystemSettings() {
+  async getSystemSettings(options = {}) {
+    const bypassCache = Boolean(options && options.bypassCache);
+    if (
+      !bypassCache &&
+      this._systemSettingsCache &&
+      Date.now() - this._systemSettingsCacheAt < this._systemSettingsCacheTTL
+    ) {
+      return { ...this._systemSettingsCache };
+    }
     // Prefer the most recently updated row so dual-seed installs remain deterministic
     const sql = `SELECT * FROM system_settings ORDER BY updated_at DESC NULLS LAST, created_at ASC LIMIT 1`;
     const { rows } = await this.pool.query(sql);
@@ -5092,14 +5098,16 @@ class LocalDAL {
     if (settings.hospitalContact === undefined && settings.phone !== undefined) {
       settings.hospitalContact = settings.phone;
     }
-    return settings;
+    this._systemSettingsCache = settings;
+    this._systemSettingsCacheAt = Date.now();
+    return { ...settings };
   }
 
   async upsertSystemSettings(settingsData) {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const existing = await this.getSystemSettings();
+      const existing = await this.getSystemSettings({ bypassCache: true });
 
       const fields = [];
       const values = [];
@@ -5192,6 +5200,8 @@ class LocalDAL {
       if (settings && settings.hospitalContact === undefined && settings.phone !== undefined) {
         settings.hospitalContact = settings.phone;
       }
+      this._systemSettingsCache = settings;
+      this._systemSettingsCacheAt = Date.now();
       return settings;
     } catch (err) {
       await client.query('ROLLBACK');
@@ -5349,6 +5359,7 @@ class LocalDAL {
         const { rows } = await client.query(insertSql, insertVals);
         updatedSettingsRow = rows[0];
       }
+      this.invalidateSystemSettingsCache();
 
       // 2. Departments and Counters if provided
       if (Array.isArray(departments) && departments.length > 0) {
@@ -5845,12 +5856,27 @@ class LocalDAL {
     }
   }
 
-  async performDailyQueueReset() {
+  async performDailyQueueReset(options = {}) {
     try {
-      const todayStart = this.getTodayStartISO();
-      console.log(`🧹 LocalDAL: Running Daily Queue Maintenance (Today Start: ${todayStart})...`);
+      const now = options.now instanceof Date ? options.now : new Date();
+      const branchTz = options.timeZone || (await resolveBranchTimezoneFromPool(this.pool));
+      const bounds = getTodayBounds(branchTz, now);
+      const todayStart = bounds.startISO;
+      const todayLocal = bounds.todayDateStr;
+      console.log(`🧹 LocalDAL: Running Daily Queue Maintenance (TZ: ${branchTz}, Today: ${todayLocal}, Start: ${todayStart})...`);
+
+      // Detect Migration 051 reset-metadata columns outside transaction (safe on pre-051 DBs)
+      const { rows: metaColRows } = await this.pool.query(
+        `SELECT COUNT(*)::int AS cnt
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name = 'departments'
+           AND column_name IN ('last_sequence_reset_at', 'last_sequence_reset_type')`
+      );
+      const has051MetadataCols = (metaColRows[0]?.cnt || 0) === 2;
 
       const client = await this.pool.connect();
+      let rolledOverCount = 0;
       try {
         await client.query('BEGIN');
         await client.query("SELECT pg_advisory_xact_lock_shared(hashtext('qms_queue_maintenance_lock'))");
@@ -5864,7 +5890,7 @@ class LocalDAL {
         );
 
         // Clear counter assignment ONLY if the ticket is already completed, skipped, or cancelled.
-        // Active tickets (serving, called, waiting) are strictly preserved across midnight!
+        // Active tickets (serving, called, waiting, hold) are strictly preserved across midnight!
         await client.query(
           `UPDATE counters c
            SET current_ticket_id = NULL,
@@ -5876,18 +5902,26 @@ class LocalDAL {
            )`
         );
 
-        // 3. Department sequence preservation & new day alignment
-        const { rows: depts } = await client.query(`SELECT d.id,d.name,d.prefix,d.current_sequence,d.sequence_date,
-          (SELECT s.reset_at FROM qms_sequence_reset_state s WHERE s.department_id=d.id) AS numbering_reset_at
-          FROM departments d ORDER BY d.id FOR UPDATE`);
+        // 3. Department sequence preservation & branch-local new day alignment
+        const { rows: depts } = await client.query(`
+          SELECT d.id, d.name, d.prefix, d.current_sequence, d.sequence_date,
+                 TO_CHAR(d.sequence_date, 'YYYY-MM-DD') AS sequence_date_str,
+                 (SELECT s.reset_at FROM qms_sequence_reset_state s WHERE s.department_id = d.id) AS numbering_reset_at
+          FROM departments d
+          ORDER BY d.id
+          FOR UPDATE
+        `);
+
         for (const d of depts) {
           const prefix = d.prefix == null ? 'A' : d.prefix;
-          const sequenceStart = d.numbering_reset_at && new Date(d.numbering_reset_at)>new Date(todayStart) ? d.numbering_reset_at : todayStart;
+          const sequenceStart = d.numbering_reset_at && new Date(d.numbering_reset_at) > new Date(todayStart)
+            ? d.numbering_reset_at
+            : todayStart;
           const { rows: maxRow } = await client.query(
             `SELECT COALESCE(MAX(
                CASE
-                 WHEN LEFT(ticket_number,LENGTH($1))=$1 AND SUBSTRING(ticket_number FROM LENGTH($1)+1) ~ '^[0-9]+$'
-                 THEN CAST(SUBSTRING(ticket_number FROM LENGTH($1)+1) AS BIGINT)
+                 WHEN LEFT(ticket_number, LENGTH($1)) = $1 AND SUBSTRING(ticket_number FROM LENGTH($1) + 1) ~ '^[0-9]+$'
+                 THEN CAST(SUBSTRING(ticket_number FROM LENGTH($1) + 1) AS BIGINT)
                  ELSE NULL
                END
              ), 0) AS max_today_seq
@@ -5896,39 +5930,94 @@ class LocalDAL {
             [prefix, d.id, sequenceStart]
           );
           const maxTodaySeq = parseInt(maxRow[0]?.max_today_seq || '0', 10);
-          // Compare Karachi calendar days only — never UTC toISOString().slice(0,10) on DATE.
-          const sequenceDay = this.toKarachiDateString(d.sequence_date);
-          const todayKarachi = this.getTodayKarachiDateString();
-          if (maxTodaySeq === 0 && sequenceDay !== todayKarachi) {
-            // True new Karachi day with no tickets issued yet: reset sequence to 0
-            await client.query(
-              "UPDATE departments SET current_sequence = 0, sequence_date = ((NOW() AT TIME ZONE 'Asia/Karachi')::DATE), updated_at = NOW() WHERE id = $1",
+          // Compare pure YYYY-MM-DD calendar date from PostgreSQL DATE column directly
+          // (never reinterpret a PG DATE JS Date object across OS vs branch timezones).
+          const sequenceDay = d.sequence_date_str || null;
+
+          if (maxTodaySeq === 0 && (!sequenceDay || sequenceDay < todayLocal)) {
+            // Check active consultations (called/serving/hold) before resetting to 0 so
+            // migration 047's active-ticket trigger never aborts the daily rollover transaction.
+            // If active consultations exist overnight, leave sequence_date on the prior day so
+            // fn_generate_ticket atomically rolls the first new-day ticket to initial_sequence (>= 1).
+            const { rows: activeRows } = await client.query(
+              `SELECT COUNT(*)::int AS cnt FROM tickets WHERE department_id = $1 AND status IN ('called', 'serving', 'hold')`,
               [d.id]
             );
+            const activeConsultations = activeRows[0]?.cnt || 0;
 
-            // M2.4-B: Record transactional outbox event for daily midnight sequence reset parity
-            await client.query(`
-              INSERT INTO sync_outbox (entity_type, entity_id, operation, payload, created_at)
-              VALUES ('system_settings', $1, 'SEQUENCE_RESET', $2, NOW())
-            `, [
-              d.id,
-              JSON.stringify({
-                department_id: d.id,
-                department_name: d.name,
-                previous_sequence: d.current_sequence,
-                new_sequence: 0,
-                reset_boundary_at: todayStart,
-                reset_reason: 'Automated Karachi midnight reset',
-                reset_by: 'system_cron'
-              })
-            ]);
+            if (activeConsultations === 0) {
+              if (has051MetadataCols) {
+                await client.query(
+                  `UPDATE departments
+                   SET current_sequence = 0,
+                       sequence_date = $1::DATE,
+                       last_sequence_reset_at = NOW(),
+                       last_sequence_reset_type = 'auto_daily',
+                       updated_at = NOW()
+                   WHERE id = $2`,
+                  [todayLocal, d.id]
+                );
+              } else {
+                await client.query(
+                  `UPDATE departments
+                   SET current_sequence = 0,
+                       sequence_date = $1::DATE,
+                       updated_at = NOW()
+                   WHERE id = $2`,
+                  [todayLocal, d.id]
+                );
+              }
 
-            console.log(`🔄 LocalDAL: Department sequence reset to 0 for new day: ${d.name}`);
+              await client.query(
+                `INSERT INTO activities (action, department_id, details, "user")
+                 VALUES ('TICKET_SEQUENCE_AUTO_ROLLOVER', $1, $2, 'System')`,
+                [
+                  d.id,
+                  JSON.stringify({
+                    previousDate: sequenceDay,
+                    newDate: todayLocal,
+                    timezone: branchTz,
+                    previousSequence: d.current_sequence,
+                    newSequence: 0,
+                    source: 'daily_maintenance',
+                    historyPreserved: true
+                  })
+                ]
+              );
+
+              // M2.4-B: Record transactional outbox event for daily midnight sequence reset parity
+              await client.query(`
+                INSERT INTO sync_outbox (entity_type, entity_id, operation, payload, created_at)
+                VALUES ('system_settings', $1, 'SEQUENCE_RESET', $2, NOW())
+              `, [
+                d.id,
+                JSON.stringify({
+                  department_id: d.id,
+                  department_name: d.name,
+                  previous_sequence: d.current_sequence,
+                  new_sequence: 0,
+                  sequence_date: todayLocal,
+                  timezone: branchTz,
+                  reset_boundary_at: todayStart,
+                  reset_reason: `Automated branch-local midnight reset (${branchTz})`,
+                  reset_by: 'system_cron'
+                })
+              ]);
+
+              rolledOverCount += 1;
+              console.log(`🔄 LocalDAL: Department sequence rolled over for new day (${todayLocal} ${branchTz}): ${d.name}`);
+            } else {
+              console.log(`ℹ️ LocalDAL: Preserving overnight active consultations (${activeConsultations}) for ${d.name}; next new-day ticket will atomically rollover in fn_generate_ticket.`);
+            }
           } else if (maxTodaySeq > d.current_sequence) {
-            // Reconcile and preserve committed sequence value
+            // Reconcile and preserve committed sequence value (never duplicate reset on restart)
             await client.query(
-              "UPDATE departments SET current_sequence = $1, sequence_date = ((NOW() AT TIME ZONE 'Asia/Karachi')::DATE), updated_at = NOW() WHERE id = $2",
-              [maxTodaySeq, d.id]
+              `UPDATE departments
+               SET current_sequence = $1,
+                   sequence_date = $2::DATE,
+                   updated_at = NOW()
+               WHERE id = $3`,
+              [maxTodaySeq, todayLocal, d.id]
             );
             console.log(`🔄 LocalDAL: Department sequence preserved and aligned to max committed today: ${d.name} -> ${maxTodaySeq}`);
           }
@@ -5936,12 +6025,14 @@ class LocalDAL {
 
         await client.query('COMMIT');
 
-        try {
-          const { requestCloudSync } = require('../utils/requestCloudSync');
-          requestCloudSync('daily_midnight_reset');
-        } catch (_) {}
+        if (rolledOverCount > 0) {
+          try {
+            const { requestCloudSync } = require('../utils/requestCloudSync');
+            requestCloudSync('daily_midnight_reset');
+          } catch (_) {}
+        }
 
-        return { success: true };
+        return { success: true, timezone: branchTz, todayDate: todayLocal, rolledOverCount };
       } catch (e) {
         await client.query('ROLLBACK');
         throw e;
@@ -5984,6 +6075,7 @@ class LocalDAL {
       `);
 
       await client.query('COMMIT');
+      this.invalidateSystemSettingsCache();
       console.log('✅ LocalDAL: Database reset to Fresh V1 Unconfigured State successfully');
       return { success: true };
     } catch (e) {

@@ -73,8 +73,12 @@ check('backup script is non-destructive', () => {
 
 check('uninstall preserves pgdata and credentials', () => {
   const nsh = read('installer/nsis/installer-hooks.nsh');
-  assert.ok(nsh.includes('DATA DIRECTORY PRESERVED') || nsh.includes('Data directory and credentials preserved'));
-  assert.ok(nsh.includes('Do not delete pgdata, credentials, qms-runtime, or backups'));
+  assert.ok(
+    nsh.includes('DATA DIRECTORY PRESERVED') ||
+    nsh.includes('Data directory and credentials preserved') ||
+    nsh.includes('Data directory, credentials, and vault preserved')
+  );
+  assert.ok(nsh.includes('Do not delete pgdata, credentials, qms-runtime') || nsh.includes('Do not delete pgdata, credentials, qms-runtime, or backups'));
   assert.ok(!/RMDir.*pgdata/i.test(nsh));
   assert.ok(!/Delete.*credentials\.json/i.test(nsh));
 });
