@@ -2521,7 +2521,7 @@ router.post('/always-on', authenticateToken, requireAdmin, async (req, res) => {
  * Controlled, idempotent admin trigger to reconcile existing local departments
  * into Head Office synchronization using original department UUIDs & department_name.
  */
-router.post('/reconcile-departments', authenticateToken, requireAdmin, adminOperationLimiter, async (req, res) => {
+router.post('/reconcile-departments', adminOperationLimiter, authenticateToken, requireAdmin, async (req, res) => {
   try {
     if (!headOfficeSyncPublisher.isConfigured()) {
       return res.status(400).json({

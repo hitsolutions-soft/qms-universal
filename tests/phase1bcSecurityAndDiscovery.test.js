@@ -396,9 +396,9 @@ function startMockServer(handler) {
     const corsPolicySrc = fs.readFileSync(path.join(ROOT, 'backend', 'middleware', 'corsPolicy.js'), 'utf8');
     assert.ok(corsPolicySrc.includes('function isAllowedCorsOrigin'), 'corsPolicy.js must enforce local/LAN CORS allowlist');
     assert.ok(serverSrc.includes('app.use(corsPolicy.httpCorsMiddleware)') && serverSrc.includes('createCorsPolicy('), 'server.js must enforce the local/LAN CORS allowlist from corsPolicy.js');
-    assert.ok(serverSrc.includes('app.get("/api/debug/users", authenticateToken, requireAdmin'), '/api/debug/users must require admin auth');
-    assert.ok(serverSrc.includes('app.delete("/api/voice-queue/clear", authenticateToken, requireAdmin'), '/api/voice-queue/clear must require admin auth');
-    assert.ok(serverSrc.includes('app.delete("/api/queue/clear/:counterId", authenticateToken, requireAdmin'), '/api/queue/clear/:counterId must require admin auth');
+    assert.ok(/app\.get\("\/api\/debug\/users", (?:adminOperationLimiter, )?authenticateToken, requireAdmin,/.test(serverSrc), '/api/debug/users must require admin auth');
+    assert.ok(/app\.delete\("\/api\/voice-queue\/clear", (?:adminOperationLimiter, )?authenticateToken, requireAdmin,/.test(serverSrc), '/api/voice-queue/clear must require admin auth');
+    assert.ok(/app\.delete\("\/api\/queue\/clear\/:counterId", (?:adminOperationLimiter, )?authenticateToken, requireAdmin,/.test(serverSrc), '/api/queue/clear/:counterId must require admin auth');
     assert.ok(serverSrc.includes('headOfficeWorker.stop()'), 'handleShutdown must stop legacy headOfficeWorker');
 
     const wsSrc = fs.readFileSync(path.join(ROOT, 'backend', 'routes', 'workstations.js'), 'utf8');

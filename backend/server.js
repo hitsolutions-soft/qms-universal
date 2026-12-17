@@ -3971,7 +3971,7 @@ app.get(
   createVoiceStatusHandler(centralizedVoiceSystem)
 );
 
-app.post("/api/voice/generate", authenticateToken, voiceOperationLimiter, async (req, res) => {
+app.post("/api/voice/generate", voiceOperationLimiter, authenticateToken, async (req, res) => {
   try {
     const { ticket, counter, isRecall = false } = req.body;
 
@@ -4021,7 +4021,7 @@ app.post("/api/voice/generate", authenticateToken, voiceOperationLimiter, async 
  * Retry announcement delivery only (no ticket call / no queue advance).
  * Safe after voice-queue-overload or broadcast failure for the same logical call.
  */
-app.post("/api/voice/retry-announcement", authenticateToken, voiceOperationLimiter, async (req, res) => {
+app.post("/api/voice/retry-announcement", voiceOperationLimiter, authenticateToken, async (req, res) => {
   try {
     if (
       !centralizedVoiceSystem ||
@@ -4116,7 +4116,7 @@ app.get("/api/voice-queue/status", (req, res) => {
   }
 });
 
-app.delete("/api/voice-queue/clear", authenticateToken, requireAdmin, adminOperationLimiter, (req, res) => {
+app.delete("/api/voice-queue/clear", adminOperationLimiter, authenticateToken, requireAdmin, (req, res) => {
   try {
     const cleared = centralizedVoiceSystem.clearVoiceQueue();
     res.json({
@@ -4177,7 +4177,7 @@ app.get("/api/queue/status/:counterId?", (req, res) => {
   }
 });
 
-app.delete("/api/queue/clear/:counterId", authenticateToken, requireAdmin, adminOperationLimiter, (req, res) => {
+app.delete("/api/queue/clear/:counterId", adminOperationLimiter, authenticateToken, requireAdmin, (req, res) => {
   try {
     const { counterId } = req.params;
     const cleared = ultraFastQueueSystem.clearCounterQueue(counterId);
@@ -4191,7 +4191,7 @@ app.delete("/api/queue/clear/:counterId", authenticateToken, requireAdmin, admin
   }
 });
 
-app.delete("/api/queue/clear-history", authenticateToken, requireAdmin, adminOperationLimiter, (req, res) => {
+app.delete("/api/queue/clear-history", adminOperationLimiter, authenticateToken, requireAdmin, (req, res) => {
   try {
     const cleared = ultraFastQueueSystem.clearCallHistory();
     res.json({
@@ -4213,7 +4213,7 @@ app.get("/api/auth/test", (req, res) => {
 });
 
 // Debug routes (strictly admin-authenticated; disabled in production unless QMS_ENABLE_DEBUG_ROUTES=1)
-app.get("/api/debug/users", authenticateToken, requireAdmin, adminOperationLimiter, async (req, res) => {
+app.get("/api/debug/users", adminOperationLimiter, authenticateToken, requireAdmin, async (req, res) => {
   if (process.env.NODE_ENV === "production" && process.env.QMS_ENABLE_DEBUG_ROUTES !== "1") {
     return res.status(404).json({ success: false, error: "Not found" });
   }
@@ -4233,7 +4233,7 @@ app.get("/api/debug/users", authenticateToken, requireAdmin, adminOperationLimit
 });
 
 // Debug route to see all available routes (strictly admin-authenticated)
-app.get("/api/debug/routes", authenticateToken, requireAdmin, adminOperationLimiter, (req, res) => {
+app.get("/api/debug/routes", adminOperationLimiter, authenticateToken, requireAdmin, (req, res) => {
   if (process.env.NODE_ENV === "production" && process.env.QMS_ENABLE_DEBUG_ROUTES !== "1") {
     return res.status(404).json({ success: false, error: "Not found" });
   }

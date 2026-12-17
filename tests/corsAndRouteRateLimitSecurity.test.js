@@ -110,11 +110,12 @@ function read(rel) {
   corsServer.close();
 
   // ---------------------------------------------------------- Rate limits
-  await test('R1: limiter returns 429 RATE_LIMITED past the limit, per authenticated user', async () => {
+  await test('R1: limiter returns 429 RATE_LIMITED past the limit and refuses before authorization runs', async () => {
     const app = express();
-    app.use((req, res, next) => { req.user = { id: req.headers['x-test-user'] }; next(); });
+    let authCalls = 0;
+    const fakeAuth = (req, res, next) => { authCalls++; req.user = { id: 'admin-a' }; next(); };
     const limiter = rateLimits.createRouteLimiter({ name: 'test', windowMs: 60 * 1000, limit: 3 });
-    app.post('/admin-op', limiter, (req, res) => res.json({ ok: true }));
+    app.post('/admin-op', limiter, fakeAuth, (req, res) => res.json({ ok: true }));
     const srv = await listen(app);
     try {
       for (let i = 0; i < 3; i++) {
@@ -125,16 +126,16 @@ function read(rel) {
       assert.strictEqual(limited.status, 429);
       assert.strictEqual(JSON.parse(limited.body).code, 'RATE_LIMITED');
       assert.ok(limited.headers.ratelimit || limited.headers['ratelimit-policy'], 'standard RateLimit headers expected');
-      const other = await request(srv, { method: 'POST', path: '/admin-op', headers: { 'x-test-user': 'admin-b' } });
-      assert.strictEqual(other.status, 200, 'another user (another counter PC) has its own bucket');
+      assert.strictEqual(authCalls, 3, 'a rate-limited request must be refused before authorization runs');
     } finally {
       srv.close();
     }
   });
 
-  await test('R2: unauthenticated callers are keyed by IP', () => {
+  await test('R2: callers are keyed by client IP, so each counter PC has its own bucket', () => {
     const key = rateLimits.rateLimitKey({ ip: '192.168.1.40', socket: {} });
     assert.ok(key.startsWith('ip:') && key.includes('192.168.1.40'), key);
+    assert.notStrictEqual(key, rateLimits.rateLimitKey({ ip: '192.168.1.41', socket: {} }));
     assert.strictEqual(rateLimits.rateLimitKey({ user: { id: 7 }, ip: '1.2.3.4' }), 'user:7');
   });
 
@@ -142,23 +143,23 @@ function read(rel) {
     const L = rateLimits.RATE_LIMITS;
     assert.deepStrictEqual([L.backupOperation.limit, L.backupOperation.windowMs], [10, 15 * 60 * 1000]);
     assert.deepStrictEqual([L.adminOperation.limit, L.adminOperation.windowMs], [30, 60 * 1000]);
-    assert.deepStrictEqual([L.voiceOperation.limit, L.voiceOperation.windowMs], [240, 60 * 1000]);
+    assert.deepStrictEqual([L.voiceOperation.limit, L.voiceOperation.windowMs], [600, 60 * 1000]);
   });
 
-  await test('R4: every code-scanning flagged route keeps its limiter after authentication', () => {
+  await test('R4: every code-scanning flagged route runs its limiter before authentication', () => {
     const expect = [
-      ['backend/routes/backup.js', /router\.post\('\/create', authenticateToken, requireAdmin, backupOperationLimiter,/],
-      ['backend/routes/backup.js', /router\.post\('\/verify', authenticateToken, requireAdmin, backupOperationLimiter, upload\.single/],
-      ['backend/routes/backup.js', /router\.post\('\/restore', authenticateToken, requireAdmin, backupOperationLimiter, upload\.single/],
-      ['backend/routes/sync.js', /router\.post\('\/reconcile-departments', authenticateToken, requireAdmin, adminOperationLimiter,/],
-      ['backend/routes/system.js', /router\.post\('\/offline-mode', authenticateToken, requireAdmin, adminOperationLimiter,/],
-      ['backend/server.js', /app\.post\("\/api\/voice\/generate", authenticateToken, voiceOperationLimiter,/],
-      ['backend/server.js', /app\.post\("\/api\/voice\/retry-announcement", authenticateToken, voiceOperationLimiter,/],
-      ['backend/server.js', /app\.delete\("\/api\/voice-queue\/clear", authenticateToken, requireAdmin, adminOperationLimiter,/],
-      ['backend/server.js', /app\.delete\("\/api\/queue\/clear\/:counterId", authenticateToken, requireAdmin, adminOperationLimiter,/],
-      ['backend/server.js', /app\.delete\("\/api\/queue\/clear-history", authenticateToken, requireAdmin, adminOperationLimiter,/],
-      ['backend/server.js', /app\.get\("\/api\/debug\/users", authenticateToken, requireAdmin, adminOperationLimiter,/],
-      ['backend/server.js', /app\.get\("\/api\/debug\/routes", authenticateToken, requireAdmin, adminOperationLimiter,/],
+      ['backend/routes/backup.js', /router\.post\('\/create', backupOperationLimiter, authenticateToken, requireAdmin,/],
+      ['backend/routes/backup.js', /router\.post\('\/verify', backupOperationLimiter, authenticateToken, requireAdmin, upload\.single/],
+      ['backend/routes/backup.js', /router\.post\('\/restore', backupOperationLimiter, authenticateToken, requireAdmin, upload\.single/],
+      ['backend/routes/sync.js', /router\.post\('\/reconcile-departments', adminOperationLimiter, authenticateToken, requireAdmin,/],
+      ['backend/routes/system.js', /router\.post\('\/offline-mode', adminOperationLimiter, authenticateToken, requireAdmin,/],
+      ['backend/server.js', /app\.post\("\/api\/voice\/generate", voiceOperationLimiter, authenticateToken,/],
+      ['backend/server.js', /app\.post\("\/api\/voice\/retry-announcement", voiceOperationLimiter, authenticateToken,/],
+      ['backend/server.js', /app\.delete\("\/api\/voice-queue\/clear", adminOperationLimiter, authenticateToken, requireAdmin,/],
+      ['backend/server.js', /app\.delete\("\/api\/queue\/clear\/:counterId", adminOperationLimiter, authenticateToken, requireAdmin,/],
+      ['backend/server.js', /app\.delete\("\/api\/queue\/clear-history", adminOperationLimiter, authenticateToken, requireAdmin,/],
+      ['backend/server.js', /app\.get\("\/api\/debug\/users", adminOperationLimiter, authenticateToken, requireAdmin,/],
+      ['backend/server.js', /app\.get\("\/api\/debug\/routes", adminOperationLimiter, authenticateToken, requireAdmin,/],
     ];
     for (const [file, re] of expect) {
       assert.ok(re.test(read(file)), `${file} missing limiter: ${re}`);

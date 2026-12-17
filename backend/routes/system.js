@@ -240,7 +240,7 @@ router.get('/network-info', async (req, res) => {
 });
 
 // POST /api/system/offline-mode - Verify and connect to authoritative Local PostgreSQL (Admin only)
-router.post('/offline-mode', authenticateToken, requireAdmin, adminOperationLimiter, async (req, res) => {
+router.post('/offline-mode', adminOperationLimiter, authenticateToken, requireAdmin, async (req, res) => {
   try {
     console.log('🔄 Request received to initialize / launch Local PostgreSQL mode');
     const localPgPool = require('../config/localPgPool');

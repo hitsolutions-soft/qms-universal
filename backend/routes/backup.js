@@ -97,7 +97,7 @@ router.get('/history', authenticateToken, requireAdmin, async (req, res) => {
   }
 });
 
-router.post('/create', authenticateToken, requireAdmin, backupOperationLimiter, async (req, res) => {
+router.post('/create', backupOperationLimiter, authenticateToken, requireAdmin, async (req, res) => {
   try {
     const result = await createAndVerifyPreResetBackup({
       dal,
@@ -115,7 +115,7 @@ router.post('/create', authenticateToken, requireAdmin, backupOperationLimiter, 
   }
 });
 
-router.post('/verify', authenticateToken, requireAdmin, backupOperationLimiter, upload.single('file'), async (req, res) => {
+router.post('/verify', backupOperationLimiter, authenticateToken, requireAdmin, upload.single('file'), async (req, res) => {
   let tempUploadPath = null;
   try {
     let filePath = null;
@@ -148,7 +148,7 @@ router.post('/verify', authenticateToken, requireAdmin, backupOperationLimiter, 
   }
 });
 
-router.post('/restore', authenticateToken, requireAdmin, backupOperationLimiter, upload.single('file'), async (req, res) => {
+router.post('/restore', backupOperationLimiter, authenticateToken, requireAdmin, upload.single('file'), async (req, res) => {
   let tempUploadPath = null;
   try {
     let filePath = null;
