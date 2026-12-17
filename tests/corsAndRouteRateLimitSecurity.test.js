@@ -144,6 +144,16 @@ function read(rel) {
     assert.deepStrictEqual([L.backupOperation.limit, L.backupOperation.windowMs], [10, 15 * 60 * 1000]);
     assert.deepStrictEqual([L.adminOperation.limit, L.adminOperation.windowMs], [30, 60 * 1000]);
     assert.deepStrictEqual([L.voiceOperation.limit, L.voiceOperation.windowMs], [600, 60 * 1000]);
+    assert.deepStrictEqual([L.healthCheck.limit, L.healthCheck.windowMs], [1200, 60 * 1000]);
+    assert.deepStrictEqual([L.printOperation.limit, L.printOperation.windowMs], [300, 60 * 1000]);
+    assert.deepStrictEqual([L.mediaStream.limit, L.mediaStream.windowMs], [1200, 60 * 1000]);
+  });
+
+  await test('R5: server.js imports the limiters before the first route that uses them', () => {
+    const src = read('backend/server.js');
+    const importAt = src.indexOf('require("./middleware/routeRateLimits")');
+    const firstUse = src.search(/app\.(get|post|put|patch|delete)\([^\n]*(healthCheck|printOperation|adminOperation|voiceOperation)Limiter/);
+    assert.ok(importAt >= 0 && firstUse > importAt, 'limiter import must precede the first route using it (const TDZ at startup)');
   });
 
   await test('R4: every code-scanning flagged route runs its limiter before authentication', () => {
@@ -160,6 +170,15 @@ function read(rel) {
       ['backend/server.js', /app\.delete\("\/api\/queue\/clear-history", adminOperationLimiter, authenticateToken, requireAdmin,/],
       ['backend/server.js', /app\.get\("\/api\/debug\/users", adminOperationLimiter, authenticateToken, requireAdmin,/],
       ['backend/server.js', /app\.get\("\/api\/debug\/routes", adminOperationLimiter, authenticateToken, requireAdmin,/],
+      ['backend/server.js', /app\.get\("\/api\/health", healthCheckLimiter, async/],
+      ['backend/server.js', /app\.post\("\/api\/print-ticket", printOperationLimiter, async/],
+      ['backend/server.js', /app\.post\("\/api\/print-jobs\/reserve", printOperationLimiter, async/],
+      ['backend/server.js', /app\.post\("\/api\/print-jobs\/:jobId\/complete", printOperationLimiter, async/],
+      ['backend/server.js', /app\.post\("\/api\/print-jobs\/:jobId\/reconcile", printOperationLimiter, async/],
+      ['backend/server.js', /app\.post\("\/api\/print-ticket\/reconcile", printOperationLimiter, async/],
+      ['backend/server.js', /app\.post\("\/api\/print-receipt-html", printOperationLimiter, async/],
+      ['backend/routes/media.js', /router\.get\('\/:id\/stream', mediaStreamLimiter, async/],
+      ['backend/routes/media.js', /router\.get\('\/stream\/:filename', mediaStreamLimiter, async/],
     ];
     for (const [file, re] of expect) {
       assert.ok(re.test(read(file)), `${file} missing limiter: ${re}`);
@@ -168,7 +187,8 @@ function read(rel) {
 
   // ------------------------------------------------- ReDoS (js/polynomial-redos)
   await test('D1: Head Office endpoint trailing-slash trim is linear-time and regex-free', () => {
-    const src = read('backend/services/headOfficeSyncPublisher.js');
+    // Normalise line endings: Windows CI checkouts use CRLF (core.autocrlf).
+    const src = read('backend/services/headOfficeSyncPublisher.js').replace(/\r\n/g, '\n');
     assert.ok(!/\.replace\(\/\\\/\+\$\/,/.test(src), 'headOfficeSyncPublisher.js must not trim with /\\/+$/');
     const fnSrc = src.match(/function trimTrailingSlashes\(value\) \{[\s\S]*?\n\}\n/);
     assert.ok(fnSrc, 'trimTrailingSlashes helper must exist');
@@ -179,6 +199,15 @@ function read(rel) {
     const started = Date.now();
     trim('/'.repeat(5000000) + 'x');
     assert.ok(Date.now() - started < 1000, 'must stay linear on adversarial input');
+  });
+
+  await test('H1: revoked-credential fingerprint is a keyed HMAC, not a plain hash of the API key', () => {
+    const src = read('backend/services/headOfficeSyncPublisher.js').replace(/\r\n/g, '\n');
+    const fn = src.match(/function credentialFingerprint\(apiKey\) \{[\s\S]*?\n\}/);
+    assert.ok(fn, 'credentialFingerprint must exist');
+    assert.ok(/createHmac\('sha256', CREDENTIAL_FINGERPRINT_KEY\)/.test(fn[0]), 'must use HMAC with the process key');
+    assert.ok(!/createHash\(/.test(fn[0]), 'must not hash the API key with a bare digest');
+    assert.ok(/const CREDENTIAL_FINGERPRINT_KEY = require\('crypto'\)\.randomBytes\(32\);/.test(src), 'key must be random per process');
   });
 
   console.log(`\n=== Results: ${passed} passed, ${failed} failed ===`);

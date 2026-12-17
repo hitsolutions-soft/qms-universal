@@ -1,4 +1,5 @@
 const express = require('express');
+const { mediaStreamLimiter } = require('../middleware/routeRateLimits');
 const router = express.Router();
 const multer = require('multer');
 const path = require('path');
@@ -410,7 +411,7 @@ const resolveVideoFilePath = (filename) => {
  * GET /api/media/:id/stream
  * HTTP Byte-Range video streaming endpoint by media ID.
  */
-router.get('/:id/stream', async (req, res) => {
+router.get('/:id/stream', mediaStreamLimiter, async (req, res) => {
   try {
     const mediaId = req.params.id;
     let cached = getCachedMediaStreamMeta(mediaId);
@@ -437,7 +438,7 @@ router.get('/:id/stream', async (req, res) => {
  * GET /api/media/stream/:filename
  * HTTP Byte-Range video streaming endpoint by filename directly.
  */
-router.get('/stream/:filename', async (req, res) => {
+router.get('/stream/:filename', mediaStreamLimiter, async (req, res) => {
   try {
     const filePath = resolveVideoFilePath(req.params.filename);
 

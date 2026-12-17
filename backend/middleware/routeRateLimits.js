@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Per-route rate limits for authenticated administrative and resource-heavy endpoints.
+ * Per-route rate limits for administrative, resource-heavy and frequently polled endpoints.
  *
  * The limiters run BEFORE authenticateToken, so token verification and the admin check are
  * themselves rate-limited (an unauthenticated flood cannot hammer authorization). At that point
@@ -44,6 +44,13 @@ const RATE_LIMITS = Object.freeze({
   backupOperation: Object.freeze({ name: 'backup/restore', windowMs: 15 * 60 * 1000, limit: 10 }),
   adminOperation: Object.freeze({ name: 'administrative', windowMs: 60 * 1000, limit: 30 }),
   voiceOperation: Object.freeze({ name: 'voice announcement', windowMs: 60 * 1000, limit: 600 }),
+  // Polled about once a second by db-error.html/Electron readiness checks; several windows on the
+  // server PC share 127.0.0.1, so allow 20 requests/second per IP.
+  healthCheck: Object.freeze({ name: 'health check', windowMs: 60 * 1000, limit: 1200 }),
+  // Ticket printing, print-job reserve/complete/reconcile and receipt rendering (5/second per IP).
+  printOperation: Object.freeze({ name: 'printing', windowMs: 60 * 1000, limit: 300 }),
+  // Video/audio playback issues many HTTP range requests per item; display screens share an IP.
+  mediaStream: Object.freeze({ name: 'media stream', windowMs: 60 * 1000, limit: 1200 }),
 });
 
 module.exports = {
@@ -53,4 +60,7 @@ module.exports = {
   backupOperationLimiter: createRouteLimiter(RATE_LIMITS.backupOperation),
   adminOperationLimiter: createRouteLimiter(RATE_LIMITS.adminOperation),
   voiceOperationLimiter: createRouteLimiter(RATE_LIMITS.voiceOperation),
+  healthCheckLimiter: createRouteLimiter(RATE_LIMITS.healthCheck),
+  printOperationLimiter: createRouteLimiter(RATE_LIMITS.printOperation),
+  mediaStreamLimiter: createRouteLimiter(RATE_LIMITS.mediaStream),
 };

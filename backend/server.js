@@ -413,6 +413,7 @@ let qmsDiscoveryAdvertiser = null;
 
 // Network IP binding: allow localhost plus configured and all detected active physical LAN addresses.
 const { createCorsPolicy } = require("./middleware/corsPolicy");
+const { adminOperationLimiter, voiceOperationLimiter, healthCheckLimiter, printOperationLimiter } = require("./middleware/routeRateLimits");
 const netInfo = getNetworkInterfacesInfo();
 const detectedIps = (netInfo.interfaces || []).map(i => i.address);
 const server_ip = process.env.SERVER_IP || getServerIP();
@@ -1324,7 +1325,7 @@ const dal = require("./config/dal");
 let _healthPublisherCache = { at: 0, value: null };
 
 // Health check route for Electron & monitoring
-app.get("/api/health", async (req, res) => {
+app.get("/api/health", healthCheckLimiter, async (req, res) => {
   let dbHealth = dbManager.getHealthReport();
   const migrationsReady = Boolean(startupMigrationState.ready);
   let liveProbe = null;
@@ -2195,7 +2196,6 @@ app.delete("/api/centralized/cleanup", async (req, res) => {
 
 // Note: All /api/auth routes are handled by routes/auth.js using local DAL
 const { authenticateToken, requireAdmin } = require("./middleware/auth");
-const { adminOperationLimiter, voiceOperationLimiter } = require("./middleware/routeRateLimits");
 
 // ✅ PRINTER DISCOVERY & ENUMERATION ENDPOINT (ADMIN PROTECTED)
 app.get("/api/printers", authenticateToken, requireAdmin, async (req, res) => {
@@ -2230,7 +2230,7 @@ app.post("/api/printers/confirm", authenticateToken, requireAdmin, async (req, r
 });
 
 // ✅ BRAND-INDEPENDENT SILENT TICKET PRINT ENDPOINT (STRICT AUTHORIZATION & AUTHORITATIVE SERVER RECORDS)
-app.post("/api/print-ticket", async (req, res) => {
+app.post("/api/print-ticket", printOperationLimiter, async (req, res) => {
   try {
     const {
       ticketId,
@@ -2892,7 +2892,7 @@ async function verifyActiveUserJwt(rawToken) {
 }
 
 // ✅ EXPLICIT PRINT RESERVATION (Must persist before invoking device printing)
-app.post("/api/print-jobs/reserve", async (req, res) => {
+app.post("/api/print-jobs/reserve", printOperationLimiter, async (req, res) => {
   try {
     const {
       ticketId,
@@ -2991,7 +2991,7 @@ app.post("/api/print-jobs/reserve", async (req, res) => {
 });
 
 // ✅ COMPLETE RECORDING (Records device outcome after reservation)
-app.post("/api/print-jobs/:jobId/complete", async (req, res) => {
+app.post("/api/print-jobs/:jobId/complete", printOperationLimiter, async (req, res) => {
   try {
     const { jobId } = req.params;
     const {
@@ -3125,7 +3125,7 @@ async function resolveAuthenticatedPrintActor(req, targetDispenserId, expectedTi
   return { actor };
 }
 
-app.post("/api/print-jobs/:jobId/reconcile", async (req, res) => {
+app.post("/api/print-jobs/:jobId/reconcile", printOperationLimiter, async (req, res) => {
   try {
     const { jobId } = req.params;
     const { action, status, error, code, operatorDecision, operatorNotes, checkSpooler } = req.body || {};
@@ -3173,7 +3173,7 @@ app.post("/api/print-jobs/:jobId/reconcile", async (req, res) => {
   }
 });
 
-app.post("/api/print-ticket/reconcile", async (req, res) => {
+app.post("/api/print-ticket/reconcile", printOperationLimiter, async (req, res) => {
   try {
     const { ticketId, ticketNumber, operatorDecision, operatorNotes } = req.body || {};
     if (!ticketId && !ticketNumber) {
@@ -3214,7 +3214,7 @@ app.post("/api/print-ticket/reconcile", async (req, res) => {
 
 // ✅ RECEIPT TEMPLATE LIST + ADMIN PREVIEW (no spooler — HTML only)
 // Receipt HTML for local/bridge printers (auth: admin JWT OR ticket printToken — no spooler)
-app.post("/api/print-receipt-html", async (req, res) => {
+app.post("/api/print-receipt-html", printOperationLimiter, async (req, res) => {
   try {
     const {
       ticketId,
