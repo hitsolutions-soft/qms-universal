@@ -12,6 +12,7 @@ const path = require('path');
 const multer = require('multer');
 const router = express.Router();
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
+const { backupOperationLimiter } = require('../middleware/routeRateLimits');
 const {
   createAndVerifyPreResetBackup,
   verifyBackupFile,
@@ -96,7 +97,7 @@ router.get('/history', authenticateToken, requireAdmin, async (req, res) => {
   }
 });
 
-router.post('/create', authenticateToken, requireAdmin, async (req, res) => {
+router.post('/create', authenticateToken, requireAdmin, backupOperationLimiter, async (req, res) => {
   try {
     const result = await createAndVerifyPreResetBackup({
       dal,
@@ -114,7 +115,7 @@ router.post('/create', authenticateToken, requireAdmin, async (req, res) => {
   }
 });
 
-router.post('/verify', authenticateToken, requireAdmin, upload.single('file'), async (req, res) => {
+router.post('/verify', authenticateToken, requireAdmin, backupOperationLimiter, upload.single('file'), async (req, res) => {
   let tempUploadPath = null;
   try {
     let filePath = null;
@@ -147,7 +148,7 @@ router.post('/verify', authenticateToken, requireAdmin, upload.single('file'), a
   }
 });
 
-router.post('/restore', authenticateToken, requireAdmin, upload.single('file'), async (req, res) => {
+router.post('/restore', authenticateToken, requireAdmin, backupOperationLimiter, upload.single('file'), async (req, res) => {
   let tempUploadPath = null;
   try {
     let filePath = null;

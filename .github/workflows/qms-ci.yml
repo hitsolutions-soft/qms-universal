@@ -40,6 +40,46 @@ jobs:
           npm ci --ignore-scripts
           Pop-Location
 
+      # The installer bundles PostgreSQL 15.19 in installer/postgresql/pgsql (gitignored: ~120 MB of
+      # binaries). Provision the identical EnterpriseDB build so the PostgreSQL-cluster suites
+      # (fresh install, upgrade, sync reliability, migration 047) run in CI instead of being skipped.
+      - name: Cache bundled PostgreSQL 15.19 runtime
+        uses: actions/cache@v4
+        with:
+          path: installer/postgresql/pgsql
+          key: pgsql-15.19-1-windows-x64-v1
+
+      - name: Provision and verify bundled PostgreSQL 15.19 runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dest = 'installer/postgresql/pgsql'
+          if (-not (Test-Path "$dest/bin/postgres.exe")) {
+            $zip = Join-Path $env:RUNNER_TEMP 'postgresql-15.19-1-windows-x64-binaries.zip'
+            Invoke-WebRequest -Uri 'https://get.enterprisedb.com/postgresql/postgresql-15.19-1-windows-x64-binaries.zip' -OutFile $zip
+            $extract = Join-Path $env:RUNNER_TEMP 'pgsql-extract'
+            New-Item -ItemType Directory -Force $extract | Out-Null
+            tar -xf $zip -C $extract pgsql/bin pgsql/lib pgsql/share
+            if ($LASTEXITCODE -ne 0) { throw "Extracting PostgreSQL archive failed (exit $LASTEXITCODE)" }
+            New-Item -ItemType Directory -Force $dest | Out-Null
+            foreach ($d in 'bin', 'lib', 'share') { Move-Item (Join-Path $extract "pgsql/$d") (Join-Path $dest $d) -Force }
+          }
+          # Always verify (also on cache hits): must be byte-identical to the binaries shipped in the installer.
+          $expected = [ordered]@{
+            'postgres.exe' = 'FE91F82DF9EF725C2CF72E735F0A97403171A18A3FD62DC8E121FC583B45E05F'
+            'initdb.exe'   = '1F8F40BA9A87368CF4F7DA779CC460B8EB138CC80D9D9AA70C8A0F82709CF6E9'
+            'pg_ctl.exe'   = '7838B5128EA2486F6488A9D9C1520FA64C36002A122021062C32779F824BCE24'
+            'pg_dump.exe'  = 'E6334170DA55B23BF07B04890507BABBC6C5023E390F1CE79660D3AC311D2504'
+            'psql.exe'     = 'BC53D6E3C9A167540A447F7BB2361374E221C7B215D1606A97B57E72B005015C'
+            'libpq.dll'    = '5965D1BCE2D567FCC04AAE55EC748AA4107CC5320AF13CB188FB0366EE17BA13'
+          }
+          foreach ($name in $expected.Keys) {
+            $actual = (Get-FileHash (Join-Path "$dest/bin" $name) -Algorithm SHA256).Hash
+            if ($actual -ne $expected[$name]) { throw "PostgreSQL runtime integrity check failed for ${name}: $actual" }
+          }
+          & "$dest/bin/postgres.exe" --version
+
       - name: Run QMS Universal regression tests (security, installer safety, sync isolation)
         shell: pwsh
         run: |
@@ -49,6 +89,7 @@ jobs:
             "tests/phase1bcSecurityAndDiscovery.test.js",
             "tests/supabaseEnvScrubbing.test.js",
             "tests/dbErrorUrlSecurity.test.js",
+            "tests/corsAndRouteRateLimitSecurity.test.js",
             "tests/m24dStageA1Security.test.js",
             "tests/qmsUniversalSyncReliability.test.js",
             "tests/m3UpdaterPackaging.test.js",

@@ -1,0 +1,170 @@
+/**
+ * Regression suite for PR #12 code-scanning findings:
+ *   - js/cors-misconfiguration-for-credentials (backend/server.js CORS middleware)
+ *   - js/missing-rate-limiting (authorized admin, backup and voice routes)
+ *
+ * Exercises the real middleware modules over HTTP and checks that server.js and the
+ * route files keep them wired in.
+ */
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const express = require(path.join(ROOT, 'backend', 'node_modules', 'express'));
+const { createCorsPolicy } = require(path.join(ROOT, 'backend', 'middleware', 'corsPolicy'));
+const rateLimits = require(path.join(ROOT, 'backend', 'middleware', 'routeRateLimits'));
+
+let passed = 0;
+let failed = 0;
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  PASS: ${name}`);
+  } catch (err) {
+    failed++;
+    console.log(`  FAIL: ${name}\n        ${err && err.stack ? err.stack.split('\n').slice(0, 3).join('\n        ') : err}`);
+  }
+}
+
+function listen(app) {
+  return new Promise((resolve) => {
+    const server = app.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+function request(server, { method = 'GET', path: p = '/', headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: server.address().port, method, path: p, headers }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function read(rel) {
+  return fs.readFileSync(path.join(ROOT, rel), 'utf8');
+}
+
+(async () => {
+  console.log('=== CORS credentials & route rate-limit security regression suite ===');
+
+  // ---------------------------------------------------------------- CORS
+  const policy = createCorsPolicy({ allowedHosts: ['localhost', '127.0.0.1', '10.20.30.40'] });
+  const corsApp = express();
+  corsApp.use(policy.httpCorsMiddleware);
+  corsApp.get('/api/health', (req, res) => res.json({ ok: true }));
+  const corsServer = await listen(corsApp);
+
+  await test('C1: "null" origin (Electron file:// db-error page) may read health, but never with credentials', async () => {
+    const r = await request(corsServer, { path: '/api/health', headers: { Origin: 'null' } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.headers['access-control-allow-origin'], 'null');
+    assert.strictEqual(r.headers['access-control-allow-credentials'], undefined, 'credentials must never be granted to an opaque origin');
+  });
+
+  await test('C2: LAN origin is allowed without credentials', async () => {
+    const r = await request(corsServer, { path: '/api/health', headers: { Origin: 'http://192.168.1.25:5000' } });
+    assert.strictEqual(r.headers['access-control-allow-origin'], 'http://192.168.1.25:5000');
+    assert.strictEqual(r.headers['access-control-allow-credentials'], undefined);
+    assert.strictEqual(r.headers.vary, 'Origin');
+  });
+
+  await test('C3: public internet origin gets no CORS grant; its preflight is refused', async () => {
+    const r = await request(corsServer, { path: '/api/health', headers: { Origin: 'https://evil.example.com' } });
+    assert.strictEqual(r.headers['access-control-allow-origin'], undefined);
+    assert.strictEqual(r.headers['access-control-allow-credentials'], undefined);
+    const pre = await request(corsServer, { method: 'OPTIONS', path: '/api/health', headers: { Origin: 'https://evil.example.com', 'Access-Control-Request-Method': 'POST' } });
+    assert.strictEqual(pre.status, 403);
+  });
+
+  await test('C4: non-http(s) schemes are rejected', async () => {
+    assert.strictEqual(policy.isAllowedCorsOrigin('javascript://192.168.1.2'), false);
+    assert.strictEqual(policy.isAllowedCorsOrigin('ftp://192.168.1.2'), false);
+  });
+
+  await test('C5: credentialed Socket.IO refuses opaque origins but accepts LAN and originless clients', async () => {
+    assert.strictEqual(policy.isAllowedSocketOrigin('null'), false);
+    assert.strictEqual(policy.isAllowedSocketOrigin('file:///C:/Program%20Files/HitzQMS/db-error.html'), false);
+    assert.strictEqual(policy.isAllowedSocketOrigin('https://evil.example.com'), false);
+    assert.strictEqual(policy.isAllowedSocketOrigin('http://10.20.30.40:5200'), true);
+    assert.strictEqual(policy.isAllowedSocketOrigin(undefined), true);
+  });
+
+  await test('C6: server.js uses the shared policy and never grants credentialed HTTP CORS', () => {
+    const server = read('backend/server.js');
+    assert.ok(/app\.use\(corsPolicy\.httpCorsMiddleware\)/.test(server), 'HTTP CORS middleware must come from middleware/corsPolicy.js');
+    assert.ok(/corsPolicy\.isAllowedSocketOrigin\(origin\)/.test(server), 'Socket.IO must use the socket origin check');
+    assert.ok(!/Access-Control-Allow-Credentials/i.test(server), 'server.js must not set Access-Control-Allow-Credentials');
+    assert.ok(!/Access-Control-Allow-Credentials['"]\s*,/i.test(read('backend/middleware/corsPolicy.js')), 'corsPolicy.js must not set Access-Control-Allow-Credentials');
+  });
+
+  corsServer.close();
+
+  // ---------------------------------------------------------- Rate limits
+  await test('R1: limiter returns 429 RATE_LIMITED past the limit, per authenticated user', async () => {
+    const app = express();
+    app.use((req, res, next) => { req.user = { id: req.headers['x-test-user'] }; next(); });
+    const limiter = rateLimits.createRouteLimiter({ name: 'test', windowMs: 60 * 1000, limit: 3 });
+    app.post('/admin-op', limiter, (req, res) => res.json({ ok: true }));
+    const srv = await listen(app);
+    try {
+      for (let i = 0; i < 3; i++) {
+        const ok = await request(srv, { method: 'POST', path: '/admin-op', headers: { 'x-test-user': 'admin-a' } });
+        assert.strictEqual(ok.status, 200, `request ${i + 1} should pass`);
+      }
+      const limited = await request(srv, { method: 'POST', path: '/admin-op', headers: { 'x-test-user': 'admin-a' } });
+      assert.strictEqual(limited.status, 429);
+      assert.strictEqual(JSON.parse(limited.body).code, 'RATE_LIMITED');
+      assert.ok(limited.headers.ratelimit || limited.headers['ratelimit-policy'], 'standard RateLimit headers expected');
+      const other = await request(srv, { method: 'POST', path: '/admin-op', headers: { 'x-test-user': 'admin-b' } });
+      assert.strictEqual(other.status, 200, 'another user (another counter PC) has its own bucket');
+    } finally {
+      srv.close();
+    }
+  });
+
+  await test('R2: unauthenticated callers are keyed by IP', () => {
+    const key = rateLimits.rateLimitKey({ ip: '192.168.1.40', socket: {} });
+    assert.ok(key.startsWith('ip:') && key.includes('192.168.1.40'), key);
+    assert.strictEqual(rateLimits.rateLimitKey({ user: { id: 7 }, ip: '1.2.3.4' }), 'user:7');
+  });
+
+  await test('R3: production limits stay above legitimate use and below abuse', () => {
+    const L = rateLimits.RATE_LIMITS;
+    assert.deepStrictEqual([L.backupOperation.limit, L.backupOperation.windowMs], [10, 15 * 60 * 1000]);
+    assert.deepStrictEqual([L.adminOperation.limit, L.adminOperation.windowMs], [30, 60 * 1000]);
+    assert.deepStrictEqual([L.voiceOperation.limit, L.voiceOperation.windowMs], [240, 60 * 1000]);
+  });
+
+  await test('R4: every code-scanning flagged route keeps its limiter after authentication', () => {
+    const expect = [
+      ['backend/routes/backup.js', /router\.post\('\/create', authenticateToken, requireAdmin, backupOperationLimiter,/],
+      ['backend/routes/backup.js', /router\.post\('\/verify', authenticateToken, requireAdmin, backupOperationLimiter, upload\.single/],
+      ['backend/routes/backup.js', /router\.post\('\/restore', authenticateToken, requireAdmin, backupOperationLimiter, upload\.single/],
+      ['backend/routes/sync.js', /router\.post\('\/reconcile-departments', authenticateToken, requireAdmin, adminOperationLimiter,/],
+      ['backend/routes/system.js', /router\.post\('\/offline-mode', authenticateToken, requireAdmin, adminOperationLimiter,/],
+      ['backend/server.js', /app\.post\("\/api\/voice\/generate", authenticateToken, voiceOperationLimiter,/],
+      ['backend/server.js', /app\.post\("\/api\/voice\/retry-announcement", authenticateToken, voiceOperationLimiter,/],
+      ['backend/server.js', /app\.delete\("\/api\/voice-queue\/clear", authenticateToken, requireAdmin, adminOperationLimiter,/],
+      ['backend/server.js', /app\.delete\("\/api\/queue\/clear\/:counterId", authenticateToken, requireAdmin, adminOperationLimiter,/],
+      ['backend/server.js', /app\.delete\("\/api\/queue\/clear-history", authenticateToken, requireAdmin, adminOperationLimiter,/],
+      ['backend/server.js', /app\.get\("\/api\/debug\/users", authenticateToken, requireAdmin, adminOperationLimiter,/],
+      ['backend/server.js', /app\.get\("\/api\/debug\/routes", authenticateToken, requireAdmin, adminOperationLimiter,/],
+    ];
+    for (const [file, re] of expect) {
+      assert.ok(re.test(read(file)), `${file} missing limiter: ${re}`);
+    }
+  });
+
+  console.log(`\n=== Results: ${passed} passed, ${failed} failed ===`);
+  process.exit(failed === 0 ? 0 : 1);
+})();

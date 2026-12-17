@@ -30,6 +30,7 @@
     "escpos-usb": "^3.0.0-alpha.4",
     "exceljs": "^4.4.0",
     "express": "^4.21.2",
+    "express-rate-limit": "8.7.6",
     "fast-csv": "^4.3.6",
     "fs-extra": "^11.1.1",
     "jsonwebtoken": "^9.0.2",

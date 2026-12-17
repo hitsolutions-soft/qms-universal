@@ -393,7 +393,9 @@ function startMockServer(handler) {
     assert.ok(!orchestratorSrc.includes('BUILTIN\\Users:(M)'), 'qms-runtime.json must not grant Modify to BUILTIN\\Users');
 
     const serverSrc = fs.readFileSync(path.join(ROOT, 'backend', 'server.js'), 'utf8');
-    assert.ok(serverSrc.includes('function isAllowedCorsOrigin'), 'server.js must enforce local/LAN CORS allowlist');
+    const corsPolicySrc = fs.readFileSync(path.join(ROOT, 'backend', 'middleware', 'corsPolicy.js'), 'utf8');
+    assert.ok(corsPolicySrc.includes('function isAllowedCorsOrigin'), 'corsPolicy.js must enforce local/LAN CORS allowlist');
+    assert.ok(serverSrc.includes('app.use(corsPolicy.httpCorsMiddleware)') && serverSrc.includes('createCorsPolicy('), 'server.js must enforce the local/LAN CORS allowlist from corsPolicy.js');
     assert.ok(serverSrc.includes('app.get("/api/debug/users", authenticateToken, requireAdmin'), '/api/debug/users must require admin auth');
     assert.ok(serverSrc.includes('app.delete("/api/voice-queue/clear", authenticateToken, requireAdmin'), '/api/voice-queue/clear must require admin auth');
     assert.ok(serverSrc.includes('app.delete("/api/queue/clear/:counterId", authenticateToken, requireAdmin'), '/api/queue/clear/:counterId must require admin auth');

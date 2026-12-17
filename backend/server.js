@@ -412,6 +412,7 @@ const qmsBranchKey = resolveBranchKey();
 let qmsDiscoveryAdvertiser = null;
 
 // Network IP binding: allow localhost plus configured and all detected active physical LAN addresses.
+const { createCorsPolicy } = require("./middleware/corsPolicy");
 const netInfo = getNetworkInterfacesInfo();
 const detectedIps = (netInfo.interfaces || []).map(i => i.address);
 const server_ip = process.env.SERVER_IP || getServerIP();
@@ -428,56 +429,18 @@ const allowedOrigins = allowedHosts.flatMap((host) =>
   allowedPorts.map((port) => `http://${host}${port}`)
 );
 
-const extraConfiguredCorsOrigins = new Set(
-  String(process.env.CORS_ALLOWED_ORIGINS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-);
-
-function isPrivateOrLocalHostname(rawHost) {
-  if (!rawHost || typeof rawHost !== 'string') return false;
-  const host = rawHost.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
-  if (allowedHosts.some((h) => String(h).toLowerCase() === host)) return true;
-  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  const m172 = host.match(/^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
-  if (m172) {
-    const oct = Number(m172[1]);
-    if (oct >= 16 && oct <= 31) return true;
-  }
-  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
-  if (host.endsWith('.local') || host.endsWith('.lan')) return true;
-  return false;
-}
-
-function isAllowedCorsOrigin(origin, reqHostHeader = '') {
-  if (!origin) return true; // Non-browser / same-origin requests without Origin header
-  const trimmed = String(origin).trim();
-  if (trimmed === 'null' || trimmed.startsWith('file://')) {
-    return true; // Local Electron file:// renderer
-  }
-  if (extraConfiguredCorsOrigins.has(trimmed)) return true;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    if (reqHostHeader) {
-      const reqHostOnly = String(reqHostHeader).split(':')[0].toLowerCase();
-      if (reqHostOnly && parsed.hostname.toLowerCase() === reqHostOnly) {
-        return true;
-      }
-    }
-    return isPrivateOrLocalHostname(parsed.hostname);
-  } catch (_) {
-    return false;
-  }
-}
+// Local/LAN CORS policy (see middleware/corsPolicy.js): the HTTP API never grants credentials,
+// and credentialed Socket.IO connections refuse opaque ("null" / file://) origins.
+const corsPolicy = createCorsPolicy({
+  allowedHosts,
+  extraAllowedOrigins: String(process.env.CORS_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
+});
+const { isAllowedCorsOrigin } = corsPolicy;
 
 const io = socketIo(server, {
   cors: {
     origin: function (origin, callback) {
-      if (isAllowedCorsOrigin(origin)) {
+      if (corsPolicy.isAllowedSocketOrigin(origin)) {
         return callback(null, true);
       }
       return callback(new Error('CORS origin not allowed'), false);
@@ -1263,34 +1226,8 @@ const handleShutdown = (signal, options = {}) => {
 process.on("SIGINT", () => handleShutdown("SIGINT"));
 process.on("SIGTERM", () => handleShutdown("SIGTERM"));
 
-// Middleware - Strict local/LAN CORS allowlisting (no credentialed wildcard reflection)
-app.use((req, res, next) => {
-  try {
-    const originHeader = req.headers.origin;
-    const hostHeader = req.headers.host || '';
-
-    if (originHeader) {
-      if (!isAllowedCorsOrigin(originHeader, hostHeader)) {
-        if (req.method === 'OPTIONS') {
-          return res.status(403).json({ success: false, error: 'Origin not allowed by CORS policy' });
-        }
-        return next();
-      }
-      res.setHeader('Access-Control-Allow-Origin', originHeader);
-      res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With,x-access-token,x-auth-token,X-Request-Timestamp,X-Setup-Token');
-      res.setHeader('Access-Control-Allow-Credentials', 'true');
-    }
-
-    if (req.method === 'OPTIONS') {
-      return res.sendStatus(200);
-    }
-    return next();
-  } catch (e) {
-    return res.status(500).send('CORS middleware error');
-  }
-});
+// Middleware - Strict local/LAN CORS allowlisting (never credentialed; see middleware/corsPolicy.js)
+app.use(corsPolicy.httpCorsMiddleware);
 
 // Strict security: Block direct access to sensitive system, source, and environment files
 app.use((req, res, next) => {
@@ -2258,6 +2195,7 @@ app.delete("/api/centralized/cleanup", async (req, res) => {
 
 // Note: All /api/auth routes are handled by routes/auth.js using local DAL
 const { authenticateToken, requireAdmin } = require("./middleware/auth");
+const { adminOperationLimiter, voiceOperationLimiter } = require("./middleware/routeRateLimits");
 
 // ✅ PRINTER DISCOVERY & ENUMERATION ENDPOINT (ADMIN PROTECTED)
 app.get("/api/printers", authenticateToken, requireAdmin, async (req, res) => {
@@ -4033,7 +3971,7 @@ app.get(
   createVoiceStatusHandler(centralizedVoiceSystem)
 );
 
-app.post("/api/voice/generate", authenticateToken, async (req, res) => {
+app.post("/api/voice/generate", authenticateToken, voiceOperationLimiter, async (req, res) => {
   try {
     const { ticket, counter, isRecall = false } = req.body;
 
@@ -4083,7 +4021,7 @@ app.post("/api/voice/generate", authenticateToken, async (req, res) => {
  * Retry announcement delivery only (no ticket call / no queue advance).
  * Safe after voice-queue-overload or broadcast failure for the same logical call.
  */
-app.post("/api/voice/retry-announcement", authenticateToken, async (req, res) => {
+app.post("/api/voice/retry-announcement", authenticateToken, voiceOperationLimiter, async (req, res) => {
   try {
     if (
       !centralizedVoiceSystem ||
@@ -4178,7 +4116,7 @@ app.get("/api/voice-queue/status", (req, res) => {
   }
 });
 
-app.delete("/api/voice-queue/clear", authenticateToken, requireAdmin, (req, res) => {
+app.delete("/api/voice-queue/clear", authenticateToken, requireAdmin, adminOperationLimiter, (req, res) => {
   try {
     const cleared = centralizedVoiceSystem.clearVoiceQueue();
     res.json({
@@ -4239,7 +4177,7 @@ app.get("/api/queue/status/:counterId?", (req, res) => {
   }
 });
 
-app.delete("/api/queue/clear/:counterId", authenticateToken, requireAdmin, (req, res) => {
+app.delete("/api/queue/clear/:counterId", authenticateToken, requireAdmin, adminOperationLimiter, (req, res) => {
   try {
     const { counterId } = req.params;
     const cleared = ultraFastQueueSystem.clearCounterQueue(counterId);
@@ -4253,7 +4191,7 @@ app.delete("/api/queue/clear/:counterId", authenticateToken, requireAdmin, (req,
   }
 });
 
-app.delete("/api/queue/clear-history", authenticateToken, requireAdmin, (req, res) => {
+app.delete("/api/queue/clear-history", authenticateToken, requireAdmin, adminOperationLimiter, (req, res) => {
   try {
     const cleared = ultraFastQueueSystem.clearCallHistory();
     res.json({
@@ -4275,7 +4213,7 @@ app.get("/api/auth/test", (req, res) => {
 });
 
 // Debug routes (strictly admin-authenticated; disabled in production unless QMS_ENABLE_DEBUG_ROUTES=1)
-app.get("/api/debug/users", authenticateToken, requireAdmin, async (req, res) => {
+app.get("/api/debug/users", authenticateToken, requireAdmin, adminOperationLimiter, async (req, res) => {
   if (process.env.NODE_ENV === "production" && process.env.QMS_ENABLE_DEBUG_ROUTES !== "1") {
     return res.status(404).json({ success: false, error: "Not found" });
   }
@@ -4295,7 +4233,7 @@ app.get("/api/debug/users", authenticateToken, requireAdmin, async (req, res) =>
 });
 
 // Debug route to see all available routes (strictly admin-authenticated)
-app.get("/api/debug/routes", authenticateToken, requireAdmin, (req, res) => {
+app.get("/api/debug/routes", authenticateToken, requireAdmin, adminOperationLimiter, (req, res) => {
   if (process.env.NODE_ENV === "production" && process.env.QMS_ENABLE_DEBUG_ROUTES !== "1") {
     return res.status(404).json({ success: false, error: "Not found" });
   }

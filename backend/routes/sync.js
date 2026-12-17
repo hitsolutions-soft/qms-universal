@@ -12,6 +12,7 @@ const headOfficeWorker = require('../services/headOfficeWorker');
 const dal = require('../config/dal');
 const branchVault = require('../services/branchVault');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
+const { adminOperationLimiter } = require('../middleware/routeRateLimits');
 const {
   validateHeadOfficeUrl,
   resolveAndValidateHost,
@@ -2520,7 +2521,7 @@ router.post('/always-on', authenticateToken, requireAdmin, async (req, res) => {
  * Controlled, idempotent admin trigger to reconcile existing local departments
  * into Head Office synchronization using original department UUIDs & department_name.
  */
-router.post('/reconcile-departments', authenticateToken, requireAdmin, async (req, res) => {
+router.post('/reconcile-departments', authenticateToken, requireAdmin, adminOperationLimiter, async (req, res) => {
   try {
     if (!headOfficeSyncPublisher.isConfigured()) {
       return res.status(400).json({
