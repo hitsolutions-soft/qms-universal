@@ -85,6 +85,34 @@ jobs:
           if ($ver -notmatch '^15\.19') { throw "Expected PostgreSQL 15.19, found $ver" }
           & "$dest/bin/postgres.exe" --version
 
+      # TEMPORARY diagnostic (removed with the fix): why does powershell.exe 5.1 time out under the
+      # minimal cold-boot environment on this runner? Never fails the job.
+      - name: Diagnose Windows PowerShell under minimal environment
+        continue-on-error: true
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          @'
+          const { execFileSync } = require('child_process');
+          const ps = process.env.SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+          const script = "Add-Type -AssemblyName System.Security; $null = [Console]::In.ReadToEnd() | ConvertFrom-Json; [System.Security.Cryptography.ProtectedData]::Protect([byte[]](1,2,3), $null, 'CurrentUser').Length";
+          const minimal = { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, TEMP: process.env.TEMP, TMP: process.env.TMP, USERNAME: process.env.USERNAME, USERPROFILE: process.env.USERPROFILE, APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA };
+          const pinned = { PSModulePath: process.env.ProgramFiles + '\\WindowsPowerShell\\Modules;' + process.env.SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\Modules' };
+          const extras = ['windir','ProgramData','ProgramFiles','ProgramFiles(x86)','CommonProgramFiles','SystemDrive','ComSpec','PATHEXT','COMPUTERNAME','USERDOMAIN','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','ALLUSERSPROFILE','PUBLIC','HOMEDRIVE','HOMEPATH','OS'];
+          function run(label, env, cmd) {
+            const t = Date.now();
+            try { const out = execFileSync(ps, ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-Command', cmd || script], { env, input: '{"a":1}', encoding: 'utf8', timeout: 45000, windowsHide: true }); console.log('DIAG', label, 'ok', Date.now() - t, 'ms', out.trim()); }
+            catch (e) { console.log('DIAG', label, 'FAIL', Date.now() - t, 'ms', e.code || '', String(e.stderr || e.message).split('\n')[0].slice(0, 160)); }
+          }
+          run('full-env', { ...process.env, ...pinned });
+          run('minimal', minimal);
+          run('minimal-echo-only', minimal, 'Write-Output 1');
+          run('minimal+pinned', { ...minimal, ...pinned });
+          const allExtras = {}; for (const k of extras) if (process.env[k] !== undefined) allExtras[k] = process.env[k];
+          run('minimal+pinned+all-system-vars', { ...minimal, ...pinned, ...allExtras });
+          for (const k of extras) if (process.env[k] !== undefined) run('minimal+pinned+' + k, { ...minimal, ...pinned, [k]: process.env[k] });
+          '@ | Set-Content -Path ps-diag.js -Encoding utf8
+          node ps-diag.js
       - name: Run QMS Universal regression tests (security, installer safety, sync isolation)
         shell: pwsh
         run: |
