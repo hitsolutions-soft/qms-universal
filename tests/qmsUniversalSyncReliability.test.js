@@ -56,6 +56,14 @@ const PG_CTL_EXE = path.join(PG_BIN_DIR, 'pg_ctl.exe');
 const MIGRATIONS_DIR = path.join(ROOT, 'backend', 'db', 'migrations');
 const PS_EXE = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
+// Machine-level variables a real Windows service inherits that the cold-boot scenarios must keep.
+// PSModuleAnalysisCachePath (set machine-wide on CI runner images) points Windows PowerShell 5.1 at a
+// prebuilt module cache; without it every powershell.exe start re-scans modules (~17 s on the runner)
+// and the backend's DPAPI calls time out. It does not affect QMS configuration.
+const MACHINE_ENV_PASSTHROUGH = process.env.PSModuleAnalysisCachePath
+  ? { PSModuleAnalysisCachePath: process.env.PSModuleAnalysisCachePath }
+  : {};
+
 let passed = 0;
 let failed = 0;
 const results = [];
@@ -1042,6 +1050,7 @@ async function main() {
 
       // Spawn REAL backend/server.js WITHOUT QMS_DISABLE_CLOUD_SYNC in OS env!
       const childEnv = {
+        ...MACHINE_ENV_PASSTHROUGH,
         SystemRoot: process.env.SystemRoot,
         PATH: process.env.PATH,
         TEMP: process.env.TEMP,
@@ -1099,6 +1108,7 @@ async function main() {
       // 7a: Explicit QMS_DISABLE_CLOUD_SYNC=1 in OS env overrides .env=0 -> publisher MUST NOT start
       const portPaused = await getFreePort();
       const procPaused = spawnBackendProcess({
+        ...MACHINE_ENV_PASSTHROUGH,
         SystemRoot: process.env.SystemRoot,
         PATH: process.env.PATH,
         TEMP: process.env.TEMP,
@@ -1144,6 +1154,7 @@ async function main() {
       fs.writeFileSync(path.join(uncfgRuntime, 'credentials.json'), JSON.stringify(coldCluster.appCfg, null, 2), 'utf8');
       const portUncfg = await getFreePort();
       const procUncfg = spawnBackendProcess({
+        ...MACHINE_ENV_PASSTHROUGH,
         SystemRoot: process.env.SystemRoot,
         PATH: process.env.PATH,
         TEMP: process.env.TEMP,
@@ -1196,6 +1207,7 @@ async function main() {
       const rebootPort = await getFreePort();
       const hbBeforeReboot = gateway.state.heartbeats.length;
       const procReboot = spawnBackendProcess({
+        ...MACHINE_ENV_PASSTHROUGH,
         SystemRoot: process.env.SystemRoot,
         PATH: process.env.PATH,
         TEMP: process.env.TEMP,
