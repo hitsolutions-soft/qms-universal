@@ -149,6 +149,18 @@ const DispenserManagement = () => {
   const [receiptPreviewHtml, setReceiptPreviewHtml] = useState(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
 
+  // QR printing on/off for ticket receipts (null = still loading)
+  const [qrPrintingEnabled, setQrPrintingEnabled] = useState(null);
+  const [qrPrintingSaving, setQrPrintingSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    apiService.get('/receipt-templates/qr-printing')
+      .then((res) => { if (active && res && res.success) setQrPrintingEnabled(res.enabled !== false); })
+      .catch(() => { if (active) setQrPrintingEnabled(true); });
+    return () => { active = false; };
+  }, []);
+
   const showToast = useCallback((message, type = 'info', title = null) => {
     setToast({ message, type, title });
     const timer = setTimeout(() => setToast(null), 4000);
@@ -1101,8 +1113,35 @@ const DispenserManagement = () => {
       )}
 
       {/* 1. Page Header (Left-aligned 26px heading, 13px subtitle) */}
-      <div className="disp-header-section">
+      <div className="disp-header-section disp-header-with-actions">
         <h1 className="disp-page-heading">Ticket Dispensers</h1>
+        <button
+          type="button"
+          className={`disp-qr-toggle ${qrPrintingEnabled === false ? 'off' : 'on'}`}
+          disabled={qrPrintingEnabled === null || qrPrintingSaving}
+          aria-pressed={qrPrintingEnabled !== false}
+          title="Turn the QR code on printed tickets on or off"
+          onClick={async () => {
+            const next = !(qrPrintingEnabled !== false);
+            setQrPrintingSaving(true);
+            try {
+              const res = await apiService.put('/receipt-templates/qr-printing', { enabled: next });
+              if (res && res.success) {
+                setQrPrintingEnabled(res.enabled !== false);
+                showToast(next ? 'QR code will be printed on new tickets.' : 'QR code will not be printed on new tickets.', 'success', `QR Printing ${next ? 'ON' : 'OFF'}`);
+              } else {
+                showToast(res?.error || 'Could not change QR printing.', 'error');
+              }
+            } catch (err) {
+              showToast(err.message || 'Could not change QR printing.', 'error');
+            } finally {
+              setQrPrintingSaving(false);
+            }
+          }}
+        >
+          <QrCode size={16} />
+          <span>QR Printing: {qrPrintingEnabled === null ? '…' : (qrPrintingEnabled ? 'ON' : 'OFF')}</span>
+        </button>
       </div>
 
       {/* 2. Four Compact Summary Cards (One Row) */}

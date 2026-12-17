@@ -3425,6 +3425,41 @@ app.get("/api/receipt-templates/settings", authenticateToken, requireAdmin, asyn
   }
 });
 
+// QR printing on/off switch for ticket receipts (Ticket Dispensers page).
+// Stored as dispenser_settings.qrPrintingEnabled (default ON); also mirrored to the
+// Receipt Settings "Print QR Code" checkbox so both screens agree.
+app.get("/api/receipt-templates/qr-printing", authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const settings = await dal.getSystemSettings();
+    const rawDispenser = settings?.dispenser_settings || settings?.dispenserSettings || {};
+    res.json({ success: true, enabled: rawDispenser.qrPrintingEnabled !== false });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.put("/api/receipt-templates/qr-printing", authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    if (typeof req.body?.enabled !== 'boolean') {
+      return res.status(400).json({ success: false, error: 'enabled must be true or false' });
+    }
+    const enabled = req.body.enabled;
+    const currentSettings = await dal.getSystemSettings();
+    const currentDispenser = currentSettings?.dispenser_settings || currentSettings?.dispenserSettings || {};
+    const updatedDispenser = { ...currentDispenser, qrPrintingEnabled: enabled };
+    if (currentDispenser.receiptCustomization && typeof currentDispenser.receiptCustomization === 'object') {
+      updatedDispenser.receiptCustomization = { ...currentDispenser.receiptCustomization, showQrTracking: enabled };
+    }
+    const updatedSettings = await dal.upsertSystemSettings({ dispenser_settings: updatedDispenser });
+    if (io) {
+      io.emit('settings-updated', updatedSettings);
+    }
+    res.json({ success: true, enabled });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 app.put("/api/receipt-templates/settings", authenticateToken, requireAdmin, async (req, res) => {
   try {
     const validatedCustomization = validateReceiptCustomization(req.body);

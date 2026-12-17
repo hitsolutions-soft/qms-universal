@@ -196,14 +196,17 @@ router.post('/generate', ticketGenerateLock(), async (req, res) => {
       const branchVault = require('../services/branchVault');
       const sysSettings = await dal.getSystemSettings().catch(() => null);
       const fbCfg = sysSettings?.feedbackSettings || sysSettings?.feedback_settings || {};
-      let candidateBase = (
+      const dispCfg = sysSettings?.dispenser_settings || sysSettings?.dispenserSettings || {};
+      // QR printing switched OFF on the Ticket Dispensers page: no QR link, so no QR on the receipt.
+      const qrPrintingEnabled = dispCfg.qrPrintingEnabled !== false;
+      let candidateBase = !qrPrintingEnabled ? '' : (
         (typeof fbCfg.publicBaseUrl === 'string' && fbCfg.publicBaseUrl.trim()) ||
         (typeof process.env.PUBLIC_FEEDBACK_URL === 'string' && process.env.PUBLIC_FEEDBACK_URL.trim()) ||
         (typeof process.env.PUBLIC_TRACKING_URL === 'string' && process.env.PUBLIC_TRACKING_URL.trim()) ||
         (typeof process.env.HEAD_OFFICE_PORTAL_URL === 'string' && process.env.HEAD_OFFICE_PORTAL_URL.trim()) ||
         ''
       );
-      if (!candidateBase) {
+      if (!candidateBase && qrPrintingEnabled) {
         // Non-blocking memory-only vault lookup first (never spawn PowerShell on ticket hot path).
         // Prefer the separate Public Services site advertised by the Head Office Portal;
         // fall back to the Portal URL, which redirects public QR routes to it.
