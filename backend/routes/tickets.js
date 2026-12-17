@@ -207,16 +207,24 @@ router.post('/generate', ticketGenerateLock(), async (req, res) => {
         // Non-blocking memory-only vault lookup first (never spawn PowerShell on ticket hot path).
         // Prefer the separate Public Services site advertised by the Head Office Portal;
         // fall back to the Portal URL, which redirects public QR routes to it.
-        let hoPortalFallback =
-          (typeof branchVault.getCachedPublicTrackingBaseUrl === 'function' ? branchVault.getCachedPublicTrackingBaseUrl() : '') ||
-          (typeof branchVault.getCachedPortalUrl === 'function' ? branchVault.getCachedPortalUrl() : '') ||
-          '';
-        if (!hoPortalFallback) {
+        let hoPortalUrl = (typeof branchVault.getCachedPortalUrl === 'function' ? branchVault.getCachedPortalUrl() : '') || '';
+        if (!hoPortalUrl) {
           try {
             const hoCfg = await dal.getHeadOfficeConfig();
-            hoPortalFallback = hoCfg?.portalUrl || hoCfg?.serviceUrl || '';
+            hoPortalUrl = hoCfg?.portalUrl || hoCfg?.serviceUrl || '';
           } catch (_) {}
         }
+        // Current address from the Portal's discovery document (background-refreshed, in memory),
+        // then the address stored at activation, then the Portal itself.
+        let discoveredPublicBase = null;
+        try {
+          discoveredPublicBase = require('../services/publicTrackingBase').getDiscoveredPublicTrackingBase(hoPortalUrl);
+        } catch (_) {}
+        const hoPortalFallback =
+          discoveredPublicBase ||
+          (typeof branchVault.getCachedPublicTrackingBaseUrl === 'function' ? branchVault.getCachedPublicTrackingBaseUrl() : '') ||
+          hoPortalUrl ||
+          '';
         candidateBase = typeof hoPortalFallback === 'string' ? hoPortalFallback.trim() : '';
       }
       if (candidateBase) {
