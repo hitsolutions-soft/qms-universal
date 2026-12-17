@@ -18,6 +18,12 @@ const {
  * before the Phase 3A online-safe redesign).
  */
 const COMPATIBLE_LEGACY_CHECKSUMS = Object.freeze({
+  // Earlier v1 (HitzQMS-IBCC-Peshawar 1.0.x) revision of the seed migration, found applied on a real
+  // v1 Main Server database (2026-09-19). Seed data only (roles, default hospital, settings); every
+  // later migration is identical, so the applied database is schema-compatible with the current file.
+  '005_seed_data.sql': Object.freeze([
+    '77441aa37fd0bd1146aecf5142cc4f76'
+  ]),
   [SYNC_OUTBOX_SEQUENCE_MIGRATION]: Object.freeze([
     '678c56f344b927c03d58c07b5830a954', // Revision 1 (LF)
     '152aca3498306f483fe1b56854eb47bb'  // Revision 1 (CRLF)

@@ -17,7 +17,11 @@
 param(
   [string]$RuntimeJsonPath = 'C:\ProgramData\HitzQMS\qms-runtime.json',
   [string]$ProgramDataDir = 'C:\ProgramData\HitzQMS',
-  [string]$InstallerVersion = '2.0.1',
+  [string]$InstallerVersion = '2.0.3',
+  # Optional local UI role preset ("Main Server + Dispenser" passes dispenser). Empty keeps
+  # the previous behaviour: the role is chosen on first launch.
+  [ValidateSet('', 'dispenser', 'counter', 'reception', 'waiting', 'department')]
+  [string]$DeviceRole = '',
   [switch]$Force
 )
 
@@ -102,7 +106,12 @@ try {
   if (-not $map.ContainsKey('role') -or [string]::IsNullOrWhiteSpace([string]$map['role'])) {
     $map['role'] = 'server'
   }
-  # Do not force deviceRole here — wizard selects dispenser/counter/etc.
+  # Without -DeviceRole the wizard selects dispenser/counter/etc. With it, the role is preset
+  # (the first-launch wizard still lets the operator review it).
+  if ($DeviceRole) {
+    $map['deviceRole'] = $DeviceRole
+    $map['presetDeviceRole'] = $DeviceRole
+  }
   if (-not $map.ContainsKey('serverHost') -or [string]::IsNullOrWhiteSpace([string]$map['serverHost'])) {
     $map['serverHost'] = '127.0.0.1'
   }
@@ -131,6 +140,9 @@ try {
   [System.IO.File]::WriteAllText($modeFile, 'server', $utf8)
   Write-Log 'Confirmed installation-mode.txt = server'
 
+  if ($DeviceRole) {
+    Write-Log ("Local UI role preset: {0} (connects via http://127.0.0.1:{1}; other devices use this PC's LAN IP)" -f $DeviceRole, $portNum)
+  }
   Write-Log 'SUCCESS: Combined Main Server + Local Workstation enabled (single PG/Express).'
   exit 0
 } catch {

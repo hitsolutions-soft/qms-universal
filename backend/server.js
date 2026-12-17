@@ -85,6 +85,12 @@ if (process.env.NODE_ENV === 'test') {
   const isLahoreDevBoot = process.env.QMS_DEV === '1' || process.env.QMS_LAHORE_DEV === '1';
   const isPeshawarDevBoot = !isLahoreDevBoot && process.env.QMS_PESHAWAR_DEV === '1';
   const isIsolatedDevBoot = isLahoreDevBoot || isPeshawarDevBoot;
+  // In isolated development, Electron forwards the persisted runtime .env value of
+  // QMS_DISABLE_CLOUD_SYNC to this process. That is a mutable setting, not the immutable
+  // Windows/OS kill-switch, so registering with Head Office may enable synchronization.
+  if (isLahoreDevBoot && process.env.QMS_DISABLE_CLOUD_SYNC_SOURCE === 'runtime-env') {
+    startupOsDisableCloudSync = undefined;
+  }
   const envCandidates = isIsolatedDevBoot
     ? [
       process.env.DOTENV_CONFIG_PATH,
@@ -94,7 +100,8 @@ if (process.env.NODE_ENV === 'test') {
     : [
       process.env.DOTENV_CONFIG_PATH,
       path.join(qmsRuntimePaths.getMachineProgramDataDir(process.env), '.env'),
-      ...(qmsRuntimePaths.isUniversalProduct(process.env)
+      // A Fresh Isolated Environment never reads another installation's .env.
+      ...(qmsRuntimePaths.isUniversalProduct(process.env) && !qmsRuntimePaths.isIsolatedInstanceActive(process.env)
         ? [path.join(qmsRuntimePaths.getLegacyLahoreProgramDataDir(process.env), '.env')]
         : []),
       path.join(__dirname, ".env"),
@@ -408,6 +415,14 @@ const {
 } = require("./utils/qmsLanDiscovery");
 
 const qmsDiscoveryInstanceId = makeInstanceId();
+const qmsInstallationId = (() => {
+  try {
+    const inst = require('./config/qmsRuntimePaths').resolveActiveInstance(process.env);
+    return inst.isolated ? (inst.instanceId || 'unresolved') : 'default';
+  } catch (_) {
+    return 'default';
+  }
+})();
 const qmsBranchKey = resolveBranchKey();
 let qmsDiscoveryAdvertiser = null;
 
@@ -1254,7 +1269,7 @@ app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
 app.get("/runtime-config.js", (req, res) => {
   const origin = `${req.protocol}://${req.get("host")}`;
-  let packagedVersion = "2.0.1";
+  let packagedVersion = "2.0.3";
   try {
     packagedVersion = require(path.join(__dirname, "..", "package.json")).version || packagedVersion;
   } catch (_) { }
@@ -1414,7 +1429,7 @@ app.get("/api/health", healthCheckLimiter, async (req, res) => {
     : ((process.env.QMS_LAHORE_DEV === '1' || process.env.QMS_PESHAWAR_DEV === '1')
       ? Number(process.env.LOCAL_PG_PORT)
       : (universalProduct ? qmsPathsMod.UNIVERSAL_DEFAULT_DB_PORT : 5433));
-  let packagedVersion = "2.0.1";
+  let packagedVersion = "2.0.3";
   let packagedDisplayVersion = "Version 2";
   try {
     const pkgMeta = require(path.join(__dirname, "..", "package.json"));
@@ -1471,6 +1486,9 @@ app.get("/api/health", healthCheckLimiter, async (req, res) => {
       ? "QMS Development"
       : (peshawarDev ? "IBCC Peshawar — Development" : null),
     instanceId: qmsDiscoveryInstanceId,
+    // Installation identity ("default" or the Fresh Isolated Environment id). Installers
+    // and the desktop app use it to make sure they reached THIS installation's backend.
+    installationId: qmsInstallationId,
     branchKey: qmsBranchKey,
     hostname: os.hostname() || null,
     discoveryPort: getDiscoveryPort(),
@@ -6295,7 +6313,7 @@ function onServerStarted(activePort) {
   // Start / refresh UDP LAN discovery advertiser (independent of HTTP port)
   try {
     if (!qmsDiscoveryAdvertiser) {
-      let packagedVersion = '2.0.1';
+      let packagedVersion = '2.0.3';
       try {
         packagedVersion = require(path.join(__dirname, '..', 'package.json')).version || packagedVersion;
       } catch (_) { }

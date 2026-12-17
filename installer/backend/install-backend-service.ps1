@@ -11,7 +11,18 @@ param(
     [string]$ServiceName = "HitzQMS-PostgreSQL",
     [int]$HttpPort = 0,
     [string]$RuntimeConfigPath = "C:\ProgramData\HitzQMS\qms-runtime.json",
-    [string]$LogPath = "C:\ProgramData\HitzQMS\backend-service.log"
+    # Log of THIS installer script. It used to be backend-service.log, which is also the backend's
+    # own log: the failure diagnostic then "tailed" the installer's own lines and never showed why
+    # the backend died. When given backend-service.log, the installer log moves to backend-install.log.
+    [string]$LogPath = "C:\ProgramData\HitzQMS\backend-install.log",
+    # The backend's own log (written by start-backend-service.bat and server.js).
+    [string]$BackendLogPath = "",
+    # Fresh Isolated Environment identity (iso-YYYYMMDD-hex). Empty = default installation.
+    # When set: the task launches the backend for that instance only, HTTP ports come from
+    # HttpPortRangeStart..HttpPortRangeEnd, and only this instance's firewall rules are touched.
+    [string]$InstanceId = "",
+    [int]$HttpPortRangeStart = 5200,
+    [int]$HttpPortRangeEnd = 5215
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,6 +45,16 @@ if (-not (Test-Path $programData)) {
 }
 
 $consolidatedLog = Join-Path $programData "install.log"
+
+if (-not $BackendLogPath) { $BackendLogPath = Join-Path $programData "backend-service.log" }
+try {
+    if ([System.IO.Path]::GetFullPath($LogPath) -ieq [System.IO.Path]::GetFullPath($BackendLogPath)) {
+        $LogPath = Join-Path $programData "backend-install.log"
+    }
+} catch {}
+# cmd.exe's own stdout/stderr for the scheduled task (batch syntax errors, missing files) - the
+# launcher cannot log those itself because cmd aborts before the first echo runs.
+$script:LauncherLog = Join-Path $programData "backend-launcher.log"
 
 function Redact-Secrets([string]$text) {
     if (-not $text) { return $text }
@@ -63,6 +84,19 @@ function Log-Message([string]$msg, [switch]$IsWarning, [switch]$IsError) {
 if (-not $TaskName -or $TaskName -notmatch '^[A-Za-z0-9._-]+$') {
     throw "Invalid scheduled task name '$TaskName'."
 }
+if ($InstanceId -and $InstanceId -cnotmatch '^iso-[0-9]{8}-[0-9a-f]{6,12}$') {
+    throw "Invalid HitzQMS instance id '$InstanceId'."
+}
+if ($HttpPortRangeStart -lt 1024 -or $HttpPortRangeEnd -gt 65535 -or $HttpPortRangeEnd -lt $HttpPortRangeStart) {
+    throw "Invalid HTTP port range $HttpPortRangeStart..$HttpPortRangeEnd."
+}
+# Firewall rule names are scoped per installation identity so an isolated install never
+# removes or rewrites the rules of another installation (and vice versa).
+# Isolated names deliberately do not start with "HitzQMS Backend": even an older uninstaller's
+# "HitzQMS Backend*" wildcard cannot match them. No [ ] (wildcard syntax) in rule names.
+$script:FirewallTcpPrefix = if ($InstanceId) { "HitzQMS-Isolated $InstanceId Backend" } else { "HitzQMS Backend" }
+$script:FirewallUdpPrefix = if ($InstanceId) { "HitzQMS-Isolated $InstanceId LAN Discovery" } else { "HitzQMS LAN Discovery" }
+$script:ExpectedInstallationId = if ($InstanceId) { $InstanceId } else { "" }
 
 # Trap unexpected terminating PowerShell exceptions and guarantee logging to persistent logs
 trap {
@@ -149,6 +183,7 @@ Log-Message "================================================================="
 Log-Message "HitzQMS -- Unattended Backend Task & Firewall Provisioning"
 Log-Message "================================================================="
 Log-Message "  Scheduled Task: $TaskName"
+Log-Message "  Installation:   $(if ($InstanceId) { $InstanceId } else { 'default' }) (HTTP range $HttpPortRangeStart..$HttpPortRangeEnd)"
 Log-Message "  Install Dir:    $InstallDir"
 Log-Message "  Launcher:       $launcherBat"
 Log-Message "  Identity:       NT AUTHORITY\SYSTEM"
@@ -184,7 +219,7 @@ function Test-PortBindable([int]$testPort) {
 }
 
 $SelectedHttpPort = $null
-$boundedHttpRange = 5200..5215
+$boundedHttpRange = $HttpPortRangeStart..$HttpPortRangeEnd
 
 # Read existing configured port from qms-runtime.json if available
 $existingHttpPort = $null
@@ -224,13 +259,18 @@ if ($existingHttpPort) {
     }
 }
 
-if (-not $SelectedHttpPort -and $HttpPort -gt 0 -and $HttpPort -ne 5000 -and $HttpPort -ne 5100) {
+if ($SelectedHttpPort -and $InstanceId -and ($SelectedHttpPort -lt $HttpPortRangeStart -or $SelectedHttpPort -gt $HttpPortRangeEnd)) {
+    Log-Message "Ignoring saved port $($SelectedHttpPort): outside this isolated instance's range $HttpPortRangeStart..$HttpPortRangeEnd."
+    $SelectedHttpPort = $null
+}
+
+if (-not $SelectedHttpPort -and $HttpPort -gt 0 -and $HttpPort -ne 5000 -and $HttpPort -ne 5100 -and (-not $InstanceId -or ($HttpPort -ge $HttpPortRangeStart -and $HttpPort -le $HttpPortRangeEnd))) {
     $check = Test-PortBindable $HttpPort
     if ($check.IsAvailable) { $SelectedHttpPort = $HttpPort }
 }
 
 if (-not $SelectedHttpPort) {
-    Log-Message "Scanning bounded HTTP port range (5200..5215)..."
+    Log-Message "Scanning bounded HTTP port range ($HttpPortRangeStart..$HttpPortRangeEnd)..."
     foreach ($candidate in $boundedHttpRange) {
         $check = Test-PortBindable $candidate
         if ($check.IsAvailable) {
@@ -244,6 +284,9 @@ if (-not $SelectedHttpPort) {
 }
 
 if (-not $SelectedHttpPort) {
+    if ($InstanceId) {
+        throw "No free HTTP port in $HttpPortRangeStart..$HttpPortRangeEnd for isolated instance $InstanceId. Nothing of another installation was changed."
+    }
     $SelectedHttpPort = 5200
     Log-Message "Defaulting backend port to $SelectedHttpPort"
 }
@@ -313,9 +356,9 @@ try {
 # 2. Configure Windows Firewall for Selected Backend Port
 # -----------------------------------------------------------------------------
 Log-Message "Configuring Windows Firewall for the HitzQMS backend on port $SelectedHttpPort..."
-$ruleName = "HitzQMS Backend (Port $SelectedHttpPort)"
+$ruleName = "$($script:FirewallTcpPrefix) (Port $SelectedHttpPort)"
 try {
-    Remove-NetFirewallRule -DisplayName "HitzQMS Backend*" -ErrorAction SilentlyContinue | Out-Null
+    Remove-NetFirewallRule -DisplayName "$($script:FirewallTcpPrefix)*" -ErrorAction SilentlyContinue | Out-Null
 } catch {}
 
 $firewallConfigured = $false
@@ -406,9 +449,56 @@ try {
     Log-Message "Note while stopping prior wrapper loops: $_" -IsWarning
 }
 
+# -----------------------------------------------------------------------------
+# Launcher dry run: prove the launcher parses and finds every file BEFORE it becomes a SYSTEM
+# task. v2.0.2 shipped a launcher with a batch syntax error; the task exited 255 with no log line
+# and the installer waited 90 s for a backend that could never start.
+# -----------------------------------------------------------------------------
+function Invoke-QmsLauncherDryRun {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = Join-Path $env:SystemRoot "System32\cmd.exe"
+    $psi.Arguments = if ($InstanceId) { "/d /c `"`"$launcherBat`" $InstanceId`"" } else { "/d /c `"`"$launcherBat`"`"" }
+    $psi.WorkingDirectory = $InstallDir
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $psi.EnvironmentVariables["QMS_LAUNCHER_DRYRUN"] = "1"
+    if (-not $InstanceId) {
+        $psi.EnvironmentVariables["QMS_PROGRAMDATA_DIR"] = $programData
+        $psi.EnvironmentVariables["QMS_PG_SERVICE_NAME"] = $ServiceName
+    }
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $outTask = $p.StandardOutput.ReadToEndAsync()
+    $errTask = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit(60000)) {
+        try { $p.Kill() } catch {}
+        return [pscustomobject]@{ Ok = $false; ExitCode = -1; Output = "launcher dry run timed out after 60 s" }
+    }
+    $p.WaitForExit()
+    $text = (($outTask.Result + "`n" + $errTask.Result).Trim())
+    return [pscustomobject]@{
+        Ok       = ($p.ExitCode -eq 0 -and $text -match 'QMS_LAUNCHER_DRYRUN_OK')
+        ExitCode = $p.ExitCode
+        Output   = $text
+    }
+}
+
+$dry = Invoke-QmsLauncherDryRun
+if (-not $dry.Ok) {
+    $fatal = "Backend launcher check FAILED before registering the scheduled task: '$launcherBat' exited $($dry.ExitCode). Launcher output: $($dry.Output). The launcher must be repaired or reinstalled; the database was not touched. Full log: $LogPath"
+    Log-Message $fatal -IsError
+    throw $fatal
+}
+Log-Message "Backend launcher dry run passed ($($dry.Output))."
+
 $taskRegistered = $false
 try {
-    $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$launcherBat`"" -WorkingDirectory $InstallDir
+    # Isolated instance: the launcher receives the instance id and pins QMS_INSTANCE_ID.
+    # cmd.exe's own output goes to backend-launcher.log so a launcher that dies before its first
+    # echo (syntax error, missing file) still leaves the real error on disk.
+    $taskArgument = if ($InstanceId) { "/d /c `"`"$launcherBat`" $InstanceId >> `"$($script:LauncherLog)`" 2>&1`"" } else { "/d /c `"`"$launcherBat`" >> `"$($script:LauncherLog)`" 2>&1`"" }
+    $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument $taskArgument -WorkingDirectory $InstallDir
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $principal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\SYSTEM" -LogonType ServiceAccount -RunLevel Highest
     $settings = New-ScheduledTaskSettingsSet `
@@ -429,7 +519,7 @@ try {
 
 if (-not $taskRegistered) {
     try {
-        $cmdStr = "cmd.exe /c `"$launcherBat`""
+        $cmdStr = if ($InstanceId) { "cmd.exe /d /c `"`"$launcherBat`" $InstanceId >> `"$($script:LauncherLog)`" 2>&1`"" } else { "cmd.exe /d /c `"`"$launcherBat`" >> `"$($script:LauncherLog)`" 2>&1`"" }
         & schtasks.exe /create /tn "$TaskName" /tr "$cmdStr" /sc ONSTART /ru "NT AUTHORITY\SYSTEM" /rl HIGHEST /f 2>&1 | Out-Null
         if ($LASTEXITCODE -eq 0) {
             $taskRegistered = $true
@@ -541,9 +631,9 @@ foreach ($subDir in @("uploads", "manual_tickets", "media-processing")) {
 # 5. UDP discovery firewall (41234) — LocalSubnet, Domain/Private
 # -----------------------------------------------------------------------------
 $discoveryPort = 41234
-$udpRuleName = "HitzQMS LAN Discovery (UDP $discoveryPort)"
+$udpRuleName = "$($script:FirewallUdpPrefix) (UDP $discoveryPort)"
 try {
-    Remove-NetFirewallRule -DisplayName "HitzQMS LAN Discovery*" -ErrorAction SilentlyContinue | Out-Null
+    Remove-NetFirewallRule -DisplayName "$($script:FirewallUdpPrefix)*" -ErrorAction SilentlyContinue | Out-Null
 } catch {}
 try {
     New-NetFirewallRule `
@@ -731,6 +821,11 @@ while ((Get-Date) -lt $healthDeadline) {
 
     if ($probe.Reachable -and $probe.StatusCode -eq 200 -and $resp) {
         $isQms = ($resp.service -eq 'HitzQMS' -or $resp.app -eq 'hospital-qms' -or $resp.productName -eq 'HitzQMS')
+        if ($isQms -and $script:ExpectedInstallationId -and ([string]$resp.installationId -ne $script:ExpectedInstallationId)) {
+            $lastHealthError = "Port $SelectedHttpPort answered as installation '$($resp.installationId)', expected '$($script:ExpectedInstallationId)'"
+            Start-Sleep -Milliseconds 1000
+            continue
+        }
         $dbOk = ($resp.db -and ($resp.db.connected -eq $true)) -or ($resp.databaseStatus -eq 'CONNECTED')
         $migrationsOk = ($resp.migrationsReady -eq $true)
         $startupOk = ($null -eq $resp.startupReady) -or ($resp.startupReady -eq $true)
@@ -828,19 +923,30 @@ if (-not $healthOk) {
         $snippet = if ($lastHealthRaw.Length -gt 800) { $lastHealthRaw.Substring(0, 800) + '...' } else { $lastHealthRaw }
         Log-Message "DIAG Last /api/health payload: $snippet" -IsError
     }
-    if (Test-Path -LiteralPath $LogPath) {
+    # The backend's OWN output (server.js stdout/stderr via the launcher) and cmd.exe's output for
+    # the task. Each line is written through Log-Message so it lands in this installer's log, the
+    # consolidated install.log and the orchestrator log - never only on a console nobody sees.
+    foreach ($diagLog in @($BackendLogPath, $script:LauncherLog)) {
+        if (-not (Test-Path -LiteralPath $diagLog)) {
+            Log-Message "DIAG $diagLog does not exist: the launcher never wrote a line (it did not start, or died while parsing)." -IsError
+            continue
+        }
         try {
-            $tailLines = @(Get-Content -LiteralPath $LogPath -Tail 35 -ErrorAction SilentlyContinue)
-            if ($tailLines.Count -gt 0) {
-                Log-Message "DIAG Tail of ${LogPath}:" -IsError
-                foreach ($tl in $tailLines) {
-                    Write-Host ("  | " + (Redact-Secrets ([string]$tl)))
-                }
+            $tailLines = @(Get-Content -LiteralPath $diagLog -Tail 100 -ErrorAction Stop)
+            if ($tailLines.Count -eq 0) {
+                Log-Message "DIAG $diagLog is EMPTY: the backend process wrote nothing before exiting." -IsError
+                continue
             }
-        } catch {}
+            Log-Message "DIAG last $($tailLines.Count) line(s) of ${diagLog}:" -IsError
+            foreach ($tl in $tailLines) {
+                Log-Message ("  | " + ([string]$tl))
+            }
+        } catch {
+            Log-Message "DIAG could not read ${diagLog}: $($_.Exception.Message)" -IsError
+        }
     }
 
-    $fatal = "Backend readiness gate FAILED: $healthUrl did not report healthy HitzQMS + database within 90s. Last error: $lastHealthError. Existing database was NOT deleted."
+    $fatal = "Backend readiness gate FAILED: $healthUrl did not report healthy HitzQMS + database within 90s. Last error: $lastHealthError. Backend output: $BackendLogPath and $($script:LauncherLog). The database was not modified by this step."
     Log-Message $fatal -IsError
     throw $fatal
 }

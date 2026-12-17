@@ -402,7 +402,7 @@ async function registerWithActivationCode({
         installation_code: normalizedInstallCode,
         display_name: cleanInstallName,
         hostname: os.hostname(),
-        app_version: appVersion || '2.0.1',
+        app_version: appVersion || '2.0.3',
         local_branch_uuid: localBranchUuid || null
       },
       timeoutMs: requestOptions.timeoutMs || 15000,

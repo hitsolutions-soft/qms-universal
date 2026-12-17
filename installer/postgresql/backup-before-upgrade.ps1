@@ -232,8 +232,12 @@ if (-not $SkipPgDump) {
             # 1. Attempt COMPLETE backup as PostgreSQL superuser (includes public.qms_supervisor_override_*)
             $env:PGPASSWORD = $suPass
             Log "Attempting COMPLETE pg_dump of $db on ${hostName}:$port as superuser '$SuperuserName' (password redacted)"
-            & $pgDump -h $hostName -p $port -U $SuperuserName -d $db -F p -f $outSqlComplete 2>> $logPath
-            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $outSqlComplete) -and ((Get-Item -LiteralPath $outSqlComplete).Length -gt 0)) {
+            # pg_dump's stderr goes through Log (UTF-8). "2>> $logPath" made Windows PowerShell append
+            # UTF-16 text to the UTF-8 log, which is why earlier backup.log files read "p g _ d u m p".
+            $dumpErr = & $pgDump -h $hostName -p $port -U $SuperuserName -d $db -F p -f $outSqlComplete 2>&1
+            $dumpExit = $LASTEXITCODE
+            foreach ($el in @($dumpErr)) { if ("$el".Trim()) { Log "pg_dump: $(("$el").Trim())" } }
+            if ($dumpExit -eq 0 -and (Test-Path -LiteralPath $outSqlComplete) -and ((Get-Item -LiteralPath $outSqlComplete).Length -gt 0)) {
                 $dumpSizeBytes = (Get-Item -LiteralPath $outSqlComplete).Length
                 $allTablesVerified = $true
                 if (Test-Path -LiteralPath $psqlExe) {
@@ -364,7 +368,7 @@ END `$`$;
                 if (Test-Path -LiteralPath $outSqlComplete) {
                     Remove-Item -LiteralPath $outSqlComplete -Force -ErrorAction SilentlyContinue
                 }
-                Log "WARN: Superuser pg_dump as '$SuperuserName' failed (exit=$LASTEXITCODE). Attempting fallback partial dump as '$appUser' excluding superuser-only public.qms_supervisor_override_* tables."
+                Log "WARN: Superuser pg_dump as '$SuperuserName' failed (exit=$dumpExit). Attempting fallback partial dump as '$appUser' excluding superuser-only public.qms_supervisor_override_* tables."
 
                 $env:PGPASSWORD = $appPass
                 $knownOverrideTables = @(
@@ -373,8 +377,10 @@ END `$`$;
                     "public.qms_supervisor_override_nonces",
                     "public.qms_supervisor_override_active_overrides"
                 )
-                & $pgDump -h $hostName -p $port -U $appUser -d $db -F p --exclude-table="public.qms_supervisor_override_*" -f $outSqlPartial 2>> $logPath
-                if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $outSqlPartial) -and ((Get-Item -LiteralPath $outSqlPartial).Length -gt 0)) {
+                $dumpErr = & $pgDump -h $hostName -p $port -U $appUser -d $db -F p --exclude-table="public.qms_supervisor_override_*" -f $outSqlPartial 2>&1
+                $dumpExit = $LASTEXITCODE
+                foreach ($el in @($dumpErr)) { if ("$el".Trim()) { Log "pg_dump: $(("$el").Trim())" } }
+                if ($dumpExit -eq 0 -and (Test-Path -LiteralPath $outSqlPartial) -and ((Get-Item -LiteralPath $outSqlPartial).Length -gt 0)) {
                     $dumpOk = $true
                     $dumpUser = $appUser
                     $dumpFileName = "hospital_qms.pre-upgrade.partial.sql"
@@ -390,7 +396,7 @@ END `$`$;
                         Remove-Item -LiteralPath $outSqlPartial -Force -ErrorAction SilentlyContinue
                     }
                     $backupCompleteness = "failed"
-                    $failureReason = "pg_dump failed for both superuser '$SuperuserName' and app role '$appUser' (exit=$LASTEXITCODE)"
+                    $failureReason = "pg_dump failed for both superuser '$SuperuserName' and app role '$appUser' (exit=$dumpExit)"
                     Log "ERROR: $failureReason (config backup retained; DB dump unavailable)"
                 }
             }
@@ -401,6 +407,84 @@ END `$`$;
         } finally {
             Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
         }
+    }
+}
+
+# Fallback: verified FILE-LEVEL copy of a cleanly stopped cluster. Used when pg_dump is impossible
+# (cluster will not start, unknown superuser password, v1 data with missing credentials). Only taken
+# when no postmaster.pid exists, i.e. PostgreSQL is not running and the files are consistent.
+$fileCopy = $null
+# Only when PostgreSQL could not be reached at all. If it answered but the dump failed or was
+# partial (authentication, permissions), that is a real problem to report, not to paper over.
+$pgUnreachable = [bool]$pgReachableError -and -not ($databasePort -and (Test-PgPort "127.0.0.1" ([int]$databasePort)))
+if (-not $SkipPgDump -and -not $verified -and $pgUnreachable) {
+    $srcData = Join-Path $ProgramDataDir "pgdata"
+    $pidFile = Join-Path $srcData "postmaster.pid"
+    # A cold copy is only consistent when PostgreSQL itself recorded a clean shutdown. pg_controldata
+    # reads global/pg_control; anything other than "shut down" (crash, in production, unreadable or
+    # not a real cluster) means the copy could not be restored reliably, so no fallback is taken.
+    $clusterState = $null
+    $controlData = if ($PgBinDir) { Join-Path $PgBinDir "pg_controldata.exe" } else { "" }
+    if ((Test-Path -LiteralPath (Join-Path $srcData "PG_VERSION")) -and -not (Test-Path -LiteralPath $pidFile) -and $controlData -and (Test-Path -LiteralPath $controlData)) {
+        try {
+            $cdOut = & $controlData -D "$srcData" 2>&1 | ForEach-Object { "$_" }
+            if ($LASTEXITCODE -eq 0) {
+                $stateLine = @($cdOut | Where-Object { $_ -match '^Database cluster state:' }) | Select-Object -First 1
+                if ($stateLine) { $clusterState = ($stateLine -replace '^Database cluster state:\s*', '').Trim() }
+            } else {
+                Log "No file-level fallback: pg_controldata could not read $srcData (exit $LASTEXITCODE): $((@($cdOut) | Select-Object -First 3) -join ' | ')"
+            }
+        } catch {
+            Log "No file-level fallback: pg_controldata failed: $($_.Exception.Message)"
+        }
+        if ($clusterState -and $clusterState -ne 'shut down') {
+            Log "No file-level fallback: PostgreSQL reports cluster state '$clusterState' (not a clean shutdown), so a file copy would not be consistent."
+        }
+    }
+    if ($clusterState -eq 'shut down') {
+        Log "pg_dump unavailable ($failureReason). pg_controldata reports the cluster was shut down cleanly: taking a verified file-level copy of $srcData."
+        try {
+            $srcFull = (Resolve-Path -LiteralPath $srcData).Path.TrimEnd('\')
+            $srcFiles = @(Get-ChildItem -LiteralPath $srcFull -Recurse -File -Force -ErrorAction Stop)
+            $srcBytes = [long](($srcFiles | Measure-Object -Property Length -Sum).Sum)
+            $qual = (Split-Path -Qualifier ([System.IO.Path]::GetFullPath($BackupRoot))).TrimEnd(':')
+            $drv = Get-PSDrive -Name $qual -ErrorAction SilentlyContinue
+            if ($drv -and $drv.Free -lt ($srcBytes + 256MB)) {
+                throw ("not enough free space on {0}: for a file-level copy of {1:N0} MB, need {2:N0} MB, have {3:N0} MB" -f $qual, ($srcBytes / 1MB), (($srcBytes + 256MB) / 1MB), ($drv.Free / 1MB))
+            }
+            $dst = Join-Path $BackupRoot "pgdata-filecopy"
+            & robocopy.exe "$srcFull" "$dst" /E /COPY:DAT /DCOPY:T /R:1 /W:1 /NP /NFL /NDL /NJH /NJS | Out-Null
+            if ($LASTEXITCODE -ge 8) { throw "robocopy failed (exit $LASTEXITCODE)" }
+            $hashLines = New-Object System.Collections.Generic.List[string]
+            $bad = @()
+            foreach ($sf in $srcFiles) {
+                $rel = $sf.FullName.Substring($srcFull.Length).TrimStart('\')
+                $df = Join-Path $dst $rel
+                if (-not (Test-Path -LiteralPath $df)) { $bad += $rel; continue }
+                $h1 = (Get-FileHash -LiteralPath $sf.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                $h2 = (Get-FileHash -LiteralPath $df -Algorithm SHA256).Hash.ToLowerInvariant()
+                if ($h1 -ne $h2) { $bad += $rel } else { $hashLines.Add("$h1  $rel") }
+            }
+            if ($bad.Count -gt 0) { throw "copy verification failed for $($bad.Count) file(s): $((@($bad | Select-Object -First 5)) -join ', ')" }
+            if (Test-Path -LiteralPath $pidFile) { throw "PostgreSQL was started during the copy, so the copy is not consistent" }
+            $listPath = Join-Path $BackupRoot "pgdata-filecopy.sha256"
+            [System.IO.File]::WriteAllLines($listPath, $hashLines, (New-Object System.Text.UTF8Encoding($false)))
+            $fileCopy = [ordered]@{
+                directory  = "pgdata-filecopy"
+                fileCount  = $srcFiles.Count
+                totalBytes = $srcBytes
+                listFile   = "pgdata-filecopy.sha256"
+                listSha256 = (Get-FileHash -LiteralPath $listPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+            $verified = $true
+            $backupCompleteness = "complete-file-level"
+            Log ("Verified file-level copy: {0} files, {1:N0} MB, every file SHA-256 identical to the source. Restore = stop the service and copy pgdata-filecopy back to pgdata." -f $srcFiles.Count, ($srcBytes / 1MB))
+        } catch {
+            $failureReason = "$failureReason; file-level copy also failed: $($_.Exception.Message)"
+            Log "ERROR: $failureReason"
+        }
+    } elseif (Test-Path -LiteralPath $pidFile) {
+        Log "No file-level fallback: $pidFile exists (PostgreSQL is running or was not shut down cleanly), so a file copy would not be consistent."
     }
 }
 
@@ -434,6 +518,14 @@ $restoreLines = @(
     "   Live files under $ProgramDataDir (.env, credentials.json, qms-runtime.json, vault\branch_installation.dpapi) were NOT modified by this backup.",
     "   Note: vault\branch_installation.dpapi is protected with Windows CurrentUser DPAPI under NT AUTHORITY\SYSTEM on this machine."
 )
+if ($fileCopy) {
+    $restoreLines += @(
+        "",
+        "FILE-LEVEL BACKUP (pg_dump was not possible):",
+        "   $BackupRoot\pgdata-filecopy is a verified copy of the stopped cluster ($($fileCopy.fileCount) files; SHA-256 list in pgdata-filecopy.sha256).",
+        "   To restore: stop the HitzQMS-PostgreSQL service, rename the current pgdata folder, copy pgdata-filecopy to $ProgramDataDir\pgdata, start the service."
+    )
+}
 if ($excludedTables.Count -gt 0) {
     $restoreLines += @(
         "",
@@ -441,7 +533,7 @@ if ($excludedTables.Count -gt 0) {
         "   This dump excluded superuser-only tables: $($excludedTables -join ', ')."
     )
 }
-Set-Content -Path $restoreInstructionsPath -Value ($restoreLines -join "`r`n") -Encoding UTF8
+[System.IO.File]::WriteAllText($restoreInstructionsPath, ($restoreLines -join "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
 
 $manifest = [ordered]@{
     schemaVersion                    = "2.0"
@@ -473,6 +565,7 @@ $manifest = [ordered]@{
     highestAppliedMigrationNumber    = $highestAppliedMigrationNumber
     syncProtocolState                = $syncProtocolState
     fileSha256                       = $fileSha256
+    fileLevelCopy                    = $fileCopy
     restoreInstructionsPath          = $restoreInstructionsPath
     note                             = "Non-destructive backup. Source ProgramData was not deleted or relocated. Partial or unverified backups are explicitly labeled and block upgrades unless explicitly authorized."
 }

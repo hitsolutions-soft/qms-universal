@@ -18,7 +18,10 @@ param(
     [string]$DisplayName = "HitzQMS Universal Remote Updater",
     [string]$ProgramDataDir = "C:\ProgramData\HitzQMS",
     [string]$UpdaterRootDir = "",
-    [string]$LogPath = ""
+    [string]$LogPath = "",
+    # PostgreSQL service of the installation this updater serves. A Fresh Isolated Environment
+    # passes HitzQMS-PostgreSQL-<id>; with the default value nothing changes for the default install.
+    [string]$PgServiceName = "HitzQMS-PostgreSQL"
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,6 +32,15 @@ if (-not $UpdaterRootDir) {
 if (-not $LogPath) {
     $LogPath = Join-Path $ProgramDataDir "updater-install.log"
 }
+if ($PgServiceName -notmatch '^[A-Za-z0-9._-]+$') { throw "Invalid PostgreSQL service name '$PgServiceName'." }
+foreach ($p in @($ProgramDataDir, $UpdaterRootDir)) {
+    if ($p -match '["%]') { throw "Invalid updater path '$p'." }
+}
+# The updater's built-in defaults are C:\ProgramData\HitzQMS and HitzQMS-PostgreSQL. Any other
+# installation (Fresh Isolated Environment) pins its own folders and service on the service command
+# line, so backups, health checks and safety checks never touch another installation.
+$defaultProgramDataDir = 'C:\ProgramData\HitzQMS'
+$pinInstallation = (([System.IO.Path]::GetFullPath($ProgramDataDir).TrimEnd('\')) -ne $defaultProgramDataDir) -or ($PgServiceName -ne 'HitzQMS-PostgreSQL')
 
 function Write-UpdaterInstallLog([string]$Message, [string]$Level = "INFO") {
     $line = "[{0}] [{1}] {2}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Level, $Message
@@ -102,6 +114,17 @@ foreach ($tpl in $templateCandidates) {
         try {
             $dstTemplate = Join-Path $UpdaterRootDir "updater-config.production.template.json"
             Copy-Item -LiteralPath $tpl -Destination $dstTemplate -Force
+            if ($pinInstallation) {
+                # This installation's template must name its own folders and PostgreSQL service:
+                # a live updater-config.json made from it overrides the service command line.
+                $tplObj = Get-Content -LiteralPath $dstTemplate -Raw | ConvertFrom-Json
+                if ($tplObj.PSObject.Properties['Updater']) {
+                    $tplObj.Updater | Add-Member -NotePropertyName UpdaterRootDirectory -NotePropertyValue $UpdaterRootDir -Force
+                    $tplObj.Updater | Add-Member -NotePropertyName QmsProgramDataDirectory -NotePropertyValue $ProgramDataDir -Force
+                    $tplObj.Updater | Add-Member -NotePropertyName PostgreSqlServiceName -NotePropertyValue $PgServiceName -Force
+                    [System.IO.File]::WriteAllText($dstTemplate, ($tplObj | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding $false))
+                }
+            }
             & icacls.exe "$dstTemplate" /inheritance:r /grant:r "SYSTEM:(F)" "BUILTIN\Administrators:(F)" 2>&1 | Out-Null
             Write-UpdaterInstallLog "Copied updater production config template to $dstTemplate (live config and vault untouched)."
         } catch {
@@ -133,6 +156,13 @@ if ($existingSvc) {
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to create Windows Service '$ServiceName' (sc.exe exit=$LASTEXITCODE)."
     }
+}
+
+if ($pinInstallation) {
+    # sc.exe cannot carry nested quotes reliably from PowerShell 5.1: write ImagePath directly.
+    $imagePath = ('"{0}" --Updater:UpdaterRootDirectory="{1}" --Updater:QmsProgramDataDirectory="{2}" --Updater:PostgreSqlServiceName={3}' -f $updaterExe, $UpdaterRootDir, $ProgramDataDir, $PgServiceName)
+    Set-ItemProperty -LiteralPath ("HKLM:\SYSTEM\CurrentControlSet\Services\{0}" -f $ServiceName) -Name ImagePath -Value $imagePath -Type ExpandString
+    Write-UpdaterInstallLog "Updater pinned to this installation: data=$ProgramDataDir root=$UpdaterRootDir postgres=$PgServiceName"
 }
 
 & sc.exe description "$ServiceName" "Independent remote software updater for HitzQMS Universal. Operates under NT AUTHORITY\SYSTEM independently of operational cloud sync." 2>&1 | Out-Null

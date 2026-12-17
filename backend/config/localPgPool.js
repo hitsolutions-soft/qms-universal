@@ -29,14 +29,17 @@ const {
   isForbiddenBranch1Path,
   UNIVERSAL_DEFAULT_DB_PORT,
   UNIVERSAL_PG_SERVICE,
+  getUniversalPgServiceName,
 } = require('./qmsRuntimePaths');
+const { resolveActiveInstance } = require('./qmsInstance');
 
 const BRANCH1_PG_SERVICE = 'HospitalQMS-PostgreSQL';
 const LAHORE_PG_SERVICE = 'HospitalQMS-IBCC-Lahore-PostgreSQL';
 
 function resolvePostgresServiceName(env = process.env) {
   if (isExplicitLegacyLahoreProduct(env)) return LAHORE_PG_SERVICE;
-  if (isUniversalProduct(env) || isLahoreDev(env)) return UNIVERSAL_PG_SERVICE;
+  if (isLahoreDev(env)) return UNIVERSAL_PG_SERVICE;
+  if (isUniversalProduct(env)) return getUniversalPgServiceName(env);
   return BRANCH1_PG_SERVICE;
 }
 
@@ -405,12 +408,14 @@ class LocalPgPool extends EventEmitter {
     }
 
     const universalProduct = isUniversalProduct(env) || isLahoreProduct(env);
+    // Fresh Isolated Environment: only this instance's own credentials.json is ever used.
+    const isolatedInstance = universalProduct && resolveActiveInstance(env).isolated;
     const allowEnvDb = String(env.QMS_ALLOW_ENV_DB || env.QMS_LAHORE_ALLOW_ENV_DB || '') === '1';
     const logHint = getCredentialDiagnosticLogHint(env);
 
     // Production credentials come from ProgramData. Inherited LOCAL_PG_* values
     // are ignored so a developer shell cannot point the installed app at another database.
-    if ((!universalProduct || allowEnvDb) && env.LOCAL_PG_HOST && env.LOCAL_PG_DATABASE) {
+    if (!isolatedInstance && (!universalProduct || allowEnvDb) && env.LOCAL_PG_HOST && env.LOCAL_PG_DATABASE) {
       const fromEnv = {
         host: env.LOCAL_PG_HOST,
         port: resolveDatabasePort({ env }),
@@ -436,7 +441,7 @@ class LocalPgPool extends EventEmitter {
     // upgraded from C:\ProgramData\HospitalQMS-IBCC-Lahore — ONLY when primary HitzQMS
     // credentials.json does not exist yet (never mask a present primary file with a stale
     // legacy cluster's port/password, and never touch Branch 1 C:\ProgramData\HospitalQMS).
-    if (universalProduct && !isExplicitLegacyLahoreProduct(env) && !primaryExists) {
+    if (universalProduct && !isolatedInstance && !isExplicitLegacyLahoreProduct(env) && !primaryExists) {
       const legacyLahoreCredPath = path.join(getLegacyLahoreProgramDataDir(env), 'credentials.json');
       if (path.resolve(legacyLahoreCredPath).toLowerCase() !== path.resolve(primaryCredPath).toLowerCase()) {
         candidatePaths.push(legacyLahoreCredPath);
@@ -1009,6 +1014,42 @@ class LocalPgPool extends EventEmitter {
    * Distinguishes genuine invalid credentials from startup unavailability.
    * @returns {Promise<{ status: string, latencyMs?: number, isAuthFailure?: boolean, isStartupUnavailability?: boolean, error?: string }>}
    */
+  /**
+   * Fresh Isolated Environment guard: the connected database must carry this
+   * instance's identity marker (written by the installer). Anything else (the previous
+   * installation's database, another PostgreSQL on a reused port) is refused.
+   * The default identity has no marker and is not checked.
+   */
+  async _verifyInstanceIdentity() {
+    let inst;
+    try {
+      if (!(isUniversalProduct() || isLahoreProduct()) || isLahoreDev() || isPeshawarDev()) return { ok: true };
+      inst = resolveActiveInstance();
+    } catch (_) {
+      return { ok: true };
+    }
+    if (!inst.isolated) return { ok: true };
+    if (!inst.valid) {
+      return { ok: false, error: `Installation identity unresolved: ${inst.error}. Refusing to use any database.` };
+    }
+    try {
+      const res = await this._pool.query('SELECT instance_id FROM public.qms_installation_identity LIMIT 2');
+      const ids = (res && res.rows ? res.rows : []).map((r) => String(r.instance_id || ''));
+      if (ids.length === 1 && ids[0] === inst.instanceId) return { ok: true };
+      return {
+        ok: false,
+        error: `Database identity mismatch: expected instance ${inst.instanceId}, database reports [${ids.join(', ') || 'none'}]. ` +
+          'Refusing to use a database that belongs to another HitzQMS installation.'
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Database identity marker missing for instance ${inst.instanceId} (${err.code || err.message}). ` +
+          'Refusing to use a database that was not created for this installation.'
+      };
+    }
+  }
+
   async _verifyConnection() {
     try {
       const start = Date.now();
@@ -1016,6 +1057,12 @@ class LocalPgPool extends EventEmitter {
       this._latencyMs = Date.now() - start;
 
       if (result && result.rows && result.rows[0] && result.rows[0].ok === 1) {
+        const identity = await this._verifyInstanceIdentity();
+        if (!identity.ok) {
+          this._lastError = identity.error;
+          console.error(`🛑 LocalPgPool: ${identity.error}`);
+          return { status: 'IDENTITY_MISMATCH', isAuthFailure: false, isStartupUnavailability: false, error: this._lastError };
+        }
         console.log(`✅ LocalPgPool: Connectivity verified (latency: ${this._latencyMs}ms)`);
         return { status: 'CONNECTED', latencyMs: this._latencyMs, isAuthFailure: false, isStartupUnavailability: false };
       }

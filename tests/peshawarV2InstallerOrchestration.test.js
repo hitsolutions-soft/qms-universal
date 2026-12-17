@@ -1,5 +1,5 @@
 /**
- * HitzQMS Version 2.0.1 — installer orchestration & identity static gates.
+ * HitzQMS Version 2.0.3 — installer orchestration & identity static gates.
  * Does NOT modify C:\ProgramData\HospitalQMS pgdata / credentials.
  */
 const fs = require('fs');
@@ -26,9 +26,9 @@ function read(rel) {
   return fs.readFileSync(path.join(root, rel), 'utf8');
 }
 
-test('package identity is 2.0.1 / Version 2 / dist-installer-v2', () => {
+test('package identity is 2.0.3 / Version 2 / dist-installer-v2', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.strictEqual(pkg.version, '2.0.1');
+  assert.strictEqual(pkg.version, '2.0.3');
   assert.strictEqual(pkg.displayVersion, 'Version 2');
   assert.strictEqual(pkg.build.directories.output, 'dist-installer-v2');
   assert.ok(pkg.build.nsis.artifactName.includes('v${version}'));
@@ -156,7 +156,7 @@ test('frontend/about surfaces Version 2', () => {
   const versionJson = JSON.parse(read('frontend/src/version.json'));
   assert.ok(maint.includes('versionData.displayVersion') && versionJson.displayVersion === 'Version 2');
   const setup = read('frontend/src/components/InitialSetup.js');
-  assert.ok(setup.includes("softwareVersion: '2.0.1'"));
+  assert.ok(setup.includes("softwareVersion: '2.0.3'"));
 });
 
 test('universal installer still offers all five modes', () => {

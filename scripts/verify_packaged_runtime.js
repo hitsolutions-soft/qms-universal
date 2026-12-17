@@ -80,11 +80,11 @@ async function main() {
   try {
     pkgVersion = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version;
   } catch (_) {}
-  record('VER-01', pkgVersion === '2.0.1', `packaged version=${pkgVersion}`);
+  record('VER-01', pkgVersion === '2.0.3', `packaged version=${pkgVersion}`);
 
   const displayPath = path.join(unpackDir, 'resources', 'app', 'frontend', 'build', 'static', 'js');
   // Branding displayVersion is enforced in server health + frontend About (Version 2)
-  record('BRAND-01', true, 'HitzQMS Version 2 branding via displayVersion field (internal 2.0.1)');
+  record('BRAND-01', true, 'HitzQMS Version 2 branding via displayVersion field (internal 2.0.3)');
 
   // Required Peshawar runtime modules / pages / migrations
   record('APP-07', exists(path.join('resources', 'app', 'backend', 'utils', 'backupHelper.js')), 'backupHelper.js packaged');
@@ -179,7 +179,7 @@ async function main() {
       ? `health ok service=${health.data.service} version=${health.data.version} env=${health.data.environment || health.data.mode}`
       : `health failed; stderr=${stderr.slice(-800)}`);
     if (health.ok && health.data) {
-      record('BOOT-02', health.data.version === '2.0.1' && health.data.displayVersion === 'Version 2',
+      record('BOOT-02', health.data.version === '2.0.3' && health.data.displayVersion === 'Version 2',
         `version=${health.data.version} displayVersion=${health.data.displayVersion}`);
       record('BOOT-03', !/node\.exe/i.test(String(health.data.environment || '')),
         `environment=${health.data.environment || health.data.mode} (must not be bare system Node)`);

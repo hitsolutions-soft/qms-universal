@@ -1629,7 +1629,7 @@ const InitialSetup = ({ onSetupComplete }) => {
             deviceName: hospitalInfo.hospitalName || networkConfig.hostname || selectedRole,
             hostname: networkConfig.hostname,
             ipAddress: combinedLocal ? '127.0.0.1' : networkConfig.detectedIp,
-            softwareVersion: '2.0.1',
+            softwareVersion: '2.0.3',
             pairingCode: pairingCode || undefined
           });
           const notice = reg?.status === 'approved'

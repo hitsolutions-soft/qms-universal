@@ -131,7 +131,8 @@ function Resolve-QmsDatabasePort {
         } catch {}
     }
     $fromSvc = Get-QmsServiceConfiguredPort -ServiceName $ServiceName
-    if ($fromSvc -ge 5435 -and $fromSvc -le 5445) { return $fromSvc }
+    # 5435-5445: default installation. 5450-5499: Fresh Isolated Environment instances.
+    if (($fromSvc -ge 5435 -and $fromSvc -le 5445) -or ($fromSvc -ge 5450 -and $fromSvc -le 5499)) { return $fromSvc }
     return 0
 }
 
@@ -197,7 +198,8 @@ function Update-QmsAdvertisedEndpoint {
     if ($HttpPort -le 0 -or $HttpPort -eq 5000 -or $HttpPort -eq 5100) {
         $fromRuntime = 0
         if ($map.Contains('serverPort') -and $map['serverPort']) { $fromRuntime = [int]$map['serverPort'] }
-        if ($fromRuntime -ge 5200 -and $fromRuntime -le 5215) { $HttpPort = $fromRuntime }
+        # 5200-5215: default installation. 5220-5299: Fresh Isolated Environment instances.
+        if (($fromRuntime -ge 5200 -and $fromRuntime -le 5215) -or ($fromRuntime -ge 5220 -and $fromRuntime -le 5299)) { $HttpPort = $fromRuntime }
         else { $HttpPort = 5200 }
     }
     $map['databasePort'] = [int]$DatabasePort

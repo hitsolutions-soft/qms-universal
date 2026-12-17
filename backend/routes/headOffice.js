@@ -534,7 +534,7 @@ async function buildUnifiedHeadOfficeState() {
       installationCode: config.installationCode || vaultSummary.installationCode || branchRegistrationService.getDefaultInstallationCode(),
       installationName: config.installationName || vaultSummary.installationName || os.hostname(),
       hostname: os.hostname(),
-      appVersion: pkg.version || '2.0.1',
+      appVersion: pkg.version || '2.0.3',
       keyPrefix: vaultSummary.keyPrefix || null,
       maskedApiKey: vaultSummary.maskedApiKey || null,
       ingestEndpointDisplay: vaultSummary.endpointDisplay || config.ingestEndpointDisplay || null,
@@ -1215,7 +1215,7 @@ router.post('/register', async (req, res) => {
       installationName: body.installationName || config.installationName || os.hostname(),
       displayName: body.displayName || config.displayName,
       localBranchUuid: config.branchUuid,
-      appVersion: pkg.version || '2.0.1'
+      appVersion: pkg.version || '2.0.3'
     });
 
     const syncIntervalSeconds = Number.isFinite(Number(body.syncIntervalSeconds))
@@ -2176,7 +2176,7 @@ router.post('/rotate-key', async (req, res) => {
       installationName: body.installationName || config.installationName,
       displayName: body.displayName || config.displayName,
       localBranchUuid: config.branchUuid,
-      appVersion: pkg.version || '2.0.1',
+      appVersion: pkg.version || '2.0.3',
       verifyBeforeCommit: body.verifyBeforeCommit !== false
     });
 
@@ -2612,7 +2612,7 @@ router.post('/pair', async (req, res) => {
     const pairingResult = await headOfficeClient.requestPairing(config.serviceUrl.trim(), {
       branchUuid: config.branchUuid,
       displayName,
-      appVersion: pkg.version || '2.0.1'
+      appVersion: pkg.version || '2.0.3'
     });
 
     const currentCheck = await dal.getHeadOfficeConfig();

@@ -17,6 +17,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const qmsInstance = require('./qmsInstance');
 
 const BRANCH1_DIR_NAME = 'HospitalQMS';
 const BRANCH1_DB_NAME = 'hospital_qms';
@@ -148,9 +149,33 @@ function getBranch1ProgramDataDir(env = process.env) {
   return path.join(root, BRANCH1_DIR_NAME);
 }
 
-function getUniversalProgramDataDir(env = process.env) {
+/**
+ * The original HitzQMS Universal data directory (C:\ProgramData\HitzQMS), regardless of
+ * which installation identity is active. Only installer/diagnostic code should need this.
+ */
+function getDefaultUniversalProgramDataDir(env = process.env) {
   const root = env.ALLUSERSPROFILE || env.PROGRAMDATA || 'C:\\ProgramData';
   return path.join(root, UNIVERSAL_DIR_NAME);
+}
+
+/**
+ * Data directory of the ACTIVE HitzQMS installation identity.
+ * Default identity: C:\ProgramData\HitzQMS. Fresh Isolated Environment:
+ * C:\ProgramData\HitzQMS-Instances\<instanceId> (see qmsInstance.js). An isolated
+ * identity never falls back to the default directory.
+ */
+function getUniversalProgramDataDir(env = process.env) {
+  const inst = qmsInstance.resolveActiveInstance(env);
+  if (inst.isolated) return inst.programDataDir;
+  return getDefaultUniversalProgramDataDir(env);
+}
+
+function getUniversalPgServiceName(env = process.env) {
+  return qmsInstance.resolveActiveInstance(env).pgServiceName;
+}
+
+function getUniversalBackendTaskName(env = process.env) {
+  return qmsInstance.resolveActiveInstance(env).backendTaskName;
 }
 
 /**
@@ -587,6 +612,9 @@ function getQmsDevDefaults() {
 }
 
 module.exports = {
+  // Installation identity (Fresh Isolated Environment); see qmsInstance.js.
+  isIsolatedInstanceActive: (env = process.env) => qmsInstance.isIsolatedInstanceActive(env),
+  resolveActiveInstance: (env = process.env) => qmsInstance.resolveActiveInstance(env),
   isPeshawarDev,
   isQmsDev,
   isLahoreDev,
@@ -599,6 +627,9 @@ module.exports = {
   readPackageBranchKey,
   getBranch1ProgramDataDir,
   getUniversalProgramDataDir,
+  getDefaultUniversalProgramDataDir,
+  getUniversalPgServiceName,
+  getUniversalBackendTaskName,
   getLegacyLahoreProgramDataDir,
   getLahoreProgramDataDir,
   getMachineProgramDataDir,

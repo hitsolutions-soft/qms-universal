@@ -1,7 +1,7 @@
 /**
- * HitzQMS Universal Version 2.0.1 Windows NSIS installer build.
+ * HitzQMS Universal Version 2.0.3 Windows NSIS installer build.
  * Acquires build lock, runs preflight checks, builds frontend, runs electron-builder,
- * verifies HitzQMS-Setup-v2.0.1-x64.exe artifact, writes manifest, and releases lock.
+ * verifies HitzQMS-Setup-v2.0.3-x64.exe artifact, writes manifest, and releases lock.
  */
 'use strict';
 
@@ -14,7 +14,7 @@ const { spawnSync } = require('child_process');
 const root = path.resolve(__dirname, '..');
 const lockPath = path.join(root, 'scratch', 'universal-build.lock');
 const outDir = path.join(root, 'dist-installer-v2');
-const expectedName = 'HitzQMS-Setup-v2.0.1-x64.exe';
+const expectedName = 'HitzQMS-Setup-v2.0.3-x64.exe';
 const FORBIDDEN_PESHAWAR_REF = 'gyfhbulsjpzbretqykjy';
 
 function die(msg, code = 1) {
@@ -53,7 +53,7 @@ function acquireLock() {
         pid: process.pid,
         host: os.hostname(),
         startedAt: new Date().toISOString(),
-        version: '2.0.1',
+        version: '2.0.3',
         branch: 'universal',
       },
       null,
@@ -127,6 +127,15 @@ function preflightPackagingInputs() {
     'installer/postgresql/pgsql/bin/postgres.exe',
     'installer/postgresql/pgsql/bin/initdb.exe',
     'installer/postgresql/pgsql/bin/pg_ctl.exe',
+    // backup-before-upgrade.ps1: pg_dump, and pg_controldata for the clean-shutdown check
+    'installer/postgresql/pgsql/bin/pg_dump.exe',
+    'installer/postgresql/pgsql/bin/pg_controldata.exe',
+    // install-pg.ps1 dot-sources lahore-port.ps1; the orchestrator needs migrate-legacy-v1.ps1 for v1 servers
+    'installer/postgresql/lahore-port.ps1',
+    'installer/postgresql/backup-before-upgrade.ps1',
+    'installer/postgresql/migrate-legacy-v1.ps1',
+    'installer/backend/start-backend-service.bat',
+    'installer/backend/install-backend-service.ps1',
     'installer/updater/bin/win-x64/HitzQMS.Updater.Service.exe',
     'installer/updater/bin/win-x64/HitzQMS.Updater.Service.dll',
     'installer/updater/bin/win-x64/HitzQMS.Updater.Service.deps.json',
@@ -156,7 +165,7 @@ function preflightPackagingInputs() {
 function preflight() {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   if (pkg.name !== 'queue-management-system') die(`package.json name must be queue-management-system (got ${pkg.name})`);
-  if (pkg.version !== '2.0.1') die('package.json version must be 2.0.1');
+  if (pkg.version !== '2.0.3') die('package.json version must be 2.0.3');
   if (pkg.qmsBranch !== 'universal') die(`package.json qmsBranch must be universal (got ${pkg.qmsBranch})`);
   if (!pkg.build || pkg.build.appId !== 'com.hitzqms.universal') {
     die(`package.json build.appId must be com.hitzqms.universal (got ${pkg.build && pkg.build.appId})`);
@@ -310,7 +319,7 @@ const digest = sha256File(artifact);
 const manifest = {
   product: 'HitzQMS',
   packageName: 'queue-management-system',
-  version: '2.0.1',
+  version: '2.0.3',
   displayVersion: 'Version 2',
   branch: 'universal',
   appId: 'com.hitzqms.universal',

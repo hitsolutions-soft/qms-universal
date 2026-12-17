@@ -15,6 +15,8 @@ const {
   applyLahoreProductDefaults,
   getQmsDataDir,
   getUniversalProgramDataDir,
+  getUniversalPgServiceName,
+  getUniversalBackendTaskName,
   getLahoreProgramDataDir,
   getBranch1ProgramDataDir,
   assertSafePeshawarHttpPort,
@@ -30,6 +32,10 @@ const {
   UNIVERSAL_PG_SERVICE,
   UNIVERSAL_BACKEND_TASK,
 } = require('./backend/config/qmsRuntimePaths');
+const {
+  resolveActiveInstance,
+  getInstanceUserDataDir,
+} = require('./backend/config/qmsInstance');
 
 // Capture genuine explicit OS/parent QMS_DISABLE_CLOUD_SYNC override BEFORE applying
 // defaults or loading dev .env so Electron child spawns never mistake a cached default
@@ -92,6 +98,8 @@ if (app.isPackaged) {
   delete process.env.QMS_RUNTIME_ROOT;
   delete process.env.QMS_LAHORE_USER_DATA;
   delete process.env.QMS_PESHAWAR_USER_DATA;
+  // The installed desktop app follows the installer's active-instance pointer only.
+  delete process.env.QMS_INSTANCE_ID;
 }
 
 const isLahoreDevMode =
@@ -180,8 +188,10 @@ const isIsolatedDevMode = isLahoreDevMode || isPeshawarDevMode;
 
 // Packaged HitzQMS Universal uses a dedicated %APPDATA%\HitzQMS userData directory
 // isolated from legacy v1 installs (which used port 5000).
+// A Fresh Isolated Environment gets its own profile (%APPDATA%\HitzQMS-Instances\<id>) so
+// the previous installation's saved server URL, port, device role and session are not reused.
 if (app.isPackaged && isUniversalProduct() && !isLahoreDevMode && !isPeshawarDevMode) {
-  const packagedUserData = path.join(app.getPath('appData'), 'HitzQMS');
+  const packagedUserData = getInstanceUserDataDir(app.getPath('appData')) || path.join(app.getPath('appData'), 'HitzQMS');
   try {
     if (!fs.existsSync(packagedUserData)) fs.mkdirSync(packagedUserData, { recursive: true });
     app.setPath('userData', packagedUserData);
@@ -238,7 +248,7 @@ function assertIsolatedHttpPort(port) {
 }
 
 function isolatedDevBanner(version) {
-  const ver = version || require('./package.json').version || '2.0.1';
+  const ver = version || require('./package.json').version || '2.0.3';
   if (isLahoreDevMode) return `IBCC Lahore — Development (v${ver})`;
   if (isPeshawarDevMode) return `IBCC Peshawar — Development (v${ver})`;
   return null;
@@ -389,7 +399,61 @@ function getConfigFilePath() {
   if (!fs.existsSync(configDir)) {
     fs.mkdirSync(configDir, { recursive: true });
   }
-  return path.join(configDir, 'qms-config.json');
+  const configPath = path.join(configDir, 'qms-config.json');
+  if (!fs.existsSync(configPath)) importLegacyV1ClientConfig(configPath);
+  return configPath;
+}
+
+/** v1 Main Servers listened on 5000-5015 (client default 5100); v2 Main Servers use 5200-5215. */
+function mapLegacyV1HttpPort(rawPort) {
+  const n = Number(rawPort);
+  if (n === 5100) return 5200;
+  if (n >= 5000 && n <= 5015) return 5200 + (n - 5000);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * In-place upgrade from v1 (1.0.x, "HitzQMS-IBCC-Peshawar" / "-Client"): v1 kept per-user settings in
+ * %APPDATA%\<v1 product>\qms-config.json. On the first start of v2 for this Windows user, carry over
+ * the Main Server address, the device role and the device identity (deviceId), so the workstation
+ * keeps its approved entry in registered_workstations instead of appearing as a new device.
+ * Runs once (only while v2 has no qms-config.json); the v1 file is only read.
+ */
+let legacyV1ImportAttempted = false;
+function importLegacyV1ClientConfig(targetPath) {
+  if (legacyV1ImportAttempted) return false;
+  legacyV1ImportAttempted = true;
+  try {
+    if (!app.isPackaged || isIsolatedDevMode || isSetupPreview) return false;
+    if (getInstanceUserDataDir(app.getPath('appData'))) return false; // Fresh Isolated Environment: never reuse
+    const appData = app.getPath('appData');
+    for (const dirName of ['Hospital Queue Management System', 'hospital-queue-management-system']) {
+      const legacyPath = path.join(appData, dirName, 'qms-config.json');
+      if (!fs.existsSync(legacyPath)) continue;
+      const legacy = JSON.parse(fs.readFileSync(legacyPath, 'utf8').replace(/^﻿/, ''));
+      if (!legacy || typeof legacy !== 'object') continue;
+      const port = mapLegacyV1HttpPort(legacy.serverPort);
+      const host = String(legacy.serverHost || '').trim();
+      const imported = sanitizeConfig({
+        setupCompleted: Boolean(legacy.setupCompleted),
+        deviceRole: legacy.deviceRole || undefined,
+        serverHost: host,
+        serverPort: port || undefined,
+        serverUrl: host && port ? buildQmsServerUrl('', host, port) : '',
+        deviceId: legacy.deviceId || undefined,
+        hospitalName: legacy.hospitalName || '',
+        allowSameMachine: Boolean(legacy.allowSameMachine),
+        migratedFromLegacy: { source: legacyPath, legacyServerPort: Number(legacy.serverPort) || null, migratedAt: new Date().toISOString() },
+      });
+      for (const k of Object.keys(imported)) if (imported[k] === undefined) delete imported[k];
+      fs.writeFileSync(targetPath, JSON.stringify(imported, null, 2), 'utf8');
+      logMsg(`✅ Imported v1 settings from ${legacyPath} (server ${imported.serverUrl || '(not set)'}, role ${imported.deviceRole || '(not set)'}, device id kept).`);
+      return true;
+    }
+  } catch (err) {
+    logMsg(`⚠️ Could not import v1 settings: ${err.message}`, true);
+  }
+  return false;
 }
 
 // Shared Ethernet/Wi-Fi interface scoring (never assume Windows' first adapter is correct).
@@ -508,10 +572,16 @@ function loadAppConfig() {
     machineConfig.localWorkstationEnabled || readLocalWorkstationEnabledMarker()
   );
   const safeDefaultHost = (installationMode === 'client' && isLoopbackHost(defaultHost)) ? '' : defaultHost;
+  // "Main Server + Dispenser" installs preset the local UI role (deviceRole=dispenser) in
+  // qms-runtime.json; first launch then preselects it instead of asking again.
+  const presetLocalRole = String(machineConfig.deviceRole || '').trim().toLowerCase();
+  const usePresetLocalRole = installationMode === 'server'
+    && localWorkstationEnabledDefault
+    && WORKSTATION_DEVICE_ROLES.has(presetLocalRole);
   return {
     setupCompleted: Boolean(machineConfig.setupCompleted),
     installationMode,
-    deviceRole: installationMode === 'client' ? 'client' : 'server',
+    deviceRole: installationMode === 'client' ? 'client' : (usePresetLocalRole ? presetLocalRole : 'server'),
     serverHost: safeDefaultHost,
     serverPort: lahoreServerPort(defaultPort),
     serverUrl: buildQmsServerUrl(machineConfig.serverUrl, safeDefaultHost, defaultPort),
@@ -519,7 +589,7 @@ function loadAppConfig() {
     deviceToken: '',
     workstationStatus: '',
     hospitalName: machineConfig.hospitalName || '',
-    allowSameMachine: false,
+    allowSameMachine: usePresetLocalRole,
     localWorkstationEnabled: localWorkstationEnabledDefault,
     isPackaged: Boolean(app.isPackaged),
     installerModeLocked: Boolean(detectedMode)
@@ -1212,7 +1282,7 @@ ipcMain.handle('test-server-connection', async (event, targetUrl, options = {}) 
               migrationsReady: false,
               initializing: true,
               errorType: 'database_initializing',
-              serverVersion: data.version || '2.0.1',
+              serverVersion: data.version || '2.0.3',
               serverPort: data.port || lahoreServerPort(isolatedDefaultHttpPort()),
               message: data.message || 'HitzQMS server is starting up and initializing the local database. Please wait a moment and retry.'
             });
@@ -1229,7 +1299,7 @@ ipcMain.handle('test-server-connection', async (event, targetUrl, options = {}) 
               migrationsReady: false,
               initializing: false,
               errorType: 'database_unavailable',
-              serverVersion: data.version || '2.0.1',
+              serverVersion: data.version || '2.0.3',
               serverPort: data.port || lahoreServerPort(isolatedDefaultHttpPort()),
               message: 'HitzQMS server is reachable, but its database is disconnected or unavailable. Please inspect the database service on the main server.'
             });
@@ -1247,7 +1317,7 @@ ipcMain.handle('test-server-connection', async (event, targetUrl, options = {}) 
               migrationsReady: false,
               initializing: !isIncompatible && isDbInitializing,
               errorType: isIncompatible ? 'database_unavailable' : 'database_initializing',
-              serverVersion: data.version || '2.0.1',
+              serverVersion: data.version || '2.0.3',
               serverPort: data.port || lahoreServerPort(isolatedDefaultHttpPort()),
               message: data.message || 'HitzQMS database is preparing schema and startup routines. Please wait a moment and retry.'
             });
@@ -2579,6 +2649,13 @@ function buildBackendChildEnv({
       ? explicitOsFlag
       : (freshRuntimeFlag !== undefined ? freshRuntimeFlag : fallbackFlag);
     childEnv.QMS_DISABLE_CLOUD_SYNC = resolvedDevSyncFlag !== '' ? resolvedDevSyncFlag : '1';
+    // Tell the backend whether this value is a real OS/administrator override or just the
+    // persisted runtime .env setting (which Connect / Always On are allowed to change).
+    if (explicitOsFlag === undefined) {
+      childEnv.QMS_DISABLE_CLOUD_SYNC_SOURCE = 'runtime-env';
+    } else {
+      delete childEnv.QMS_DISABLE_CLOUD_SYNC_SOURCE;
+    }
     childEnv.HOST = '0.0.0.0';
   } else if (packaged && universalProduct) {
     // Production HitzQMS Universal: C:\ProgramData\HitzQMS, never dev directories
@@ -2658,7 +2735,7 @@ function startBackend(customPort) {
   if (isPackagedSystemBackendRequired()) {
     systemServiceUnavailable = true;
     logMsg(
-      `🛑 [SYSTEM VAULT GUARD] Packaged production server prohibits interactive-user backend fallback. Start the "${UNIVERSAL_BACKEND_TASK}" Scheduled Task (NT AUTHORITY\\SYSTEM).`,
+      `🛑 [SYSTEM VAULT GUARD] Packaged production server prohibits interactive-user backend fallback. Start the "${getUniversalBackendTaskName()}" Scheduled Task (NT AUTHORITY\\SYSTEM).`,
       true
     );
     return false;
@@ -2805,6 +2882,20 @@ function probeSocketIo(baseUrl, timeoutMs = 4000) {
   });
 }
 
+/**
+ * Installation id the LOCAL backend must report, or null when no check applies
+ * (default identity, remote Main Server, development).
+ */
+function expectedLocalInstallationId(url) {
+  if (!app.isPackaged || isIsolatedDevMode) return null;
+  let host = '';
+  try { host = new URL(url).hostname; } catch (_) { return null; }
+  if (!isLoopbackHost(host)) return null;
+  const inst = resolveActiveInstance();
+  if (!inst.isolated) return null;
+  return inst.valid ? inst.instanceId : 'unresolved';
+}
+
 function waitForServer(url, timeoutMs = 60000) {
   const startTime = Date.now();
   const retryDelayMs = 1000;
@@ -2871,6 +2962,18 @@ function waitForServer(url, timeoutMs = 60000) {
           ));
           const isAuthFailure = Boolean(data && data.db && data.db.isAuthFailure);
           const lastError = (data && ((data.localDatabase && data.localDatabase.lastError) || (data.db && data.db.lastError) || (data.migration && data.migration.error))) || null;
+
+          const expectedInstallationId = expectedLocalInstallationId(url);
+          if (isQms && expectedInstallationId && data.installationId !== expectedInstallationId) {
+            logMsg(`🛑 ${url} answered as installation "${data.installationId || 'default'}", expected "${expectedInstallationId}". Not using another installation's backend.`, true);
+            return finish({
+              reachable: false,
+              dbConnected: false,
+              migrationsReady: false,
+              healthStatus: 'wrong_installation',
+              lastError: `Port answered by another HitzQMS installation (${data.installationId || 'default'})`
+            }, false);
+          }
 
           if (dbConnected && migrationsReady) {
             logMsg(`✅ Backend health check passed — verified HitzQMS database connected and migrations ready`);
@@ -3284,7 +3387,7 @@ function createWindow(portConflictDetails = null) {
         } else {
           logMsg(
             systemServiceUnavailable
-              ? `❌ [SERVER MODE] Required NT AUTHORITY\\SYSTEM background backend service (${UNIVERSAL_BACKEND_TASK}) is unavailable.`
+              ? `❌ [SERVER MODE] Required NT AUTHORITY\\SYSTEM background backend service (${getUniversalBackendTaskName()}) is unavailable.`
               : '❌ [SERVER MODE] Local backend failed to start or respond.',
             true
           );
@@ -3300,8 +3403,8 @@ function createWindow(portConflictDetails = null) {
             const errorQuery = { server: targetServerUrl, role: 'server', stage: stageName, logPath: logPath };
             if (systemServiceUnavailable) {
               errorQuery.serviceUnavailable = '1';
-              errorQuery.taskName = UNIVERSAL_BACKEND_TASK;
-              errorQuery.serviceName = UNIVERSAL_PG_SERVICE;
+              errorQuery.taskName = getUniversalBackendTaskName();
+              errorQuery.serviceName = getUniversalPgServiceName();
             }
             mainWindow.loadFile(dbErrorPage, {
               query: errorQuery
@@ -3713,7 +3816,7 @@ if (!gotTheLock) {
       } else if (isPackagedSystemBackendRequired()) {
         systemServiceUnavailable = true;
         logMsg(
-          `⏳ [SYSTEM VAULT GUARD] Background service "${UNIVERSAL_BACKEND_TASK}" (NT AUTHORITY\\SYSTEM) is not listening yet on port ${port}; waiting for startup before showing recovery UI (interactive user fallback remains disabled).`,
+          `⏳ [SYSTEM VAULT GUARD] Background service "${getUniversalBackendTaskName()}" (NT AUTHORITY\\SYSTEM) is not listening yet on port ${port}; waiting for startup before showing recovery UI (interactive user fallback remains disabled).`,
           true
         );
       } else {
