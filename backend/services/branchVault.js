@@ -4427,6 +4427,15 @@ function getCachedPortalUrl() {
 }
 
 /**
+ * Fast, non-blocking read of the in-memory public tracking base URL (the separate
+ * Public Services site advertised by the Head Office Portal). Null if not loaded.
+ */
+function getCachedPublicTrackingBaseUrl() {
+  const value = inMemoryCachedCredentials && inMemoryCachedCredentials.publicTrackingBaseUrl;
+  return (typeof value === 'string' && value.trim()) ? value.trim() : null;
+}
+
+/**
  * Retrieve a secret-free summary of the DPAPI vault state for admin diagnostics and UI display.
  * SECURITY: Never returns plaintext apiKey or ciphertext.
  */
@@ -4668,6 +4677,7 @@ module.exports = {
   hasCredentials,
   getVaultSummary,
   getCachedPortalUrl,
+  getCachedPublicTrackingBaseUrl,
   rotateCredentials,
   clearCredentials,
   resetCache,

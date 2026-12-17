@@ -204,8 +204,13 @@ router.post('/generate', ticketGenerateLock(), async (req, res) => {
         ''
       );
       if (!candidateBase) {
-        // Non-blocking memory-only vault lookup first (never spawn PowerShell on ticket hot path)
-        let hoPortalFallback = (typeof branchVault.getCachedPortalUrl === 'function' ? branchVault.getCachedPortalUrl() : '') || '';
+        // Non-blocking memory-only vault lookup first (never spawn PowerShell on ticket hot path).
+        // Prefer the separate Public Services site advertised by the Head Office Portal;
+        // fall back to the Portal URL, which redirects public QR routes to it.
+        let hoPortalFallback =
+          (typeof branchVault.getCachedPublicTrackingBaseUrl === 'function' ? branchVault.getCachedPublicTrackingBaseUrl() : '') ||
+          (typeof branchVault.getCachedPortalUrl === 'function' ? branchVault.getCachedPortalUrl() : '') ||
+          '';
         if (!hoPortalFallback) {
           try {
             const hoCfg = await dal.getHeadOfficeConfig();
