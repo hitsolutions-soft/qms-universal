@@ -166,6 +166,21 @@ function read(rel) {
     }
   });
 
+  // ------------------------------------------------- ReDoS (js/polynomial-redos)
+  await test('D1: Head Office endpoint trailing-slash trim is linear-time and regex-free', () => {
+    const src = read('backend/services/headOfficeSyncPublisher.js');
+    assert.ok(!/\.replace\(\/\\\/\+\$\/,/.test(src), 'headOfficeSyncPublisher.js must not trim with /\\/+$/');
+    const fnSrc = src.match(/function trimTrailingSlashes\(value\) \{[\s\S]*?\n\}\n/);
+    assert.ok(fnSrc, 'trimTrailingSlashes helper must exist');
+    const trim = new Function(fnSrc[0] + 'return trimTrailingSlashes;')();
+    for (const c of ['https://h.example/functions/v1///', 'https://h.example/', '/', '', 'abc']) {
+      assert.strictEqual(trim(c), c.replace(/\/+$/, ''), c);
+    }
+    const started = Date.now();
+    trim('/'.repeat(5000000) + 'x');
+    assert.ok(Date.now() - started < 1000, 'must stay linear on adversarial input');
+  });
+
   console.log(`\n=== Results: ${passed} passed, ${failed} failed ===`);
   process.exit(failed === 0 ? 0 : 1);
 })();

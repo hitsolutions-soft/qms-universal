@@ -88,6 +88,15 @@ function lifecycleHoldMessage(lifecycle, style = 'short') {
   return `Installation ${verb}revoked by Head Office Administrator`;
 }
 
+// Linear-time trailing-slash trim. The regex /\/+$/ backtracks polynomially on inputs with many
+// '/' followed by another character (CodeQL js/polynomial-redos), and endpoint URLs come from
+// Head Office-provided credentials.
+function trimTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
+  return end === value.length ? value : value.slice(0, end);
+}
+
 function credentialFingerprint(apiKey) {
   if (!apiKey) return null;
   return require('crypto').createHash('sha256').update(String(apiKey)).digest('hex');
@@ -1529,9 +1538,9 @@ class HeadOfficeSyncPublisher extends EventEmitter {
       throw new Error('Installation credentials are required to resolve branch-sync-watermarks endpoint');
     }
     if (typeof creds.watermarksEndpoint === 'string' && creds.watermarksEndpoint.trim()) {
-      return creds.watermarksEndpoint.trim().replace(/\/+$/, '');
+      return trimTrailingSlashes(creds.watermarksEndpoint.trim());
     }
-    const rawEndpoint = typeof creds.endpoint === 'string' ? creds.endpoint.trim().replace(/\/+$/, '') : '';
+    const rawEndpoint = typeof creds.endpoint === 'string' ? trimTrailingSlashes(creds.endpoint.trim()) : '';
     if (rawEndpoint) {
       if (rawEndpoint.endsWith('/branch-sync-ingest')) {
         return rawEndpoint.replace(/\/branch-sync-ingest$/, '/branch-sync-watermarks');
@@ -1549,7 +1558,7 @@ class HeadOfficeSyncPublisher extends EventEmitter {
         return `${rawEndpoint}/branch-sync-watermarks`;
       }
     }
-    const rawPortal = typeof creds.portalUrl === 'string' ? creds.portalUrl.trim().replace(/\/+$/, '') : '';
+    const rawPortal = typeof creds.portalUrl === 'string' ? trimTrailingSlashes(creds.portalUrl.trim()) : '';
     if (rawPortal) {
       if (rawPortal.endsWith('/functions/v1')) {
         return `${rawPortal}/branch-sync-watermarks`;

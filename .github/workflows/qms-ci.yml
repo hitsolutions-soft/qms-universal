@@ -41,7 +41,8 @@ jobs:
           Pop-Location
 
       # The installer bundles PostgreSQL 15.19 in installer/postgresql/pgsql (gitignored: ~120 MB of
-      # binaries). Provision the identical EnterpriseDB build so the PostgreSQL-cluster suites
+      # binaries). Provision the official, hash-pinned EnterpriseDB 15.19-1 build (same version; the
+      # locally bundled binaries are a different, unsigned build) so the PostgreSQL-cluster suites
       # (fresh install, upgrade, sync reliability, migration 047) run in CI instead of being skipped.
       - name: Cache bundled PostgreSQL 15.19 runtime
         uses: actions/cache@v4
@@ -65,19 +66,21 @@ jobs:
             New-Item -ItemType Directory -Force $dest | Out-Null
             foreach ($d in 'bin', 'lib', 'share') { Move-Item (Join-Path $extract "pgsql/$d") (Join-Path $dest $d) -Force }
           }
-          # Always verify (also on cache hits): every executable and library must carry a valid
-          # EnterpriseDB Authenticode signature and be PostgreSQL 15.19.
-          $files = @(Get-ChildItem "$dest/bin" -File | Where-Object { $_.Extension -in '.exe', '.dll' })
-          if ($files.Count -lt 20) { throw "PostgreSQL runtime incomplete: only $($files.Count) binaries in $dest/bin" }
-          $unsigned = @()
-          foreach ($f in $files) {
-            $sig = Get-AuthenticodeSignature $f.FullName
-            if ($f.Name -in 'postgres.exe', 'initdb.exe', 'pg_ctl.exe', 'pg_dump.exe', 'psql.exe', 'libpq.dll') {
-              Write-Host ("{0} sha256={1} signature={2} signer={3}" -f $f.Name, (Get-FileHash $f.FullName -Algorithm SHA256).Hash, $sig.Status, $sig.SignerCertificate.Subject)
-            }
-            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O="?EnterpriseDB') { $unsigned += "$($f.Name) ($($sig.Status); $($sig.SignerCertificate.Subject))" }
+          # Always verify (also on cache hits). EnterpriseDB does not Authenticode-sign the binaries in
+          # this zip, so the key binaries are pinned to the SHA-256 of the official
+          # postgresql-15.19-1-windows-x64-binaries.zip served over HTTPS by get.enterprisedb.com.
+          $expected = [ordered]@{
+            'postgres.exe' = 'F2A7F7DB3ADE74F51FDBA894328F8FB48D36677EE89BCFCDC4E45E27FEC64D67'
+            'initdb.exe'   = '5414633437AC0380672BCBAF9F12483BB9CEFF13978CA5020A32B09639F8A7AF'
+            'pg_ctl.exe'   = '20833A3659048DCC8C8EEF1A6F31BD6906D0417142ED35ECD9E78710922E5A1E'
+            'pg_dump.exe'  = '9C2D72C532FE8F2C65AE88C3D08122C7E75FC25CB8FD674E75BAE9A45A0DB996'
+            'psql.exe'     = 'D217D530A5C4A265033AB7408C3D73DEEDD6D28D0B22B8A1D2DD0FE833A5F8D2'
+            'libpq.dll'    = '6FEFF088754D6FEEEE5FA17DB5FDC2CEC463A95DA36E289019A0854B89AE0681'
           }
-          if ($unsigned.Count -gt 0) { throw "PostgreSQL runtime integrity check failed: not validly signed by EnterpriseDB: $($unsigned -join ', ')" }
+          foreach ($name in $expected.Keys) {
+            $actual = (Get-FileHash (Join-Path "$dest/bin" $name) -Algorithm SHA256).Hash
+            if ($actual -ne $expected[$name]) { throw "PostgreSQL runtime integrity check failed for ${name}: $actual" }
+          }
           $ver = (Get-Item "$dest/bin/postgres.exe").VersionInfo.FileVersion
           if ($ver -notmatch '^15\.19') { throw "Expected PostgreSQL 15.19, found $ver" }
           & "$dest/bin/postgres.exe" --version
