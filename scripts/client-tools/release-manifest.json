@@ -10,9 +10,9 @@
   "backendTaskName": "HitzQMS-Backend",
   "artifact": "HitzQMS-Setup-v2.0.1-x64.exe",
   "path": "C:\\Users\\bader\\Desktop\\HITZQMS_Universal Version\\dist-installer-v2\\HitzQMS-Setup-v2.0.1-x64.exe",
-  "sizeBytes": 428220013,
-  "mtime": "2026-12-17T02:22:23.087Z",
-  "sha256": "A9269491B5394E7C33FDAFB4BBD7E62CF22F16853EE7081B57F0F36C1D83F07C",
-  "builtAt": "2026-12-17T02:23:08.424Z",
+  "sizeBytes": 428223691,
+  "mtime": "2026-12-17T04:27:39.059Z",
+  "sha256": "B1B6C0C2DA4894E5F7F465A00105FE3FF3C8BD9072B7C105BA77C75995E92508",
+  "builtAt": "2026-12-17T04:28:26.536Z",
   "host": "DESKTOP-QR9CUAT"
 }

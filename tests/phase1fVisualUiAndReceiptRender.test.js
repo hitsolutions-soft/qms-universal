@@ -27,6 +27,17 @@ const assert = require('assert');
 const { execFileSync, spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+
+// Keep the print-job ledger out of the real C:\ProgramData\HitzQMS when this suite runs outside an
+// isolated harness (it otherwise wrote a temp file there before the rename was refused).
+if (!process.env.QMS_PRINT_JOBS_FILE) {
+  process.env.QMS_PRINT_JOBS_FILE = path.join(os.tmpdir(), `qms-phase1f-print-jobs-${process.pid}.json`);
+  process.on('exit', () => {
+    for (const f of [process.env.QMS_PRINT_JOBS_FILE, `${process.env.QMS_PRINT_JOBS_FILE}.bak`, `${process.env.QMS_PRINT_JOBS_FILE}.wal`]) {
+      try { fs.rmSync(f, { force: true }); } catch (_) {}
+    }
+  });
+}
 const { Pool } = require(path.join(ROOT, 'backend', 'node_modules', 'pg'));
 const bcrypt = require(path.join(ROOT, 'backend', 'node_modules', 'bcryptjs'));
 const puppeteer = require(path.join(ROOT, 'backend', 'node_modules', 'puppeteer'));
@@ -211,6 +222,19 @@ async function main() {
     // Test 5.2: Urdu Language & RTL Switching on Admin Dashboard
     await test('5.2 Switching branch language to Urdu flips document dir="rtl" and renders Urdu navigation labels', async () => {
       await pool.query(`UPDATE system_settings SET language = 'ur'`);
+      // The backend caches system settings for 5s; this direct SQL write bypasses the cache
+      // invalidation that PUT /api/settings performs, so wait until the API serves 'ur'.
+      const deadline = Date.now() + 15000;
+      let served = null;
+      while (Date.now() < deadline) {
+        try {
+          const r = await fetch(`${backendUrl}/api/settings`);
+          served = (await r.json()).language;
+          if (served === 'ur') break;
+        } catch (_) {}
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      assert.strictEqual(served, 'ur', `GET /api/settings must serve language=ur after the settings cache expires (got ${served})`);
       await page.reload({ waitUntil: 'networkidle2', timeout: 25000 });
       await new Promise((r) => setTimeout(r, 1200));
 

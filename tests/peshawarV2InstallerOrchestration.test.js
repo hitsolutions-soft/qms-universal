@@ -40,8 +40,47 @@ test('NSIS hooks invoke V2 orchestrator with DetailPrint stage messaging', () =>
   assert.ok(nsh.includes('HitzQMS\\InstallerLogs') || nsh.includes('HitzQMS\\InstallerLogs'));
   assert.ok(nsh.includes('staged install'));
   assert.ok(nsh.includes('orchestrator-exit.txt'), 'NSIS must record the orchestrator exit code even when PowerShell writes no log');
-  assert.ok(nsh.includes('Install action was empty'), 'empty InstallAction must be restored before PowerShell starts');
+  // PowerShell must never start with an empty InstallAction, and Setup must never guess one
+  // (guessing silently turned Workstation PCs into Main Servers): an empty action is refused.
+  const customInstall = nsh.slice(nsh.indexOf('!macro customInstall'), nsh.indexOf('!macroend', nsh.indexOf('!macro customInstall')));
+  const emptyGuard = customInstall.indexOf('${If} $QmsInstallAction == ""');
+  assert.ok(emptyGuard >= 0 && emptyGuard < customInstall.indexOf('install-orchestrator.ps1'), 'empty InstallAction must be handled before PowerShell starts');
+  const emptyBlock = customInstall.slice(emptyGuard, customInstall.indexOf('${EndIf}', emptyGuard));
+  assert.ok(/SetErrorLevel 40[\s\S]*Quit/.test(emptyBlock), 'empty InstallAction must be refused (exit 40), not derived from detection');
+  assert.ok(!/StrCpy \$QmsInstallAction/.test(emptyBlock), 'empty InstallAction must never be silently restored from detection');
   assert.ok(!/execute_pg_install:/.test(nsh), 'legacy inline PG install loop should be replaced by orchestrator');
+});
+
+test('Silent installs keep the installed mode and never create a new server by default', () => {
+  const nsh = read('installer/nsis/installer-hooks.nsh');
+  const init = nsh.slice(nsh.indexOf('!macro customInit'), nsh.indexOf('!macroend', nsh.indexOf('!macro customInit')));
+  assert.ok(/\$\{If\} \$\{Silent\}\s*Call QmsResolveSilentMode/.test(init), 'silent mode must be resolved in .onInit, before any file is copied or uninstalled');
+  const fnStart = nsh.indexOf('Function QmsResolveSilentMode');
+  assert.ok(fnStart >= 0, 'QmsResolveSilentMode must exist');
+  const fn = nsh.slice(fnStart, nsh.indexOf('FunctionEnd', fnStart));
+  const defaults = fn.slice(fn.indexOf('${If} $R1 == ""'), fn.indexOf('${ElseIf} $R1 == "upgrade"'));
+  assert.ok(/\$QmsHasPgData == "1"[\s\S]*?StrCpy \$QmsInstallAction "upgrade_server"/.test(defaults), 'silent default with pgdata must be upgrade');
+  assert.ok(/\$QmsDetectedMode == "client"[\s\S]*?StrCpy \$QmsInstallAction "workstation"/.test(defaults), 'silent default on a Workstation PC must stay workstation');
+  assert.ok(!/fresh_server/.test(defaults), 'silent default must never create a fresh Main Server');
+  assert.ok(/SetErrorLevel 40[\s\S]*Quit/.test(fn), 'unresolvable silent installs must be refused with exit 40');
+  assert.ok(/\$R1 == "fresh"[\s\S]*?\$QmsHasPgData == "1"[\s\S]*?refused/.test(fn), '/QMSMODE=fresh must be refused over an existing database');
+  assert.ok(/\$R1 == "workstation"[\s\S]*?\$QmsHasPgData == "1"[\s\S]*?refused/.test(fn), '/QMSMODE=workstation must be refused on a Main Server PC');
+  const page = nsh.slice(nsh.indexOf('Function QmsShowInstallMode'), nsh.indexOf('FunctionEnd', nsh.indexOf('Function QmsShowInstallMode')));
+  assert.ok(/\$QmsDetectedMode == "client"[\s\S]*?\$\{NSD_Check\} \$QmsRadioWorkstation/.test(page), 'interactive Setup on a Workstation PC must preselect Workstation');
+  for (const line of nsh.split('\n').filter((l) => /MessageBox MB_ICON\w+\|MB_OK /.test(l))) {
+    assert.ok(/\/SD IDOK\s*$/.test(line.trim()), `OK-only dialog must not block silent installs: ${line.trim().slice(0, 80)}`);
+  }
+});
+
+test('Pre-flight reports exact disk shortfall; backup restores PostgreSQL before pg_dump', () => {
+  const ps = read('installer/nsis/install-orchestrator.ps1');
+  assert.ok(ps.includes('Add-DiskRequirement $script:UniversalProgramData'), 'ProgramData drive (database + backup) must be checked, not only the install drive');
+  assert.ok(/available \{1:N0\} MB, required \{2:N0\} MB/.test(ps), 'exit 11 must report available and required MB');
+  const bk = read('installer/postgresql/backup-before-upgrade.ps1');
+  const ensure = bk.indexOf('Ensure-PgReachableForBackup -HostName');
+  assert.ok(ensure >= 0 && ensure < bk.indexOf('& $pgDump -h $hostName'), 'PostgreSQL must be made reachable before pg_dump runs');
+  assert.ok(/register -N \$ServiceName -D \$dataDir -S auto -w -o "-p \$Port"/.test(bk), 'an unregistered service must be re-registered exactly like install-pg.ps1');
+  assert.ok(!/Remove-Item|initdb/i.test(bk.slice(bk.indexOf('function Ensure-PgReachableForBackup'), ensure)), 'restoring PostgreSQL for the backup must never delete or reinitialize data');
 });
 
 test('orchestrator has stage timeouts and secret redaction', () => {

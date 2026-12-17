@@ -14,6 +14,7 @@ param(
     [string]$InstallerVersion = "",
     [string]$SuperuserName = "postgres",
     [string]$SuperuserPassword = "",
+    [string]$ServiceName = "HitzQMS-PostgreSQL",
     [switch]$SkipPgDump,
     [switch]$AllowUnverifiedBackup
 )
@@ -103,6 +104,61 @@ if (Test-Path -LiteralPath $pgVersion) {
     }
 }
 
+function Test-PgPort([string]$HostName, [int]$Port) {
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $iar = $client.BeginConnect($HostName, $Port, $null, $null)
+        if (-not $iar.AsyncWaitHandle.WaitOne(2000)) { return $false }
+        $client.EndConnect($iar)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $client.Close()
+    }
+}
+
+# Returns $null when PostgreSQL accepts connections, otherwise the exact reason it does not.
+function Ensure-PgReachableForBackup([string]$HostName, [int]$Port) {
+    if (Test-PgPort $HostName $Port) {
+        Log "PostgreSQL is accepting connections on ${HostName}:$Port."
+        return $null
+    }
+    $dataDir = Join-Path $ProgramDataDir "pgdata"
+    Log "PostgreSQL is not accepting connections on ${HostName}:$Port. Starting service '$ServiceName' for the pre-upgrade backup (data directory $dataDir is used as-is; nothing is deleted)."
+    $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if (-not $svc) {
+        $pgCtl = Join-Path $PgBinDir "pg_ctl.exe"
+        if (-not (Test-Path -LiteralPath $pgCtl)) {
+            return "PostgreSQL is not running on ${HostName}:$Port, service '$ServiceName' is not registered and pg_ctl.exe is missing at '$pgCtl'"
+        }
+        Log "Service '$ServiceName' is not registered. Registering it: pg_ctl register -N $ServiceName -D $dataDir -S auto -w -o ""-p $Port"""
+        $regOut = & $pgCtl register -N $ServiceName -D $dataDir -S auto -w -o "-p $Port" 2>&1
+        Log "pg_ctl register exit=$LASTEXITCODE output: $(($regOut | Out-String).Trim())"
+        $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+        if (-not $svc) {
+            return "PostgreSQL is not running on ${HostName}:$Port and service '$ServiceName' could not be registered (pg_ctl register exit=$LASTEXITCODE)"
+        }
+    }
+    if ($svc.Status -ne 'Running') {
+        try {
+            Start-Service -Name $ServiceName -ErrorAction Stop
+        } catch {
+            return "PostgreSQL service '$ServiceName' failed to start for the pre-upgrade backup: $($_.Exception.Message). Check $dataDir\log for the server error"
+        }
+    }
+    $deadline = (Get-Date).AddSeconds(90)
+    while ((Get-Date) -lt $deadline) {
+        if (Test-PgPort $HostName $Port) {
+            Log "PostgreSQL service '$ServiceName' is running and accepting connections on ${HostName}:$Port."
+            return $null
+        }
+        Start-Sleep -Seconds 2
+    }
+    $status = (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue).Status
+    return "PostgreSQL service '$ServiceName' (status=$status) did not accept connections on ${HostName}:$Port within 90 seconds. Check $dataDir\log for the server error"
+}
+
 $dumpOk = $false
 $verified = $false
 $failureReason = $null
@@ -139,6 +195,7 @@ if (-not $SkipPgDump) {
         $failureReason = "credentials.json missing at '$credsPath'"
         Log "ERROR: $failureReason"
     } else {
+        $pgReachableError = $null
         try {
             $creds = Get-Content -LiteralPath $credsPath -Raw | ConvertFrom-Json
             $hostName = if ($creds.host) { [string]$creds.host } else { "127.0.0.1" }
@@ -161,6 +218,13 @@ if (-not $SkipPgDump) {
             if (-not $suPass) {
                 $suPass = $appPass
             }
+
+            # During an upgrade the previously installed version's uninstaller stops and unregisters
+            # the database service before files are replaced, so pg_dump used to find nothing listening
+            # and the upgrade failed with exit 13. Bring the existing cluster back first, registered
+            # exactly as install-pg.ps1 registers it (same bin dir, data dir and port).
+            $pgReachableError = Ensure-PgReachableForBackup -HostName $hostName -Port $port
+            if ($pgReachableError) { throw $pgReachableError }
 
             $outSqlComplete = Join-Path $BackupRoot "hospital_qms.pre-upgrade.sql"
             $outSqlPartial = Join-Path $BackupRoot "hospital_qms.pre-upgrade.partial.sql"
@@ -332,7 +396,7 @@ END `$`$;
             }
         } catch {
             $backupCompleteness = "failed"
-            $failureReason = "pg_dump exception: $($_.Exception.Message)"
+            $failureReason = if ($pgReachableError) { $pgReachableError } else { "pg_dump exception: $($_.Exception.Message)" }
             Log "ERROR: $failureReason"
         } finally {
             Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue

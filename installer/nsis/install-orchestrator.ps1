@@ -289,10 +289,47 @@ try {
       throw 'Administrator elevation required for Main Server installation'
     }
   }
-  $drive = (Get-Item $InstallDir).PSDrive.Name + ':'
-  $free = (Get-PSDrive -Name ((Get-Item $InstallDir).PSDrive.Name)).Free
-  if ($free -lt 2GB) { throw "Insufficient disk space on $drive (need at least 2 GB free)" }
   if (-not (Test-Path -LiteralPath $InstallDir)) { throw "InstallDir missing: $InstallDir" }
+
+  # Disk space: application runtime on the install drive; database, logs and the pre-upgrade
+  # backup on the ProgramData drive. Requirements on the same drive are added together and the
+  # exact shortfall is reported (exit 11 used to say only "need at least 2 GB").
+  $requirements = [ordered]@{}
+  function Add-DiskRequirement([string]$Path, [long]$Bytes, [string]$Why) {
+    $q = (Split-Path -Qualifier ([System.IO.Path]::GetFullPath($Path))).TrimEnd(':').ToUpperInvariant()
+    if (-not $requirements.Contains($q)) { $requirements[$q] = [ordered]@{ bytes = [long]0; parts = @() } }
+    $requirements[$q].bytes += $Bytes
+    $requirements[$q].parts += ('{0}: {1:N0} MB' -f $Why, [math]::Ceiling($Bytes / 1MB))
+  }
+  Add-DiskRequirement $InstallDir 2GB 'application runtime'
+  if ($InstallRole -eq 'server') {
+    $pgDataDir = Join-Path $script:UniversalProgramData 'pgdata'
+    if (Test-Path -LiteralPath (Join-Path $pgDataDir 'PG_VERSION')) {
+      $pgBytes = [long]0
+      try {
+        $pgBytes = [long](Get-ChildItem -LiteralPath $pgDataDir -Recurse -File -Force -ErrorAction Stop | Measure-Object -Property Length -Sum).Sum
+      } catch {
+        Write-InstallLog "Could not measure existing database size ($($_.Exception.Message)); assuming 2 GB for the backup estimate." 'WARN'
+        $pgBytes = 2GB
+      }
+      # A plain-SQL pg_dump is normally smaller than the data directory; its size is a safe upper bound.
+      Add-DiskRequirement $script:UniversalProgramData ($pgBytes + 512MB) ("pre-upgrade backup (existing database {0:N0} MB + 512 MB headroom)" -f [math]::Ceiling($pgBytes / 1MB))
+    } else {
+      Add-DiskRequirement $script:UniversalProgramData 1GB 'new database cluster'
+    }
+  }
+  $shortfalls = @()
+  foreach ($q in $requirements.Keys) {
+    $drv = Get-PSDrive -Name $q -ErrorAction SilentlyContinue
+    if (-not $drv) { $shortfalls += "drive ${q}: not found (needed for $($requirements[$q].parts -join ' + '))"; continue }
+    $freeMb = [math]::Floor($drv.Free / 1MB)
+    $needMb = [math]::Ceiling($requirements[$q].bytes / 1MB)
+    Write-InstallLog ("Disk {0}: available {1:N0} MB, required {2:N0} MB ({3})" -f $q, $freeMb, $needMb, ($requirements[$q].parts -join ' + '))
+    if ($drv.Free -lt $requirements[$q].bytes) {
+      $shortfalls += ("Insufficient disk space on {0}: available {1:N0} MB, required {2:N0} MB ({3}); free at least {4:N0} MB more" -f $q, $freeMb, $needMb, ($requirements[$q].parts -join ' + '), ($needMb - $freeMb))
+    }
+  }
+  if ($shortfalls.Count -gt 0) { throw ($shortfalls -join '; ') }
   Complete-Stage 'Stage 1: Pre-flight checks' $true 0
 } catch {
   Fail-Stage 'Stage 1: Pre-flight checks' 11 $_.Exception.Message
@@ -455,7 +492,7 @@ if ($hasPg) {
     if ($allowUnverifiedBackupEffective) {
       $backupArgs += '-AllowUnverifiedBackup'
     }
-    $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 300 -StageName 'backup' -ArgumentList $backupArgs
+    $code = Invoke-ExternalTimed -FilePath $psExe -TimeoutSec 1800 -StageName 'backup' -ArgumentList $backupArgs
 
     # Independently verify manifest.json + dump SHA-256 on disk
     $backupVerified = $false
