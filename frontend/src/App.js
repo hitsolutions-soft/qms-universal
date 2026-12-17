@@ -21,6 +21,7 @@ import SettingsRealtimeSync from './components/SettingsRealtimeSync';
 import CounterControl from './components/CounterControl';
 import InitialSetup from './components/InitialSetup';
 import WorkstationHeartbeat from './components/WorkstationHeartbeat';
+import UiPresencePulse from './components/UiPresencePulse';
 import './App.css';
 
 function AppContent() {
@@ -198,6 +199,7 @@ function App() {
               <WorkstationHeartbeat />
               <Router>
                 <div className="App">
+                  <UiPresencePulse />
                   <SessionConnectionBanner />
                   <AppContent />
                 </div>

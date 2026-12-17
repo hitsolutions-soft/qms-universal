@@ -1745,6 +1745,7 @@ app.use(['/api/settings/reset-all-tickets', '/api/settings/reset-ticket-numbers'
 app.use("/api/settings", require("./routes/settings"));
 app.use("/api/system", require("./routes/system"));
 app.use("/api/workstations", require("./routes/workstations"));
+app.use("/api/ui-presence", require("./routes/uiPresence"));
 app.use("/api/auth", require("./routes/auth"));
 app.use("/api/backup", require("./routes/backup"));
 app.use("/api/sync", require("./routes/sync"));

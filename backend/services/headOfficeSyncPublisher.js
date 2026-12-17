@@ -47,6 +47,15 @@ const MIN_PROBE_GAP_MS = 250;
 const HEARTBEAT_TIMEOUT_MS = 4000;
 const MAX_BACKOFF_MS = 300000;
 
+/** Dispenser UI activity snapshot for heartbeats; never blocks or fails a heartbeat. */
+function getUiActivitySnapshotSafe() {
+  try {
+    return require('./uiPresenceTracker').getUiActivitySnapshot();
+  } catch (_) {
+    return null;
+  }
+}
+
 /**
  * Wave 2.5B — Head Office installation lifecycle classification.
  *
@@ -2881,9 +2890,13 @@ class HeadOfficeSyncPublisher extends EventEmitter {
       }
 
       let protocolVersion = wmState.schemaState === 'post_055' && wmState.reconciled ? 2 : 1;
+      // Each heartbeat also reports Dispenser UI activity, so Head Office can show
+      // it separately from server connectivity.
+      const uiActivity = getUiActivitySnapshotSafe();
       let response = await this._postBatchToEndpoint(creds, [], {
         protocolVersion,
-        timeoutMs: HEARTBEAT_TIMEOUT_MS
+        timeoutMs: HEARTBEAT_TIMEOUT_MS,
+        uiActivity
       });
 
       // Automatic post-restore recovery: if a post_055 installation with unreconciled
@@ -2901,7 +2914,8 @@ class HeadOfficeSyncPublisher extends EventEmitter {
             protocolVersion = 2;
             response = await this._postBatchToEndpoint(creds, [], {
               protocolVersion: 2,
-              timeoutMs: HEARTBEAT_TIMEOUT_MS
+              timeoutMs: HEARTBEAT_TIMEOUT_MS,
+              uiActivity
             });
           } else {
             if (bootRes.status === 'revoked' || bootRes.status === 'suspended' || bootRes.status === 'auth_error') {
@@ -5794,13 +5808,21 @@ class HeadOfficeSyncPublisher extends EventEmitter {
     const sanitizedEvents = Array.isArray(events)
       ? events.map((ev) => sanitizeDomainEvent(ev))
       : events;
+    // Heartbeats (empty batches) may carry a UI activity snapshot using the
+    // gateway's object envelope `{ events: [], ui_activity }`. Gateways that predate
+    // ui_activity ignore the extra field. Event batches are always plain arrays.
+    const uiActivity = requestOptions && requestOptions.uiActivity;
+    const body = (Array.isArray(sanitizedEvents) && sanitizedEvents.length === 0 &&
+      uiActivity && typeof uiActivity === 'object')
+      ? { events: [], ui_activity: uiActivity }
+      : sanitizedEvents;
     return requestJsonWithSecurity(creds.endpoint, {
       method: 'POST',
       headers: {
         'x-branch-key': creds.apiKey,
         'x-sync-protocol-version': String(protocolVersion)
       },
-      body: sanitizedEvents,
+      body,
       timeoutMs: requestOptions.timeoutMs || 15000,
       lookup: requestOptions.lookup,
       ca: requestOptions.ca,
