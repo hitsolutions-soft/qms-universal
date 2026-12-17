@@ -89,7 +89,7 @@ jobs:
       # minimal cold-boot environment on this runner? Never fails the job.
       - name: Diagnose Windows PowerShell under minimal environment
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 45
         shell: pwsh
         run: |
           @'
