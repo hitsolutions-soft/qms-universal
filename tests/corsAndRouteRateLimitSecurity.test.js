@@ -201,13 +201,21 @@ function read(rel) {
     assert.ok(Date.now() - started < 1000, 'must stay linear on adversarial input');
   });
 
-  await test('H1: revoked-credential fingerprint is a keyed HMAC, not a plain hash of the API key', () => {
+  await test('H1: revoked-credential fingerprint uses scrypt with a per-process salt, not a fast hash', () => {
     const src = read('backend/services/headOfficeSyncPublisher.js').replace(/\r\n/g, '\n');
     const fn = src.match(/function credentialFingerprint\(apiKey\) \{[\s\S]*?\n\}/);
     assert.ok(fn, 'credentialFingerprint must exist');
-    assert.ok(/createHmac\('sha256', CREDENTIAL_FINGERPRINT_KEY\)/.test(fn[0]), 'must use HMAC with the process key');
-    assert.ok(!/createHash\(/.test(fn[0]), 'must not hash the API key with a bare digest');
-    assert.ok(/const CREDENTIAL_FINGERPRINT_KEY = require\('crypto'\)\.randomBytes\(32\);/.test(src), 'key must be random per process');
+    assert.ok(/scryptSync\(String\(apiKey\), CREDENTIAL_FINGERPRINT_SALT, 32\)/.test(fn[0]), 'must use scrypt with the process salt');
+    assert.ok(!/createHash\(|createHmac\(/.test(fn[0]), 'must not use a fast digest for the API key');
+    assert.ok(/const CREDENTIAL_FINGERPRINT_SALT = require\('crypto'\)\.randomBytes\(16\);/.test(src), 'salt must be random per process');
+  });
+
+  await test('P1: branchVault pins Windows PowerShell 5.1 to its own module path', () => {
+    const src = read('backend/services/branchVault.js').replace(/\r\n/g, '\n');
+    const fn = src.match(/function getScrubbedChildEnv\(\) \{[\s\S]*?\n\}/)[0];
+    assert.ok(/clean\.PSModulePath = \[/.test(fn), 'PSModulePath must be pinned for child PowerShell');
+    assert.ok(/'WindowsPowerShell', 'v1\.0', 'Modules'/.test(fn), 'must include the 5.1 system module folder');
+    assert.ok(!/Documents|USERPROFILE/.test(fn), 'must not include user-writable module folders');
   });
 
   console.log(`\n=== Results: ${passed} passed, ${failed} failed ===`);

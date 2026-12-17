@@ -88,6 +88,10 @@ jobs:
       - name: Run QMS Universal regression tests (security, installer safety, sync isolation)
         shell: pwsh
         run: |
+          # pwsh exports PowerShell 7's PSModulePath; the Windows PowerShell 5.1 processes the suites start
+          # (install-pg.ps1, DPAPI) would then load PS7 core modules and lose cmdlets such as Get-FileHash.
+          # Use the Windows PowerShell defaults that installed systems have.
+          $env:PSModulePath = "$env:ProgramFiles\WindowsPowerShell\Modules;$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
           $tests = @(
             "tests/peshawarV2InstallerOrchestration.test.js",
             "tests/peshawarUnifiedInstallerUpgradeSafety.test.js",

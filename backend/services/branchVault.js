@@ -69,6 +69,18 @@ function getScrubbedChildEnv() {
   for (const key of ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'DB_PASSWORD', 'PGPASSWORD', 'LOCAL_PG_PASSWORD', 'SUPABASE_SERVICE_ROLE_KEY']) {
     delete clean[key];
   }
+  if (process.platform === 'win32') {
+    // Pin Windows PowerShell 5.1 to its own module folders. An inherited PowerShell 7 PSModulePath
+    // makes 5.1 load incompatible core modules (cmdlets such as ConvertFrom-Json go missing), and a
+    // missing PSModulePath falls back to machine-wide extras that can stall command discovery. It
+    // also keeps user-writable module folders out of the processes that handle DPAPI secrets.
+    const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+    const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
+    clean.PSModulePath = [
+      path.join(programFiles, 'WindowsPowerShell', 'Modules'),
+      path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules')
+    ].join(';');
+  }
   return clean;
 }
 

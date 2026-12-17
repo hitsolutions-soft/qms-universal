@@ -97,13 +97,13 @@ function trimTrailingSlashes(value) {
   return end === value.length ? value : value.slice(0, end);
 }
 
-// In-memory equality fingerprint for an API key (never persisted or sent anywhere). Keyed HMAC
-// with a random per-process secret, so a leaked fingerprint cannot be brute-forced offline
-// (CodeQL js/insufficient-password-hash on a plain SHA-256 of the key).
-const CREDENTIAL_FINGERPRINT_KEY = require('crypto').randomBytes(32);
+// In-memory equality fingerprint for an API key (never persisted or sent anywhere), computed only
+// while a revoked key is being tracked. scrypt with a random per-process salt, so a leaked
+// fingerprint cannot be brute-forced offline (CodeQL js/insufficient-password-hash).
+const CREDENTIAL_FINGERPRINT_SALT = require('crypto').randomBytes(16);
 function credentialFingerprint(apiKey) {
   if (!apiKey) return null;
-  return require('crypto').createHmac('sha256', CREDENTIAL_FINGERPRINT_KEY).update(String(apiKey)).digest('hex');
+  return require('crypto').scryptSync(String(apiKey), CREDENTIAL_FINGERPRINT_SALT, 32).toString('hex');
 }
 const MAX_TIMER_DELAY_MS = 2147483647;
 const MAX_VALID_RETRY_AT_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
