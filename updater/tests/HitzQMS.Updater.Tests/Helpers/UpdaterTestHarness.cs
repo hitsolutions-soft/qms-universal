@@ -336,6 +336,45 @@ public sealed class UpdaterTestHarness : IDisposable
             NullLogger<UpdateOrchestrator>.Instance);
     }
 
+    /// <summary>Same orchestrator, but fetching releases from GitHub Releases through <paramref name="gitHubHandler"/>.</summary>
+    public UpdateOrchestrator BuildGitHubOrchestrator(HttpMessageHandler gitHubHandler)
+    {
+        Options.UpdateSource = UpdateSources.GitHubReleases;
+        Options.GitHubRepository = "hitsolutions-soft/qms-universal";
+        Options.GitHubApiBaseUrl = "https://api.github.com";
+        var optsWrapper = Microsoft.Extensions.Options.Options.Create(Options);
+        var gitHubClient = new HttpClient(gitHubHandler);
+        var localBackendClient = new HttpClient(LocalBackendHandler);
+        var identityGuard = new WindowsSystemIdentityGuard(() => SimulatedSid);
+        var state = new GitHubReleaseState();
+
+        return new UpdateOrchestrator(
+            optsWrapper,
+            new InstalledVersionProvider(optsWrapper),
+            new SelfProvisioningCredentialStore(new WindowsDpapiCredentialStore(optsWrapper, identityGuard)),
+            new GitHubReleasesManifestClient(gitHubClient, optsWrapper, state),
+            new Ed25519ManifestVerifier(optsWrapper, Clock),
+            new GitHubReleasesAuthorizationClient(),
+            new GitHubReleasesDownloadUrlClient(gitHubClient, optsWrapper, state),
+            new ProtectedStagingManager(optsWrapper, identityGuard),
+            new HttpPackageDownloader(gitHubClient, optsWrapper),
+            new Sha512PackageValidator(AuthenticodeVerifier, optsWrapper),
+            new QmsMaintenanceWindowDetector(localBackendClient, optsWrapper, Clock),
+            new SafetyInvariantsGuard(optsWrapper, Clock, _ => PostgreSqlServiceRunning),
+            new SafeBackupOrchestrator(optsWrapper, Clock),
+            new SafeInstallerExecutor(ProcessRunner, optsWrapper),
+            new QmsHealthVerifier(
+                localBackendClient,
+                optsWrapper,
+                Clock,
+                _ => PostgreSqlServiceRunning,
+                (_, _, _) => Task.FromResult(PostgreSqlTcpReachable)),
+            new LocalOnlyUpdateStatusReporter(),
+            AuditLog,
+            Clock,
+            NullLogger<UpdateOrchestrator>.Instance);
+    }
+
     public void Dispose()
     {
         try

@@ -129,9 +129,7 @@ public sealed class UpdateOrchestrator
         }
         catch (UpdaterControlPlaneException ex)
         {
-            var outcome = ex.ErrorCode == "SUPABASE_UNAVAILABLE"
-                ? UpdateOutcome.FailedServiceUnavailable
-                : UpdateOutcome.RejectedInvalidCredentials;
+            var outcome = OutcomeForControlPlaneError(ex.ErrorCode);
 
             return await FinalizeAttemptAsync(
                 attemptId, startedAt, credential.InstallationId, installed, null,
@@ -269,9 +267,7 @@ public sealed class UpdateOrchestrator
         }
         catch (UpdaterControlPlaneException ex)
         {
-            var outcome = ex.ErrorCode == "SUPABASE_UNAVAILABLE"
-                ? UpdateOutcome.FailedServiceUnavailable
-                : UpdateOutcome.RejectedInvalidCredentials;
+            var outcome = OutcomeForControlPlaneError(ex.ErrorCode);
 
             return await FinalizeAttemptAsync(
                 attemptId, startedAt, credential.InstallationId, installed, manifest.ReleaseVersion,
@@ -318,9 +314,7 @@ public sealed class UpdateOrchestrator
         }
         catch (UpdaterControlPlaneException ex)
         {
-            var outcome = ex.ErrorCode == "SUPABASE_UNAVAILABLE"
-                ? UpdateOutcome.FailedServiceUnavailable
-                : UpdateOutcome.RejectedInvalidCredentials;
+            var outcome = OutcomeForControlPlaneError(ex.ErrorCode);
 
             return await FinalizeAttemptAsync(
                 attemptId, startedAt, credential.InstallationId, installed, manifest.ReleaseVersion,
@@ -647,6 +641,15 @@ public sealed class UpdateOrchestrator
             backupDir,
             retainedInstaller);
     }
+
+    /// <summary>Maps an update-source error code to the attempt outcome.</summary>
+    internal static UpdateOutcome OutcomeForControlPlaneError(string errorCode) => errorCode switch
+    {
+        "SUPABASE_UNAVAILABLE" or "UPDATE_SOURCE_UNAVAILABLE" => UpdateOutcome.FailedServiceUnavailable,
+        "NO_RELEASE_PUBLISHED" => UpdateOutcome.UpToDate,
+        "RELEASE_ASSET_MISSING" => UpdateOutcome.RejectedManifestValidation,
+        _ => UpdateOutcome.RejectedInvalidCredentials
+    };
 
     private static bool IsNetworkOrOfflineException(Exception ex, CancellationToken callerToken)
     {

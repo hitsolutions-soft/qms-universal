@@ -103,8 +103,15 @@ test('GitHub Actions workflows enforce windows-latest, win-x64 self-contained pu
   assert.ok(release.includes('workflow_dispatch:'));
   assert.ok(!release.includes('\n  push:'), 'Release pipeline must never auto-install on push');
   assert.ok(release.includes('environment: release-pilot'));
-  assert.ok(release.includes('environment: release-limited'));
   assert.ok(release.includes('environment: release-stable'));
+  // Delivery is GitHub Releases: a signed manifest per channel, published as a pre-release,
+  // and promoted to stable only through the approval-gated release-stable environment.
+  assert.ok(release.includes('gh release create') && release.includes('--prerelease'));
+  assert.ok(release.includes('gh release edit') && release.includes('--prerelease=false'));
+  assert.ok(release.includes('foreach ($channel in @("pilot", "stable"))'), 'Both channel manifests must be signed');
+  assert.ok(release.includes('for c in pilot stable'), 'Publishing must check both channel manifests are present');
+  assert.ok(release.includes('release-manifest.stable.json'), 'Promotion must check the stable manifest is present');
+  assert.ok(!release.includes('UPDATER_PUBLISHER_TOKEN'), 'No Supabase publisher credentials in the release pipeline');
 });
 
 console.log(`\nM3 packaging contract tests: ${passed} passed, ${process.exitCode ? 'FAILURES DETECTED' : '0 failed'}`);

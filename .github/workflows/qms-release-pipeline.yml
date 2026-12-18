@@ -3,49 +3,45 @@ name: QMS Universal Staged Release Pipeline
 # SECURITY INVARIANT:
 # - Never triggered by normal Git pushes.
 # - Manual workflow_dispatch ONLY, gated behind GitHub Environments with mandatory human approvers:
-#     release-pilot -> release-limited -> release-stable
-# - Signing secrets & restricted publisher credentials exist strictly inside approval-gated Environments.
+#     release-pilot -> release-stable
+# - The Ed25519 signing seed exists only inside the approval-gated release-pilot environment.
+#
+# DELIVERY: releases are published as GitHub Releases of this repository. Installed copies running the
+# HitzQMS-Updater with UpdateSource=GitHubReleases poll them:
+#   - "pilot" channel installations take the newest release, including pre-releases;
+#   - "stable" installations take only the latest full release.
+# Every release carries a signed manifest for BOTH channels, so promoting pilot -> stable is only
+# clearing the pre-release flag (action: promote); nothing is rebuilt or re-signed.
 on:
   workflow_dispatch:
     inputs:
+      action:
+        description: "publish = build, sign and publish a pilot pre-release; promote = make an existing pilot release stable"
+        required: true
+        default: "publish"
+        type: choice
+        options:
+          - publish
+          - promote
       release_version:
         description: "Semantic release version (e.g. 2.1.0)"
         required: true
         type: string
-      release_channel:
-        description: "Release channel"
-        required: true
-        default: "stable"
-        type: choice
-        options:
-          - pilot
-          - stable
-          - canary
       minimum_updater_version:
-        description: "Minimum HitzQMS-Updater version required"
+        description: "Minimum HitzQMS-Updater version required (publish only)"
         required: true
         default: "1.0.0"
         type: string
       classification:
-        description: "Update classification"
+        description: "Update classification (publish only)"
         required: true
         default: "optional"
         type: choice
         options:
           - optional
           - mandatory
-      limited_rollout_percentage:
-        description: "Rollout percentage for limited stage (1-99)"
-        required: true
-        default: "25"
-        type: string
-      promote_to_limited:
-        description: "Proceed to limited rollout after pilot approval"
-        required: false
-        default: false
-        type: boolean
       promote_to_stable:
-        description: "Proceed to stable 100% rollout after limited approval"
+        description: "publish only: also promote to stable right after the pilot release is published"
         required: false
         default: false
         type: boolean
@@ -61,6 +57,7 @@ concurrency:
 jobs:
   regression-tests:
     name: 1. QMS Universal & Updater Regression Gate
+    if: ${{ inputs.action == 'publish' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -190,10 +187,65 @@ jobs:
           # Configured via HSM / Azure Trusted Signing CLI without storing certificate files in Git.
           & signtool.exe verify /pa /v $updaterExe
 
-      - name: Build Windows QMS Universal NSIS installer
+      - name: Cache bundled PostgreSQL 15.19 runtime
+        uses: actions/cache@v4
+        with:
+          path: installer/postgresql/pgsql
+          key: pgsql-15.19-1-windows-x64-v1
+
+      - name: Provision and verify bundled PostgreSQL 15.19 runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dest = 'installer/postgresql/pgsql'
+          if (-not (Test-Path "$dest/bin/postgres.exe")) {
+            $zip = Join-Path $env:RUNNER_TEMP 'postgresql-15.19-1-windows-x64-binaries.zip'
+            Invoke-WebRequest -Uri 'https://get.enterprisedb.com/postgresql/postgresql-15.19-1-windows-x64-binaries.zip' -OutFile $zip
+            $extract = Join-Path $env:RUNNER_TEMP 'pgsql-extract'
+            New-Item -ItemType Directory -Force $extract | Out-Null
+            tar -xf $zip -C $extract pgsql/bin pgsql/lib pgsql/share
+            if ($LASTEXITCODE -ne 0) { throw "Extracting PostgreSQL archive failed (exit $LASTEXITCODE)" }
+            New-Item -ItemType Directory -Force $dest | Out-Null
+            foreach ($d in 'bin', 'lib', 'share') { Move-Item (Join-Path $extract "pgsql/$d") (Join-Path $dest $d) -Force }
+          }
+          # Always verify (also on cache hits). EnterpriseDB does not Authenticode-sign the binaries in
+          # this zip, so the key binaries are pinned to the SHA-256 of the official
+          # postgresql-15.19-1-windows-x64-binaries.zip served over HTTPS by get.enterprisedb.com.
+          $expected = [ordered]@{
+            'postgres.exe' = 'F2A7F7DB3ADE74F51FDBA894328F8FB48D36677EE89BCFCDC4E45E27FEC64D67'
+            'initdb.exe'   = '5414633437AC0380672BCBAF9F12483BB9CEFF13978CA5020A32B09639F8A7AF'
+            'pg_ctl.exe'   = '20833A3659048DCC8C8EEF1A6F31BD6906D0417142ED35ECD9E78710922E5A1E'
+            'pg_dump.exe'  = '9C2D72C532FE8F2C65AE88C3D08122C7E75FC25CB8FD674E75BAE9A45A0DB996'
+            'psql.exe'     = 'D217D530A5C4A265033AB7408C3D73DEEDD6D28D0B22B8A1D2DD0FE833A5F8D2'
+            'libpq.dll'    = '6FEFF088754D6FEEEE5FA17DB5FDC2CEC463A95DA36E289019A0854B89AE0681'
+          }
+          foreach ($name in $expected.Keys) {
+            $actual = (Get-FileHash (Join-Path "$dest/bin" $name) -Algorithm SHA256).Hash
+            if ($actual -ne $expected[$name]) { throw "PostgreSQL runtime integrity check failed for ${name}: $actual" }
+          }
+          $ver = (Get-Item "$dest/bin/postgres.exe").VersionInfo.FileVersion
+          if ($ver -notmatch '^15\.19') { throw "Expected PostgreSQL 15.19, found $ver" }
+          & "$dest/bin/postgres.exe" --version
+
+      - name: Install backend and frontend dependencies
         shell: pwsh
         run: |
           npm ci --ignore-scripts
+          Push-Location backend
+          npm ci --ignore-scripts
+          Pop-Location
+          Push-Location frontend
+          npm ci --ignore-scripts
+          Pop-Location
+
+      - name: Build Windows QMS Universal NSIS installer
+        shell: pwsh
+        run: |
+          $pkgVersion = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($pkgVersion -ne "${{ inputs.release_version }}") {
+            throw "release_version ${{ inputs.release_version }} does not match package.json version $pkgVersion."
+          }
           npm run dist:universal
           $requiredUnpacked = @(
             "dist-installer-v2/win-unpacked/resources/updater/HitzQMS.Updater.Service.exe",
@@ -215,160 +267,117 @@ jobs:
           # Sign installer using HSM / Azure Trusted Signing + RFC 3161 SHA-256 timestamp, then verify:
           & signtool.exe verify /pa /v $installer
 
-      - name: Generate and Ed25519-sign release manifest
+      - name: Generate and Ed25519-sign release manifests (pilot + stable)
         shell: pwsh
         env:
           HITZQMS_ED25519_PRIVATE_KEY_B64: ${{ secrets.HITZQMS_ED25519_PRIVATE_KEY_B64 }}
         run: |
+          if (-not $env:HITZQMS_ED25519_PRIVATE_KEY_B64) { throw "HITZQMS_ED25519_PRIVATE_KEY_B64 is missing from the release-pilot environment." }
           New-Item -ItemType Directory -Force -Path dist-release-signed | Out-Null
-          $installer = "dist-installer-v2/HitzQMS-Setup-v${{ inputs.release_version }}-x64.exe"
-          $packagePath = "releases/${{ inputs.release_channel }}/${{ inputs.release_version }}/HitzQMS-Setup-v${{ inputs.release_version }}-x64.exe"
-
-          & dist-release-tool/HitzQMS.Updater.ReleaseTool.exe manifest-sign `
-            --installer $installer `
-            --version "${{ inputs.release_version }}" `
-            --channel "${{ inputs.release_channel }}" `
-            --min-updater "${{ inputs.minimum_updater_version }}" `
-            --package-path $packagePath `
-            --publisher-subject "${{ vars.AUTHENTICODE_PUBLISHER_SUBJECT }}" `
-            --publisher-thumbprint "${{ vars.AUTHENTICODE_PUBLISHER_THUMBPRINT_SHA256 }}" `
-            --classification "${{ inputs.classification }}" `
-            --key-id "${{ vars.ED25519_SIGNING_KEY_ID }}" `
-            --pinned-pubkey "${{ vars.ED25519_PINNED_PUBLIC_KEY_B64 }}" `
-            --out-manifest "dist-release-signed/release-manifest.json" `
-            --out-sig "dist-release-signed/release-manifest.sig.b64"
-
-          & dist-release-tool/HitzQMS.Updater.ReleaseTool.exe manifest-verify `
-            --manifest "dist-release-signed/release-manifest.json" `
-            --sig "dist-release-signed/release-manifest.sig.b64" `
-            --key-id "${{ vars.ED25519_SIGNING_KEY_ID }}" `
-            --pubkey "${{ vars.ED25519_PINNED_PUBLIC_KEY_B64 }}" `
-            --channel "${{ inputs.release_channel }}" `
-            --installer $installer
-
+          $version = "${{ inputs.release_version }}"
+          $installerName = "HitzQMS-Setup-v$version-x64.exe"
+          $installer = "dist-installer-v2/$installerName"
+          Copy-Item $installer "dist-release-signed/$installerName"
           $actualSha512 = (Get-FileHash -LiteralPath $installer -Algorithm SHA512).Hash.ToLowerInvariant()
-          $manifestObj = Get-Content -Raw "dist-release-signed/release-manifest.json" | ConvertFrom-Json
-          if ($manifestObj.sha512 -ne $actualSha512 -or [int64]$manifestObj.packageSizeBytes -ne (Get-Item $installer).Length) {
-            throw "Release artifact SHA-512 or size integrity check failed."
+
+          foreach ($channel in @("pilot", "stable")) {
+            $manifest = "dist-release-signed/release-manifest.$channel.json"
+            $sig = "dist-release-signed/release-manifest.$channel.sig.b64"
+
+            & dist-release-tool/HitzQMS.Updater.ReleaseTool.exe manifest-sign `
+              --installer $installer `
+              --version $version `
+              --channel $channel `
+              --min-updater "${{ inputs.minimum_updater_version }}" `
+              --package-path "releases/$version/$installerName" `
+              --publisher-subject "${{ vars.AUTHENTICODE_PUBLISHER_SUBJECT }}" `
+              --publisher-thumbprint "${{ vars.AUTHENTICODE_PUBLISHER_THUMBPRINT_SHA256 }}" `
+              --classification "${{ inputs.classification }}" `
+              --key-id "${{ vars.ED25519_SIGNING_KEY_ID }}" `
+              --pinned-pubkey "${{ vars.ED25519_PINNED_PUBLIC_KEY_B64 }}" `
+              --out-manifest $manifest `
+              --out-sig $sig
+            if ($LASTEXITCODE -ne 0) { throw "manifest-sign failed for $channel (exit $LASTEXITCODE)" }
+
+            & dist-release-tool/HitzQMS.Updater.ReleaseTool.exe manifest-verify `
+              --manifest $manifest `
+              --sig $sig `
+              --key-id "${{ vars.ED25519_SIGNING_KEY_ID }}" `
+              --pubkey "${{ vars.ED25519_PINNED_PUBLIC_KEY_B64 }}" `
+              --channel $channel `
+              --installer $installer
+            if ($LASTEXITCODE -ne 0) { throw "manifest-verify failed for $channel (exit $LASTEXITCODE)" }
+
+            Set-Content -LiteralPath "dist-release-signed/release-manifest.$channel.keyid" -Value "${{ vars.ED25519_SIGNING_KEY_ID }}" -NoNewline -Encoding ascii
+
+            $manifestObj = Get-Content -Raw $manifest | ConvertFrom-Json
+            if ($manifestObj.sha512 -ne $actualSha512 -or [int64]$manifestObj.packageSizeBytes -ne (Get-Item $installer).Length) {
+              throw "Release artifact SHA-512 or size integrity check failed ($channel)."
+            }
           }
 
       - uses: actions/upload-artifact@v4
         with:
           name: signed-release-bundle
-          path: |
-            dist-installer-v2/HitzQMS-Setup-v${{ inputs.release_version }}-x64.exe
-            dist-release-signed/release-manifest.json
-            dist-release-signed/release-manifest.sig.b64
+          path: dist-release-signed/
           retention-days: 14
 
   publish-pilot:
-    name: 4. Publish Staged Release (Pilot Cohort)
+    name: 4. Publish GitHub pre-release (pilot installations)
     needs: build-sign-installer-and-manifest
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     environment: release-pilot
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: signed-release-bundle
           path: bundle
 
-      - name: Publish approved manifest & artifact to restricted API (pilot)
-        shell: pwsh
+      - name: Create pre-release v${{ inputs.release_version }} with signed assets
         env:
-          UPDATER_PUBLISH_API_URL: ${{ vars.UPDATER_PUBLISH_API_URL }}
-          UPDATER_PUBLISHER_ID: ${{ secrets.UPDATER_PUBLISHER_ID_PILOT }}
-          UPDATER_PUBLISHER_TOKEN: ${{ secrets.UPDATER_PUBLISHER_TOKEN_PILOT }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.release_version }}
         run: |
-          if (-not $env:UPDATER_PUBLISH_API_URL -or -not $env:UPDATER_PUBLISHER_ID -or -not $env:UPDATER_PUBLISHER_TOKEN) {
-            throw "Missing restricted publisher API configuration in release-pilot environment."
-          }
-          $manifestRaw = Get-Content -Raw "bundle/dist-release-signed/release-manifest.json"
-          $sigB64 = (Get-Content -Raw "bundle/dist-release-signed/release-manifest.sig.b64").Trim()
-          $body = @{
-            manifestRawJson = $manifestRaw
-            manifestSignatureBase64 = $sigB64
-            signingKeyId = "${{ vars.ED25519_SIGNING_KEY_ID }}"
-            rolloutStage = "pilot"
-            rolloutPercentage = 0
-            approvedBy = "${{ github.actor }}"
-          } | ConvertTo-Json -Depth 4
-          $uri = "$($env:UPDATER_PUBLISH_API_URL.TrimEnd('/'))/functions/v1/updater-publish-release"
-          Invoke-RestMethod -Method Post -Uri $uri -Headers @{
-            "Authorization" = "Bearer $($env:UPDATER_PUBLISHER_TOKEN)"
-            "X-HitzQMS-Publisher-Id" = $env:UPDATER_PUBLISHER_ID
-          } -ContentType "application/json" -Body $body | Out-Null
-          Write-Host "Published release ${{ inputs.release_version }} to pilot cohort."
-
-  promote-limited:
-    name: 5. Promote Staged Release (Limited Rollout)
-    needs: publish-pilot
-    if: ${{ inputs.promote_to_limited == true }}
-    runs-on: windows-latest
-    environment: release-limited
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: signed-release-bundle
-          path: bundle
-
-      - name: Promote release to limited rollout percentage
-        shell: pwsh
-        env:
-          UPDATER_PUBLISH_API_URL: ${{ vars.UPDATER_PUBLISH_API_URL }}
-          UPDATER_PUBLISHER_ID: ${{ secrets.UPDATER_PUBLISHER_ID_LIMITED }}
-          UPDATER_PUBLISHER_TOKEN: ${{ secrets.UPDATER_PUBLISHER_TOKEN_LIMITED }}
-        run: |
-          $manifestRaw = Get-Content -Raw "bundle/dist-release-signed/release-manifest.json"
-          $sigB64 = (Get-Content -Raw "bundle/dist-release-signed/release-manifest.sig.b64").Trim()
-          $pct = [int]"${{ inputs.limited_rollout_percentage }}"
-          if ($pct -lt 1 -or $pct -gt 99) { throw "limited_rollout_percentage must be 1..99." }
-          $body = @{
-            manifestRawJson = $manifestRaw
-            manifestSignatureBase64 = $sigB64
-            signingKeyId = "${{ vars.ED25519_SIGNING_KEY_ID }}"
-            rolloutStage = "limited"
-            rolloutPercentage = $pct
-            approvedBy = "${{ github.actor }}"
-          } | ConvertTo-Json -Depth 4
-          $uri = "$($env:UPDATER_PUBLISH_API_URL.TrimEnd('/'))/functions/v1/updater-publish-release"
-          Invoke-RestMethod -Method Post -Uri $uri -Headers @{
-            "Authorization" = "Bearer $($env:UPDATER_PUBLISHER_TOKEN)"
-            "X-HitzQMS-Publisher-Id" = $env:UPDATER_PUBLISHER_ID
-          } -ContentType "application/json" -Body $body | Out-Null
-          Write-Host "Promoted release ${{ inputs.release_version }} to limited rollout ($pct%)."
+          set -euo pipefail
+          ls -la bundle
+          for c in pilot stable; do
+            for f in "release-manifest.$c.json" "release-manifest.$c.sig.b64" "release-manifest.$c.keyid"; do
+              test -s "bundle/$f" || { echo "missing bundle/$f"; exit 1; }
+            done
+          done
+          test -s "bundle/HitzQMS-Setup-v$VERSION-x64.exe"
+          gh release create "v$VERSION" bundle/* \
+            --target "${{ github.sha }}" \
+            --title "HitzQMS $VERSION" \
+            --notes "HitzQMS $VERSION. Pilot installations update automatically; stable installations get it after promotion." \
+            --prerelease
+          echo "Published v$VERSION as a pre-release (pilot channel)."
 
   promote-stable:
-    name: 6. Promote Staged Release (Stable 100%)
-    needs: promote-limited
-    if: ${{ inputs.promote_to_stable == true }}
-    runs-on: windows-latest
+    name: 5. Promote to stable (all installations)
+    needs: publish-pilot
+    if: ${{ always() && (inputs.action == 'promote' || (inputs.action == 'publish' && inputs.promote_to_stable == true && needs.publish-pilot.result == 'success')) }}
+    runs-on: ubuntu-latest
     environment: release-stable
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: signed-release-bundle
-          path: bundle
-
-      - name: Promote release to stable (100%)
-        shell: pwsh
+      - name: Mark v${{ inputs.release_version }} as the latest full release
         env:
-          UPDATER_PUBLISH_API_URL: ${{ vars.UPDATER_PUBLISH_API_URL }}
-          UPDATER_PUBLISHER_ID: ${{ secrets.UPDATER_PUBLISHER_ID_STABLE }}
-          UPDATER_PUBLISHER_TOKEN: ${{ secrets.UPDATER_PUBLISHER_TOKEN_STABLE }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.release_version }}
         run: |
-          $manifestRaw = Get-Content -Raw "bundle/dist-release-signed/release-manifest.json"
-          $sigB64 = (Get-Content -Raw "bundle/dist-release-signed/release-manifest.sig.b64").Trim()
-          $body = @{
-            manifestRawJson = $manifestRaw
-            manifestSignatureBase64 = $sigB64
-            signingKeyId = "${{ vars.ED25519_SIGNING_KEY_ID }}"
-            rolloutStage = "stable"
-            rolloutPercentage = 100
-            approvedBy = "${{ github.actor }}"
-          } | ConvertTo-Json -Depth 4
-          $uri = "$($env:UPDATER_PUBLISH_API_URL.TrimEnd('/'))/functions/v1/updater-publish-release"
-          Invoke-RestMethod -Method Post -Uri $uri -Headers @{
-            "Authorization" = "Bearer $($env:UPDATER_PUBLISHER_TOKEN)"
-            "X-HitzQMS-Publisher-Id" = $env:UPDATER_PUBLISHER_ID
-          } -ContentType "application/json" -Body $body | Out-Null
-          Write-Host "Promoted release ${{ inputs.release_version }} to stable (100%)."
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release_version '$VERSION'"; exit 1
+          fi
+          assets=$(gh release view "v$VERSION" --json assets --jq '.assets[].name')
+          for f in release-manifest.stable.json release-manifest.stable.sig.b64 release-manifest.stable.keyid "HitzQMS-Setup-v$VERSION-x64.exe"; do
+            grep -qxF "$f" <<<"$assets" || { echo "Release v$VERSION has no $f; refusing to promote."; exit 1; }
+          done
+          gh release edit "v$VERSION" --prerelease=false --latest
+          echo "v$VERSION is now the latest stable release."

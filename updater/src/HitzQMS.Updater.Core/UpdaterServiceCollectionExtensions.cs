@@ -25,7 +25,15 @@ public static class UpdaterServiceCollectionExtensions
 
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<ISystemIdentityGuard, WindowsSystemIdentityGuard>();
-        services.AddSingleton<IUpdateCredentialStore, WindowsDpapiCredentialStore>();
+        services.AddSingleton<WindowsDpapiCredentialStore>();
+        services.AddSingleton<IUpdateCredentialStore>(sp =>
+        {
+            var dpapi = sp.GetRequiredService<WindowsDpapiCredentialStore>();
+            return sp.GetRequiredService<IOptions<UpdaterOptions>>().Value.UsesGitHubReleases
+                ? new SelfProvisioningCredentialStore(dpapi)
+                : dpapi;
+        });
+        services.AddSingleton<GitHubReleaseState>();
         services.AddSingleton<IManifestSignatureVerifier, Ed25519ManifestVerifier>();
         services.AddSingleton<IAuthenticodeVerifier, WindowsAuthenticodeVerifier>();
         services.AddSingleton<IPackageValidator, Sha512PackageValidator>();
@@ -69,23 +77,33 @@ public static class UpdaterServiceCollectionExtensions
             client.Timeout = TimeSpan.FromSeconds(5);
         });
 
-        services.AddSingleton<IUpdateManifestClient>(sp =>
-            new HttpUpdateManifestClient(
+        services.AddSingleton<IUpdateManifestClient>(sp => UsesGitHub(sp)
+            ? new GitHubReleasesManifestClient(
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient(ControlPlaneHttpClientName),
+                sp.GetRequiredService<IOptions<UpdaterOptions>>(),
+                sp.GetRequiredService<GitHubReleaseState>())
+            : new HttpUpdateManifestClient(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(ControlPlaneHttpClientName),
                 sp.GetRequiredService<IOptions<UpdaterOptions>>()));
 
-        services.AddSingleton<IInstallationAuthorizationClient>(sp =>
-            new HttpInstallationAuthorizationClient(
+        services.AddSingleton<IInstallationAuthorizationClient>(sp => UsesGitHub(sp)
+            ? new GitHubReleasesAuthorizationClient()
+            : new HttpInstallationAuthorizationClient(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(ControlPlaneHttpClientName),
                 sp.GetRequiredService<IOptions<UpdaterOptions>>()));
 
-        services.AddSingleton<ISignedDownloadUrlClient>(sp =>
-            new HttpSignedDownloadUrlClient(
+        services.AddSingleton<ISignedDownloadUrlClient>(sp => UsesGitHub(sp)
+            ? new GitHubReleasesDownloadUrlClient(
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient(ControlPlaneHttpClientName),
+                sp.GetRequiredService<IOptions<UpdaterOptions>>(),
+                sp.GetRequiredService<GitHubReleaseState>())
+            : new HttpSignedDownloadUrlClient(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(ControlPlaneHttpClientName),
                 sp.GetRequiredService<IOptions<UpdaterOptions>>()));
 
-        services.AddSingleton<IUpdateStatusReporter>(sp =>
-            new HttpUpdateStatusReporter(
+        services.AddSingleton<IUpdateStatusReporter>(sp => UsesGitHub(sp)
+            ? new LocalOnlyUpdateStatusReporter()
+            : new HttpUpdateStatusReporter(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(ControlPlaneHttpClientName),
                 sp.GetRequiredService<IOptions<UpdaterOptions>>()));
 
@@ -110,4 +128,7 @@ public static class UpdaterServiceCollectionExtensions
 
         return services;
     }
+
+    private static bool UsesGitHub(IServiceProvider sp) =>
+        sp.GetRequiredService<IOptions<UpdaterOptions>>().Value.UsesGitHubReleases;
 }
