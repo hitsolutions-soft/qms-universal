@@ -314,7 +314,7 @@ const ReceiptSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, set
               onClick={handleTestPrint}
               disabled={saving || testing}
               title="Dispatch test print job to Windows spooler"
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '6px', fontSize: '13px', background: '#f8fafc', borderColor: '#cbd5e1' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '6px', fontSize: '13px', background: '#f8fafc', borderColor: '#cbd5e1', color: '#334155' }}
             >
               <Printer size={14} color="#0284c7" />
               {testing ? 'Sending...' : 'Test Print'}

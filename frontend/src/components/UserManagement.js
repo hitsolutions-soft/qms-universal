@@ -1164,7 +1164,7 @@ const UserManagement = () => {
               }}
             >
               <UserPlus size={16} />
-              <span>+ Add User</span>
+              <span>Add User</span>
             </button>
           </div>
         </div>
