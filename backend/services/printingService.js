@@ -8,6 +8,7 @@
  * Supports configurable 80mm and 58mm paper layouts.
  */
 
+const thermalEscPos = require('../utils/thermalEscPos');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -1105,6 +1106,10 @@ class PrintingSystem {
     let browser = null;
     let page = null;
     let createdEphemeralPage = false;
+    // Thermal receipt printers get raw ESC/POS (image + cut), never a driver-sized page:
+    // their drivers offer 3276 mm roll forms and would feed metres of blank paper.
+    const useEscPos = thermalEscPos.shouldUseEscPos(targetPrinter);
+    let escposJob = null;
 
     try {
       if (typeof this.getBrowserInstance === 'function') {
@@ -1165,7 +1170,16 @@ class PrintingSystem {
       const pdfWidthMm = paperWidth === '58mm' ? 58 : 80;
       // Never let a short ticket produce a page wider than tall (landscape).
       const pdfHeightMm = Math.max(Math.ceil(fullHeight * 25.4 / 96 + 4), pdfWidthMm + 1);
-      await page.pdf({
+      if (useEscPos) {
+        const viewportWidth = paperWidth === '58mm' ? 219 : 302;
+        await page.setViewport({ width: viewportWidth, height: Math.max(10, Math.ceil(fullHeight)), deviceScaleFactor: 2 });
+        const png = await page.screenshot({ type: 'png', fullPage: true, omitBackground: false });
+        const mono = thermalEscPos.rasterizeToMono(
+          thermalEscPos.decodePng(Buffer.from(png)),
+          thermalEscPos.PRINT_DOTS[paperWidth === '58mm' ? '58mm' : '80mm']
+        );
+        escposJob = thermalEscPos.buildEscPosJob(mono, { copies: isTestPrint ? 1 : 2 });
+      } else await page.pdf({
         path: tempPdf,
         width: paperWidth === '58mm' ? '58mm' : '80mm',
         height: `${pdfHeightMm}mm`,
@@ -1206,7 +1220,10 @@ class PrintingSystem {
     const copies = isTestPrint ? 1 : 2;
 
     try {
-      if (sumatraExe) {
+      if (escposJob) {
+        printMethodUsed = 'ESC/POS-RAW';
+        await thermalEscPos.submitRawToWindowsPrinter(targetPrinter.name, escposJob, { docName: uniqueDocId });
+      } else if (sumatraExe) {
         await this.submitViaSumatra(sumatraExe, tempPdf, targetPrinter.name, copies);
       } else if (this.pdfToPrinter) {
         printMethodUsed = 'pdf-to-printer';
