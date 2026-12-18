@@ -23,7 +23,7 @@
     "InstallerTimeoutSeconds": 600,
     "HealthCheckTimeoutSeconds": 90,
     "PinnedEd25519PublicKeys": {
-      "release-key-prod-2026-v1": "REPLACE_WITH_32_BYTE_BASE64_PUBLIC_KEY_FROM_OFFLINE_CEREMONY"
+      "release-key-prod-2026-v1": "oDwzN+gVbSf4GgJuIDcMiDsDnJtJLEhZFIs43+VaHHA="
     },
     "MaintenanceWindow": {
       "StartHourLocal": 1,
