@@ -1493,6 +1493,14 @@ try {
   }
 }
 
+// Raw ESC/POS printing for thermal receipt printers (see backend/utils/thermalEscPos.js).
+let thermalEscPos = null;
+try {
+  thermalEscPos = require('./backend/utils/thermalEscPos');
+} catch (e) {
+  thermalEscPos = null;
+}
+
 let classifyElectronPrinterStatus;
 try {
   ({ classifyElectronPrinterStatus } = require('./backend/utils/printerReadiness'));
@@ -1883,6 +1891,54 @@ async function applyReceiptPageSize(printWin) {
   return { widthMm, heightMm, pageSize: { width: widthMm * 1000, height: heightMm * 1000 } };
 }
 
+// Renders the receipt in an offscreen window and returns its pixels. Hidden windows cannot be
+// captured reliably (UnknownVizError), offscreen rendering can. Zoom 2 gives the printer's
+// 203 dpi enough detail; the window is destroyed after every ticket.
+async function captureReceiptBitmap(receiptHtml, widthMm) {
+  const cssWidth = widthMm === 58 ? 219 : 302;
+  const zoom = 2;
+  const win = new BrowserWindow({
+    show: false,
+    width: cssWidth * zoom,
+    height: 600,
+    webPreferences: {
+      offscreen: true,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+      backgroundThrottling: false
+    }
+  });
+  try {
+    win.webContents.setFrameRate(15);
+    await win.webContents.loadURL('about:blank');
+    await loadReceiptHtmlFast(win, receiptHtml);
+    const cssHeight = await win.webContents.executeJavaScript(`(() => {
+      document.body && (document.body.style.width = '${cssWidth}px');
+      // Scrollbars would be captured and printed as a line under the ticket.
+      const st = document.createElement('style');
+      st.textContent = 'html,body{overflow:hidden !important}::-webkit-scrollbar{display:none !important}';
+      (document.head || document.documentElement).appendChild(st);
+      return Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0));
+    })()`, true);
+    win.webContents.setZoomFactor(zoom);
+    win.setContentSize(cssWidth * zoom, Math.max(20, Math.min(Number(cssHeight) || 600, 6000)) * zoom);
+    await new Promise((r) => setTimeout(r, 250));
+    const img = await win.webContents.capturePage();
+    if (!img || img.isEmpty()) throw new Error('Receipt capture returned an empty image');
+    const dip = img.getSize();
+    const bitmap = img.toBitmap();
+    const pixels = bitmap.length / 4;
+    const ratio = Math.sqrt(pixels / (dip.width * dip.height));
+    const width = Math.round(dip.width * ratio);
+    const height = Math.floor(pixels / width);
+    return { width, height, data: bitmap, channelOrder: 'bgra' };
+  } finally {
+    try { win.destroy(); } catch (_) { }
+  }
+}
+
 function printReceiptSilent(printWin, printOptions) {
   return new Promise((resolve) => {
     printWin.webContents.print(printOptions, (success, failureReason) => {
@@ -2132,13 +2188,49 @@ ipcMain.handle('print-local-receipt', async (event, payload, options = {}) => {
         margins: { marginType: 'none' }
       };
 
+      // Thermal receipt printers: raw ESC/POS (ticket image + cut). A driver-sized page lets
+      // drivers like the Xprinter XP-80 pick their 3276 mm roll form and feed blank paper.
+      const targetInfo = (allPrintersRaw || []).find((p) => p && p.name === targetDevice) || { name: targetDevice };
+      const targetOpts = targetInfo.options || {};
+      const useEscPos = Boolean(thermalEscPos) && thermalEscPos.shouldUseEscPos({
+        name: targetInfo.name,
+        displayName: targetInfo.displayName,
+        description: targetInfo.description,
+        driverName: targetOpts['printer-make-and-model'] || targetOpts['driver-name'] || ''
+      });
+
       const tSpool0 = process.hrtime.bigint();
-      const printResult = await Promise.race([
-        printReceiptSilent(_receiptPrintWin || printWin, printOptions),
-        new Promise((resolve) =>
-          setTimeout(() => resolve({ success: false, failureReason: 'PRINT_TIMEOUT', timedOut: true }), 10000)
-        )
-      ]);
+      let printMethod = 'electron-driver';
+      let printResult;
+      if (useEscPos) {
+        printMethod = 'escpos-raw';
+        try {
+          const bitmap = await captureReceiptBitmap(receiptHtml, receiptPage.widthMm);
+          const mono = thermalEscPos.rasterizeToMono(
+            bitmap,
+            thermalEscPos.PRINT_DOTS[receiptPage.widthMm === 58 ? '58mm' : '80mm']
+          );
+          const job = thermalEscPos.buildEscPosJob(mono, { copies });
+          await thermalEscPos.submitRawToWindowsPrinter(targetDevice, job, {
+            docName: `HitzQMS ${ticketNumber || 'ticket'} ${printRequestId}`
+          });
+          printResult = { success: true, failureReason: null };
+        } catch (rawErr) {
+          logMsg(`⚠️ [ESC/POS PRINT] req=${printRequestId} printer="${targetDevice}" failed: ${rawErr.message}`, true);
+          printResult = {
+            success: false,
+            failureReason: rawErr.message,
+            timedOut: rawErr.code === 'PRINT_TIMEOUT'
+          };
+        }
+      } else {
+        printResult = await Promise.race([
+          printReceiptSilent(_receiptPrintWin || printWin, printOptions),
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ success: false, failureReason: 'PRINT_TIMEOUT', timedOut: true }), 10000)
+          )
+        ]);
+      }
       timings.spoolSubmitMs = Number(process.hrtime.bigint() - tSpool0) / 1e6;
       timings.totalMs = Number(process.hrtime.bigint() - t0) / 1e6;
 
@@ -2156,7 +2248,7 @@ ipcMain.handle('print-local-receipt', async (event, payload, options = {}) => {
 
       logMsg(
         `🖨️ [ELECTRON PRINT] req=${printRequestId} ticket=${ticketNumber} printer="${targetDevice}" copies=${copies} ` +
-        `page=${receiptPage.widthMm}x${receiptPage.heightMm}mm portrait ` +
+        `method=${printMethod} page=${receiptPage.widthMm}x${receiptPage.heightMm}mm portrait ` +
         `printers=${timingOut.printersMs}ms(cache=${timingOut.printersFromCache}) html=${timingOut.htmlMs}ms ` +
         `render=${timingOut.renderMs}ms spoolSubmit=${timingOut.spoolSubmitMs}ms total=${timingOut.totalMs}ms`
       );
