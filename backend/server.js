@@ -4883,6 +4883,23 @@ io.on("connection", async (socket) => {
               else clearTimeout(timerData);
               counterDisconnectTimers.delete(canonicalId);
             }
+            // Presence came back through a heartbeat (e.g. the socket re-authenticated after a
+            // network outage) while the grace timer had already stored 'offline': restore it as
+            // join-counter does, so the operator is not left unable to call tickets.
+            if (existingCounter && existingCounter.enabled !== false &&
+                String(existingCounter.status || '').toLowerCase() === 'offline') {
+              const hasTicket = Boolean(existingCounter.current_ticket_id || existingCounter.currentTicketId);
+              const restoredStatus = hasTicket ? 'serving' : 'active';
+              await dal.updateCounter(existingCounter.id, { status: restoredStatus });
+              io.emit('counter-status-changed', {
+                counterId: existingCounter.id,
+                counterNumber: existingCounter.counterNumber,
+                status: restoredStatus,
+                online: true,
+                timestamp: new Date().toISOString()
+              });
+              console.log(`✅ Counter ${canonicalId} presence restored by heartbeat — status ${restoredStatus}`);
+            }
           }
         } catch (_) { }
       }
