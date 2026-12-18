@@ -117,7 +117,12 @@ function resolveCloudLaunchEnv(envMap = {}, options = {}) {
   };
 }
 
-const HTTP_PORT = parseInt(process.env.QMS_DEV_HTTP_PORT || process.env.LAHORE_HTTP_PORT || String(defaults.httpPort), 10);
+const HTTP_PORT_EXPLICIT = Boolean(process.env.QMS_DEV_HTTP_PORT || process.env.LAHORE_HTTP_PORT);
+let HTTP_PORT = parseInt(process.env.QMS_DEV_HTTP_PORT || process.env.LAHORE_HTTP_PORT || String(defaults.httpPort), 10);
+// When the default port is held by another program (typically an installed HitzQMS on this
+// PC, which also uses 5200), development moves to a free port here. 5200-5215 belong to
+// installed servers and 5220-5299 to Fresh Isolated Environments, so 5300+ never clashes.
+const DEV_FALLBACK_HTTP_PORTS = [5300, 5301, 5302, 5303, 5304, 5305, 5306, 5307, 5308, 5309];
 const DB_PORT = parseInt(process.env.QMS_DEV_DB_PORT || process.env.LAHORE_DB_PORT || String(defaults.dbPort), 10);
 const DB_NAME = process.env.QMS_DEV_DB_NAME || process.env.LAHORE_DB_NAME || defaults.database;
 const DB_USER = process.env.QMS_DEV_DB_USER || process.env.LAHORE_DB_USER || defaults.user;
@@ -665,8 +670,19 @@ async function main() {
   ensureDir(path.join(UPLOADS_DIR, 'temp'));
   ensureDir(path.join(UPLOADS_DIR, 'logo'));
 
-  const httpFree = await isPortFree(HTTP_PORT, '0.0.0.0');
-  const httpFreeLoopback = httpFree || await isPortFree(HTTP_PORT, '127.0.0.1');
+  const portIsFree = async (p) => (await isPortFree(p, '0.0.0.0')) && (await isPortFree(p, '127.0.0.1'));
+  if (!(await portIsFree(HTTP_PORT)) && !HTTP_PORT_EXPLICIT) {
+    const busyPort = HTTP_PORT;
+    for (const candidate of DEV_FALLBACK_HTTP_PORTS) {
+      if (await portIsFree(candidate)) {
+        HTTP_PORT = candidate;
+        console.log(`ℹ️ Port ${busyPort} is in use by another program (for example the installed HitzQMS on this PC). ` +
+          `QMS-Dev will use port ${HTTP_PORT} instead; the other program is left untouched.`);
+        break;
+      }
+    }
+  }
+  const httpFreeLoopback = await portIsFree(HTTP_PORT);
   if (!httpFreeLoopback) {
     fail(
       `Backend port ${HTTP_PORT} is already in use. Refusing to kill its owner. ` +

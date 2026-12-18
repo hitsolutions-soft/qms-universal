@@ -71,6 +71,24 @@ function assertLahoreProductCredentials(creds, env = process.env) {
   }
 }
 
+/** True when this Node process was started to run a test file (node .../x.test.js). */
+function isRunningTestScript() {
+  const mainFile = (require.main && require.main.filename) || process.argv[1] || '';
+  return /\.test\.js$/i.test(mainFile);
+}
+
+/** The PC's real ProgramData folder, independent of ALLUSERSPROFILE/PROGRAMDATA overrides. */
+function getRealMachineProgramDataRoot() {
+  const drive = String(process.env.SystemDrive || 'C:').replace(/[\\/]+$/, '');
+  return path.join(`${drive}\\`, 'ProgramData');
+}
+
+function isPathInside(candidate, root) {
+  if (!candidate || !root) return false;
+  const rel = path.relative(path.resolve(root).toLowerCase(), path.resolve(candidate).toLowerCase());
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
 function resolveProgramDataCredentialsPath(env = process.env) {
   if (isLahoreDev(env) || isPeshawarDev(env)) {
     return path.join(getQmsDataDir(env), 'credentials.json');
@@ -459,6 +477,22 @@ class LocalPgPool extends EventEmitter {
           path.join(env.APPDATA, 'Hospital Queue Management System', 'credentials.json'),
           path.join(env.APPDATA, 'HospitalQMS', 'credentials.json')
         );
+      }
+    }
+
+    // A test script must never reach the database of a real installation on this PC
+    // (e.g. C:\ProgramData\HitzQMS). Tests that left accounts there made the installed
+    // app skip its first-run setup and show a login nobody could use.
+    if (isRunningTestScript() && env.QMS_ALLOW_INSTALLED_DB_IN_TESTS !== '1') {
+      const realProgramData = getRealMachineProgramDataRoot();
+      const blocked = candidatePaths.filter((p) => isPathInside(p, realProgramData));
+      if (blocked.length > 0) {
+        const err = new Error(
+          `Refusing to use an installed HitzQMS database from a test (${blocked[0]}). ` +
+          'Point the test at an isolated database (QMS_DEV/QMS_LAHORE_DEV with QMS_RUNTIME_ROOT, or a temporary ALLUSERSPROFILE).'
+        );
+        err.code = 'QMS_TEST_INSTALLED_DB_REFUSED';
+        throw err;
       }
     }
 

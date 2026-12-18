@@ -1836,6 +1836,53 @@ function loadReceiptHtmlFast(printWin, receiptHtml) {
   });
 }
 
+// Thermal receipt printers must be given an explicit page the size of the ticket.
+// Without one, Windows uses the driver's default paper: on an 80 mm printer that is
+// often A4/Letter (the ticket lands outside the roll, so blank paper comes out) or a
+// 3 m "continuous" roll (the printer keeps feeding). The page is always taller than
+// it is wide (portrait) and capped so a job can never feed paper without end.
+const RECEIPT_MAX_PAGE_HEIGHT_MM = 600;
+
+async function applyReceiptPageSize(printWin) {
+  let widthMm = 80;
+  let contentMm = 0;
+  try {
+    const m = await printWin.webContents.executeJavaScript(`(() => {
+      const pxToMm = (px) => px * 25.4 / 96;
+      const de = document.documentElement;
+      const b = document.body;
+      const ticket = document.querySelector('.ticket');
+      const ticketBottom = ticket ? ticket.getBoundingClientRect().bottom + window.scrollY : 0;
+      const heightPx = Math.max(ticketBottom, b ? b.scrollHeight : 0, b ? b.offsetHeight : 0);
+      return { widthMm: pxToMm(de.getBoundingClientRect().width || 0), heightMm: pxToMm(heightPx) };
+    })()`, true);
+    if (m && Number.isFinite(m.widthMm) && m.widthMm > 0 && m.widthMm < 70) widthMm = 58;
+    if (m && Number.isFinite(m.heightMm)) contentMm = m.heightMm;
+  } catch (_) { }
+
+  const heightMm = Math.min(
+    RECEIPT_MAX_PAGE_HEIGHT_MM,
+    Math.max(Math.ceil(contentMm + 4), widthMm + 1)
+  );
+
+  // Make the document's own @page agree with the page size given to the printer.
+  try {
+    await printWin.webContents.executeJavaScript(`(() => {
+      let s = document.getElementById('qms-receipt-page-size');
+      if (!s) {
+        s = document.createElement('style');
+        s.id = 'qms-receipt-page-size';
+        (document.head || document.documentElement).appendChild(s);
+      }
+      s.textContent = '@page { size: ${widthMm}mm ${heightMm}mm; margin: 0; }';
+      return true;
+    })()`, true);
+  } catch (_) { }
+
+  // Electron pageSize is in microns.
+  return { widthMm, heightMm, pageSize: { width: widthMm * 1000, height: heightMm * 1000 } };
+}
+
 function printReceiptSilent(printWin, printOptions) {
   return new Promise((resolve) => {
     printWin.webContents.print(printOptions, (success, failureReason) => {
@@ -2074,12 +2121,14 @@ ipcMain.handle('print-local-receipt', async (event, payload, options = {}) => {
       timings.renderMs = Number(process.hrtime.bigint() - tRender0) / 1e6;
 
       const copies = payload.isTestPrint ? 1 : 2;
+      const receiptPage = await applyReceiptPageSize(_receiptPrintWin || printWin);
       const printOptions = {
         silent: true,
         printBackground: true,
         deviceName: targetDevice,
         copies,
         landscape: false,
+        pageSize: receiptPage.pageSize,
         margins: { marginType: 'none' }
       };
 
@@ -2107,6 +2156,7 @@ ipcMain.handle('print-local-receipt', async (event, payload, options = {}) => {
 
       logMsg(
         `🖨️ [ELECTRON PRINT] req=${printRequestId} ticket=${ticketNumber} printer="${targetDevice}" copies=${copies} ` +
+        `page=${receiptPage.widthMm}x${receiptPage.heightMm}mm portrait ` +
         `printers=${timingOut.printersMs}ms(cache=${timingOut.printersFromCache}) html=${timingOut.htmlMs}ms ` +
         `render=${timingOut.renderMs}ms spoolSubmit=${timingOut.spoolSubmitMs}ms total=${timingOut.totalMs}ms`
       );
@@ -2523,6 +2573,28 @@ function isExactWorkspaceDevBackend(pid, details) {
 }
 
 // Validate QMS application identity and compatible runtime on a port before reusing it
+/** Database port of this workspace's isolated development database (null outside dev mode). */
+function expectedDevDatabasePort() {
+  if (!isIsolatedDevMode) return null;
+  const fromEnv = parseInt(process.env.LOCAL_PG_PORT || '', 10);
+  if (Number.isFinite(fromEnv) && fromEnv > 0) return fromEnv;
+  try {
+    const creds = JSON.parse(fs.readFileSync(path.join(getQmsDataDir(), 'credentials.json'), 'utf8'));
+    const p = parseInt(creds && creds.port, 10);
+    return Number.isFinite(p) && p > 0 ? p : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** True in dev mode when a health response comes from a server on a different database. */
+function isForeignDatabaseForDevMode(healthData) {
+  const expected = expectedDevDatabasePort();
+  if (!expected) return false;
+  const reported = parseInt(healthData && healthData.db && healthData.db.port, 10);
+  return Number.isFinite(reported) && reported > 0 && reported !== expected;
+}
+
 function validateQmsRuntime(port = isolatedDefaultHttpPort(), timeoutMs = 2500) {
   return new Promise((resolve) => {
     let settled = false;
@@ -2568,8 +2640,16 @@ function validateQmsRuntime(port = isolatedDefaultHttpPort(), timeoutMs = 2500) 
               (data.db && data.db.state === 'CONNECTING')
             )
           );
+          // Development must only ever use its own backend. An installed HitzQMS on this PC can
+          // answer on the same port; attaching to it mixes the dev app with the installed
+          // database (setup then looks for its token in the wrong folder).
+          const foreignDatabase = isQms && isForeignDatabaseForDevMode(data);
+          if (foreignDatabase) {
+            logMsg(`🛑 [DEV ISOLATION] The QMS server on port ${port} uses database port ${data.db && data.db.port}, not this workspace's development database (${expectedDevDatabasePort()}). It is not reused.`, true);
+          }
           finish({
-            isValid: isQms && (res.statusCode === 503 || (res.statusCode >= 200 && res.statusCode < 500)),
+            isValid: isQms && !foreignDatabase && (res.statusCode === 503 || (res.statusCode >= 200 && res.statusCode < 500)),
+            foreignDatabase,
             dbConnected,
             migrationsReady,
             initializing,
@@ -2972,6 +3052,17 @@ function waitForServer(url, timeoutMs = 60000) {
               migrationsReady: false,
               healthStatus: 'wrong_installation',
               lastError: `Port answered by another HitzQMS installation (${data.installationId || 'default'})`
+            }, false);
+          }
+
+          if (isQms && isForeignDatabaseForDevMode(data)) {
+            logMsg(`🛑 ${url} is a QMS server on database port ${data.db && data.db.port}, not this workspace's development database (${expectedDevDatabasePort()}). Not using it.`, true);
+            return finish({
+              reachable: false,
+              dbConnected: false,
+              migrationsReady: false,
+              healthStatus: 'wrong_installation',
+              lastError: `Port answered by another HitzQMS server (database port ${data.db && data.db.port})`
             }, false);
           }
 
