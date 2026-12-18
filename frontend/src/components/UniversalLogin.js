@@ -19,6 +19,7 @@ import {
   RefreshCw,
   ShieldCheck
 } from 'lucide-react';
+import AccountRecoveryDialog from './AccountRecoveryDialog';
 import '../styles/UniversalLogin.css';
 
 const COUNTER_LOGIN_PATH_KEY = 'qms_counter_login_path';
@@ -34,6 +35,7 @@ const UniversalLogin = ({ component = 'counter', redirectPath }) => {
   const [boundCounter, setBoundCounter] = useState(null);
   const [boundDispenser, setBoundDispenser] = useState(null);
   const [loginToken, setLoginToken] = useState(null);
+  const [showRecovery, setShowRecovery] = useState(false);
   const [liveTime, setLiveTime] = useState(() => new Date());
   const navigate = useNavigate();
 
@@ -513,10 +515,27 @@ const UniversalLogin = ({ component = 'counter', redirectPath }) => {
                     </>
                   )}
                 </button>
+
+                {!isDedicatedDeviceLogin && (
+                  <button
+                    type="button"
+                    className="login-forgot-link"
+                    onClick={() => { setError(''); setShowRecovery(true); }}
+                  >
+                    Forgot username or password?
+                  </button>
+                )}
               </form>
             )}
           </div>
         </div>
+
+        {showRecovery && (
+          <AccountRecoveryDialog
+            onClose={() => setShowRecovery(false)}
+            onRecovered={(recoveredUsername) => { setUsername(recoveredUsername); setPassword(''); }}
+          />
+        )}
 
         <div className="login-footer-theme">
           <div className="footer-content-theme">
