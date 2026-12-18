@@ -3428,7 +3428,7 @@ app.get("/api/receipt-templates/settings", authenticateToken, requireAdmin, asyn
 // QR printing on/off switch for ticket receipts (Ticket Dispensers page).
 // Stored as dispenser_settings.qrPrintingEnabled (default ON); also mirrored to the
 // Receipt Settings "Print QR Code" checkbox so both screens agree.
-app.get("/api/receipt-templates/qr-printing", authenticateToken, requireAdmin, async (req, res) => {
+app.get("/api/receipt-templates/qr-printing", adminOperationLimiter, authenticateToken, requireAdmin, async (req, res) => {
   try {
     const settings = await dal.getSystemSettings();
     const rawDispenser = settings?.dispenser_settings || settings?.dispenserSettings || {};
@@ -3438,7 +3438,7 @@ app.get("/api/receipt-templates/qr-printing", authenticateToken, requireAdmin, a
   }
 });
 
-app.put("/api/receipt-templates/qr-printing", authenticateToken, requireAdmin, async (req, res) => {
+app.put("/api/receipt-templates/qr-printing", adminOperationLimiter, authenticateToken, requireAdmin, async (req, res) => {
   try {
     if (typeof req.body?.enabled !== 'boolean') {
       return res.status(400).json({ success: false, error: 'enabled must be true or false' });
