@@ -193,15 +193,43 @@ router.post('/generate', ticketGenerateLock(), async (req, res) => {
     let trackingUrl = null;
     try {
       const { validateHeadOfficeUrl } = require('../utils/headOfficeUrlValidator');
+      const branchVault = require('../services/branchVault');
       const sysSettings = await dal.getSystemSettings().catch(() => null);
       const fbCfg = sysSettings?.feedbackSettings || sysSettings?.feedback_settings || {};
-      const candidateBase = (
+      const dispCfg = sysSettings?.dispenser_settings || sysSettings?.dispenserSettings || {};
+      // QR printing switched OFF on the Ticket Dispensers page: no QR link, so no QR on the receipt.
+      const qrPrintingEnabled = dispCfg.qrPrintingEnabled !== false;
+      let candidateBase = !qrPrintingEnabled ? '' : (
         (typeof fbCfg.publicBaseUrl === 'string' && fbCfg.publicBaseUrl.trim()) ||
         (typeof process.env.PUBLIC_FEEDBACK_URL === 'string' && process.env.PUBLIC_FEEDBACK_URL.trim()) ||
         (typeof process.env.PUBLIC_TRACKING_URL === 'string' && process.env.PUBLIC_TRACKING_URL.trim()) ||
         (typeof process.env.HEAD_OFFICE_PORTAL_URL === 'string' && process.env.HEAD_OFFICE_PORTAL_URL.trim()) ||
         ''
       );
+      if (!candidateBase && qrPrintingEnabled) {
+        // Non-blocking memory-only vault lookup first (never spawn PowerShell on ticket hot path).
+        // Prefer the separate Public Services site advertised by the Head Office Portal;
+        // fall back to the Portal URL, which redirects public QR routes to it.
+        let hoPortalUrl = (typeof branchVault.getCachedPortalUrl === 'function' ? branchVault.getCachedPortalUrl() : '') || '';
+        if (!hoPortalUrl) {
+          try {
+            const hoCfg = await dal.getHeadOfficeConfig();
+            hoPortalUrl = hoCfg?.portalUrl || hoCfg?.serviceUrl || '';
+          } catch (_) {}
+        }
+        // Current address from the Portal's discovery document (background-refreshed, in memory),
+        // then the address stored at activation, then the Portal itself.
+        let discoveredPublicBase = null;
+        try {
+          discoveredPublicBase = require('../services/publicTrackingBase').getDiscoveredPublicTrackingBase(hoPortalUrl);
+        } catch (_) {}
+        const hoPortalFallback =
+          discoveredPublicBase ||
+          (typeof branchVault.getCachedPublicTrackingBaseUrl === 'function' ? branchVault.getCachedPublicTrackingBaseUrl() : '') ||
+          hoPortalUrl ||
+          '';
+        candidateBase = typeof hoPortalFallback === 'string' ? hoPortalFallback.trim() : '';
+      }
       if (candidateBase) {
         const validated = validateHeadOfficeUrl(candidateBase, { forceProduction: true });
         const cleanBase = (validated.origin + validated.pathname).replace(/\/+$/, '');
@@ -250,12 +278,6 @@ router.post('/generate', ticketGenerateLock(), async (req, res) => {
 
     console.log(`✅ Ticket ${populatedTicket.ticketNumber} saved successfully (Queue: ${waitingCount})`);
 
-    // Local commit is authoritative; outbox row is in the same DB transaction via trigger.
-    // Kick cloud upload immediately when online — never claim synced until cloud confirms.
-    try {
-      require('../utils/requestCloudSync').requestCloudSync('ticket_issued');
-    } catch (_) {}
-
     // 4. Generate scoped print authorization token tied strictly to this ticket
     const printToken = jwt.sign(
       {
@@ -277,6 +299,14 @@ router.post('/generate', ticketGenerateLock(), async (req, res) => {
       trackingToken: rawTrackingToken,
       trackingUrl,
       message: `Ticket ${populatedTicket.ticketNumber} generated successfully`
+    });
+
+    // Local commit is authoritative; outbox row is in the same DB transaction via trigger.
+    // Kick cloud upload asynchronously AFTER responding so Head Office checks/network never delay ticket printing.
+    setImmediate(() => {
+      try {
+        require('../utils/requestCloudSync').requestCloudSync('ticket_issued');
+      } catch (_) {}
     });
 
   } catch (error) {

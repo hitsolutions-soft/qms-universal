@@ -15,7 +15,22 @@ class LoginLockoutService {
     return {maxAttempts,lockMinutes};
   }
   async verify(userId,password) {
-    const policy=await this.policy(),client=await this.pool.connect();
+    const policy=await this.policy();
+    // Phase 1: Lightweight read (no row lock held across CPU-intensive bcrypt.compare)
+    const {rows:preRows}=await this.pool.query(
+      'SELECT id,password,login_attempts,lock_until,is_active,is_deleted,clock_timestamp() AS now FROM users WHERE id=$1',
+      [userId]
+    );
+    const preUser=preRows[0];
+    if(!preUser||preUser.is_active===false||preUser.is_deleted===true){return {valid:false};}
+    const preNow=new Date(preUser.now).getTime(),preUntil=preUser.lock_until?new Date(preUser.lock_until).getTime():0;
+    if(preUntil>preNow){return this.locked(preUntil,preNow);}
+
+    const hashSnapshot=typeof preUser.password==='string'?preUser.password:'';
+    const valid=hashSnapshot.startsWith('$2')&&await bcrypt.compare(password,hashSnapshot);
+
+    // Phase 2: Short atomic lock strictly for state transition (no bcrypt inside transaction)
+    const client=await this.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query("SET LOCAL lock_timeout='5s'");
@@ -25,10 +40,11 @@ class LoginLockoutService {
       const {rows:clock}=await client.query('SELECT clock_timestamp() AS now');
       const now=new Date(clock[0].now).getTime(),until=user.lock_until?new Date(user.lock_until).getTime():0;
       if(until>now){await client.query('COMMIT');return this.locked(until,now);}
+      // If password hash rotated mid-flight, refuse stale valid result safely
+      const stillMatchesHash=valid&&user.password===hashSnapshot;
+      if(stillMatchesHash){await client.query('UPDATE users SET login_attempts=0,lock_until=NULL WHERE id=$1',[userId]);await client.query('COMMIT');return {valid:true};}
       // An expired lock starts a fresh attempt window. Requests during lock never extend it.
       const attempts=until?0:Number(user.login_attempts||0);
-      const valid=typeof user.password==='string'&&user.password.startsWith('$2')&&await bcrypt.compare(password,user.password);
-      if(valid){await client.query('UPDATE users SET login_attempts=0,lock_until=NULL WHERE id=$1',[userId]);await client.query('COMMIT');return {valid:true};}
       const next=attempts+1,lock=next>=policy.maxAttempts?new Date(now+policy.lockMinutes*60000):null;
       await client.query('UPDATE users SET login_attempts=$2,lock_until=$3 WHERE id=$1',[userId,next,lock]);
       await client.query('COMMIT');

@@ -17,7 +17,7 @@ const DisplayPreview = ({ type, settings, screenSettings }) => {
       case 'waiting': return 'Waiting Area Live Screen Preview';
       case 'dispenser': return 'Ticket Dispenser Kiosk Preview';
       case 'counter': return 'Counter Operator Screen Preview';
-      case 'individual': return 'Doctor Room / Individual Waiting Display';
+      case 'individual': return 'Service Room / Individual Waiting Display';
       default: return 'Screen Display Preview';
     }
   };
@@ -76,7 +76,7 @@ const DisplayPreview = ({ type, settings, screenSettings }) => {
               <div className="tv-serving-hero-card">
                 <span className="tv-serving-badge-lbl">NOW SERVING</span>
                 <span className="tv-serving-ticket-no">A-102</span>
-                <span className="tv-serving-counter-dest">Counter 1 • General OPD</span>
+                <span className="tv-serving-counter-dest">Counter 1 • General Services</span>
               </div>
             )}
 
@@ -85,16 +85,16 @@ const DisplayPreview = ({ type, settings, screenSettings }) => {
                 <span className="tv-queue-list-title">Next In Queue</span>
                 <div className="tv-queue-list-items">
                   <div className="tv-queue-item-row">
-                    <span>Token A-103</span>
-                    <span>General OPD</span>
+                    <span>Ticket A-103</span>
+                    <span>General Services</span>
                   </div>
                   <div className="tv-queue-item-row">
-                    <span>Token B-205</span>
-                    <span>Cardiology</span>
+                    <span>Ticket B-205</span>
+                    <span>Verification Desk</span>
                   </div>
                   <div className="tv-queue-item-row">
-                    <span>Token E-001</span>
-                    <span style={{ color: '#fca5a5' }}>Emergency</span>
+                    <span>Ticket E-001</span>
+                    <span style={{ color: '#fca5a5' }}>Priority Express</span>
                   </div>
                 </div>
               </div>
@@ -133,19 +133,19 @@ const DisplayPreview = ({ type, settings, screenSettings }) => {
           <div className="kiosk-dept-buttons-grid">
             <div className="kiosk-dept-btn-mock">
               <UserCheck size={18} color="#0284c7" />
-              <span>General OPD</span>
+              <span>General Services</span>
             </div>
             <div className="kiosk-dept-btn-mock">
               <Ticket size={18} color="#059669" />
-              <span>Cardiology</span>
+              <span>Verification</span>
             </div>
             <div className="kiosk-dept-btn-mock">
               <Monitor size={18} color="#7c3aed" />
-              <span>Pharmacy</span>
+              <span>Customer Care</span>
             </div>
             <div className="kiosk-dept-btn-mock" style={{ border: '2px solid #ef4444' }}>
               <AlertCircle size={18} color="#dc2626" />
-              <span style={{ color: '#dc2626' }}>Emergency</span>
+              <span style={{ color: '#dc2626' }}>Priority Desk</span>
             </div>
           </div>
 
@@ -169,7 +169,7 @@ const DisplayPreview = ({ type, settings, screenSettings }) => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(0,0,0,0.1)', paddingBottom: 10 }}>
             <div>
               <span style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', opacity: 0.7 }}>Counter 1</span>
-              <h3 style={{ margin: '2px 0 0 0', fontSize: '1.1rem' }}>General OPD Desk</h3>
+              <h3 style={{ margin: '2px 0 0 0', fontSize: '1.1rem' }}>General Services Desk</h3>
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
               <span style={{ background: '#d1fae5', color: '#065f46', padding: '3px 8px', borderRadius: 4, fontSize: '0.72rem', fontWeight: 700 }}>
@@ -203,7 +203,7 @@ const DisplayPreview = ({ type, settings, screenSettings }) => {
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>Dr. Room 3 • Cardiology</h3>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>Service Room 3 • Verification</h3>
               <p style={{ margin: '2px 0 0 0', fontSize: '0.74rem', opacity: 0.85 }}>{hospitalName}</p>
             </div>
             <div style={{ fontSize: '1.2rem', fontWeight: 800, fontFamily: 'monospace' }}>

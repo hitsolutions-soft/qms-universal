@@ -97,6 +97,8 @@ public sealed class MockLocalBackendHttpHandler : HttpMessageHandler
     public bool BackendReachable { get; set; } = true;
     public bool BackendHealthy { get; set; } = true;
     public bool DatabaseConnected { get; set; } = true;
+    public bool? MigrationsReady { get; set; }
+    public string? HealthStatusOverride { get; set; }
     public string ReportedVersion { get; set; } = "2.1.0";
     public int WaitingTickets { get; set; }
     public int ActiveCounters { get; set; }
@@ -142,13 +144,16 @@ public sealed class MockLocalBackendHttpHandler : HttpMessageHandler
 
         if (path.EndsWith("/api/health", StringComparison.OrdinalIgnoreCase))
         {
-            var statusCode = BackendHealthy && DatabaseConnected ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable;
+            var isIncompatible = string.Equals(HealthStatusOverride, "incompatible_schema", StringComparison.OrdinalIgnoreCase);
+            var statusCode = (!isIncompatible && BackendHealthy && DatabaseConnected) ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable;
             var payload = JsonSerializer.Serialize(new
             {
                 app = "hospital-qms",
                 service = "HitzQMS",
                 version = ReportedVersion,
-                status = BackendHealthy && DatabaseConnected ? "ok" : "degraded",
+                status = HealthStatusOverride ?? (BackendHealthy && DatabaseConnected ? "ok" : "degraded"),
+                migrationsReady = MigrationsReady ?? (!isIncompatible),
+                message = isIncompatible ? "Startup blocked: database contains newer unsupported migrations" : "Server running",
                 databaseStatus = DatabaseConnected ? "CONNECTED" : "DISCONNECTED",
                 db = new { connected = DatabaseConnected, provider = "local_postgresql", port = 5435 }
             });
@@ -271,7 +276,8 @@ public sealed class UpdaterTestHarness : IDisposable
         string? publisherThumbprintSha256 = null,
         UpdateClassification classification = UpdateClassification.Optional,
         string? sha512Override = null,
-        long? sizeOverride = null)
+        long? sizeOverride = null,
+        int? maxSupportedMigration = null)
     {
         var packageBytes = Encoding.UTF8.GetBytes($"FAKE-SIGNED-NSIS-INSTALLER-PAYLOAD-{releaseVersion}-{Guid.NewGuid():N}");
         var (rawManifest, sig, _) = TestEd25519KeyPair.CreateSignedManifest(
@@ -286,7 +292,8 @@ public sealed class UpdaterTestHarness : IDisposable
             publisherThumbprintSha256,
             classification,
             sha512Override,
-            sizeOverride);
+            sizeOverride,
+            maxSupportedMigration);
 
         MockServerState.LatestManifestRawBytes = rawManifest;
         MockServerState.LatestManifestSignatureBytes = sig;
@@ -324,6 +331,45 @@ public sealed class UpdaterTestHarness : IDisposable
                 _ => PostgreSqlServiceRunning,
                 (_, _, _) => Task.FromResult(PostgreSqlTcpReachable)),
             new HttpUpdateStatusReporter(controlPlaneClient, optsWrapper),
+            AuditLog,
+            Clock,
+            NullLogger<UpdateOrchestrator>.Instance);
+    }
+
+    /// <summary>Same orchestrator, but fetching releases from GitHub Releases through <paramref name="gitHubHandler"/>.</summary>
+    public UpdateOrchestrator BuildGitHubOrchestrator(HttpMessageHandler gitHubHandler)
+    {
+        Options.UpdateSource = UpdateSources.GitHubReleases;
+        Options.GitHubRepository = "hitsolutions-soft/qms-universal";
+        Options.GitHubApiBaseUrl = "https://api.github.com";
+        var optsWrapper = Microsoft.Extensions.Options.Options.Create(Options);
+        var gitHubClient = new HttpClient(gitHubHandler);
+        var localBackendClient = new HttpClient(LocalBackendHandler);
+        var identityGuard = new WindowsSystemIdentityGuard(() => SimulatedSid);
+        var state = new GitHubReleaseState();
+
+        return new UpdateOrchestrator(
+            optsWrapper,
+            new InstalledVersionProvider(optsWrapper),
+            new SelfProvisioningCredentialStore(new WindowsDpapiCredentialStore(optsWrapper, identityGuard)),
+            new GitHubReleasesManifestClient(gitHubClient, optsWrapper, state),
+            new Ed25519ManifestVerifier(optsWrapper, Clock),
+            new GitHubReleasesAuthorizationClient(),
+            new GitHubReleasesDownloadUrlClient(gitHubClient, optsWrapper, state),
+            new ProtectedStagingManager(optsWrapper, identityGuard),
+            new HttpPackageDownloader(gitHubClient, optsWrapper),
+            new Sha512PackageValidator(AuthenticodeVerifier, optsWrapper),
+            new QmsMaintenanceWindowDetector(localBackendClient, optsWrapper, Clock),
+            new SafetyInvariantsGuard(optsWrapper, Clock, _ => PostgreSqlServiceRunning),
+            new SafeBackupOrchestrator(optsWrapper, Clock),
+            new SafeInstallerExecutor(ProcessRunner, optsWrapper),
+            new QmsHealthVerifier(
+                localBackendClient,
+                optsWrapper,
+                Clock,
+                _ => PostgreSqlServiceRunning,
+                (_, _, _) => Task.FromResult(PostgreSqlTcpReachable)),
+            new LocalOnlyUpdateStatusReporter(),
             AuditLog,
             Clock,
             NullLogger<UpdateOrchestrator>.Instance);

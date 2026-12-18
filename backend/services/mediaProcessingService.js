@@ -1,6 +1,7 @@
 'use strict';
 // A single background worker prepares and fully decodes each playback copy.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
@@ -165,6 +166,12 @@ class MediaProcessor {
       try { this.checkCancelled(this.currentJob); } catch (err) { reject(err); return; }
       const child = spawn(executable, args, { windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
       this.child = child;
+      // Lower background transcoding priority so video processing never starves ticket generation or printing
+      if (child.pid && os.constants && os.constants.priority) {
+        try {
+          os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+        } catch (_) {}
+      }
       let stdout = '', stderr = '', forced = null;
       const timer = setTimeout(() => { forced = new Error('Video processing exceeded four hours. Try a shorter video.'); child.kill(); }, this.timeout);
       const sizeTimer = options.output ? setInterval(() => {

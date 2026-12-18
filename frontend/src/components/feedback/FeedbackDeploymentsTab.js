@@ -631,8 +631,8 @@ const FeedbackDeploymentsTab = ({
                     <div>
                       <div className="fb-device-name">
                         <strong>{dev.name}</strong>
-                        <span className={`fb-badge ${dev.deviceMode === 'feedback' ? 'fb-badge-teal' : 'fb-badge-global'}`}>
-                          {dev.deviceMode === 'feedback' ? 'Feedback Only' : 'Hybrid'}
+                        <span className={`fb-badge ${dev.deviceMode === 'feedback' ? 'fb-badge-teal' : (dev.deviceMode === 'hybrid' ? 'fb-badge-global' : 'fb-badge-ver')}`}>
+                          {dev.deviceMode === 'feedback' ? 'Feedback Only' : (dev.deviceMode === 'hybrid' ? 'Hybrid' : 'Ticket + Feedback')}
                         </span>
                         {dev.enabled ? (
                           <span className="fb-badge fb-badge-ver"><CheckCircle2 size={10} /> Active</span>

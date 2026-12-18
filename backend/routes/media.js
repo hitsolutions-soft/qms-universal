@@ -1,4 +1,5 @@
 const express = require('express');
+const { mediaStreamLimiter } = require('../middleware/routeRateLimits');
 const router = express.Router();
 const multer = require('multer');
 const path = require('path');
@@ -72,6 +73,37 @@ const uploadVideo = multer({
 const { MediaProcessor } = require('../services/mediaProcessingService');
 const processor = new MediaProcessor();
 processor.ready.catch(err => console.error('[media-processing] Initialization:', err.message));
+
+// Bounded in-memory stream metadata cache so HTTP 206 byte-range chunks do not query PostgreSQL on every chunk
+const MEDIA_STREAM_CACHE_TTL_MS = 60000;
+const MEDIA_STREAM_CACHE_MAX = 64;
+const mediaStreamMetaCache = new Map(); // id -> { at, filePath, mimeType, filename }
+
+function invalidateMediaStreamCache(id) {
+  if (id) {
+    mediaStreamMetaCache.delete(String(id));
+  } else {
+    mediaStreamMetaCache.clear();
+  }
+}
+
+function getCachedMediaStreamMeta(id) {
+  const entry = mediaStreamMetaCache.get(String(id));
+  if (!entry) return null;
+  if (Date.now() - entry.at > MEDIA_STREAM_CACHE_TTL_MS) {
+    mediaStreamMetaCache.delete(String(id));
+    return null;
+  }
+  return entry;
+}
+
+function setCachedMediaStreamMeta(id, meta) {
+  if (mediaStreamMetaCache.size >= MEDIA_STREAM_CACHE_MAX) {
+    const oldest = mediaStreamMetaCache.keys().next().value;
+    mediaStreamMetaCache.delete(oldest);
+  }
+  mediaStreamMetaCache.set(String(id), { ...meta, at: Date.now() });
+}
 
 function presentMedia(record) {
   if (!record) return record;
@@ -301,15 +333,21 @@ router.get('/:id', async (req, res) => {
 });
 
 /**
- * Stream helper for HTTP 206 Byte-Range streaming.
+ * Stream helper for HTTP 206 Byte-Range streaming (non-blocking fs.promises.stat + ETag 304 + immutable versioned caching).
  */
-function handleRangeStream(req, res, filePath, mimeType) {
+async function handleRangeStream(req, res, filePath, mimeType, options = {}) {
   let stat;
-  try { stat = fs.statSync(filePath); } catch (_) {
+  try { stat = await fs.promises.stat(filePath); } catch (_) {
     return res.status(404).json({ success: false, error: 'Video file not found on disk.' });
   }
   if (!stat.isFile()) return res.status(404).end();
   const size = stat.size;
+  const etag = `"${stat.size}-${Number(stat.mtimeMs) || 0}"`;
+  const isVersioned = Boolean(options.isVersioned || (req.query && req.query.v));
+  const cacheControl = isVersioned
+    ? 'public, max-age=86400, immutable'
+    : 'public, max-age=120, must-revalidate';
+
   let start = 0, end = size - 1, partial = false;
   const range = req.headers.range;
   const match = typeof range === 'string' && /^bytes=(\d*)-(\d*)$/.exec(range.trim());
@@ -326,17 +364,28 @@ function handleRangeStream(req, res, filePath, mimeType) {
       end = Math.min(end, size - 1);
     }
   }
+
+  // Serve 304 Not Modified for non-range revalidation requests matching ETag
+  const ifNoneMatch = req.headers['if-none-match'];
+  if (!partial && ifNoneMatch && String(ifNoneMatch).trim() === etag) {
+    res.writeHead(304, {
+      'ETag': etag,
+      'Cache-Control': cacheControl,
+      'Accept-Ranges': 'bytes'
+    });
+    return res.end();
+  }
+
   const headers = {
     'Accept-Ranges': 'bytes',
     'Content-Length': Math.max(0, end - start + 1),
     'Content-Type': mimeType || 'video/mp4',
-    // Versioned URLs (?v=mediaId) are used by clients; keep short cache for LAN streaming.
-    'Cache-Control': 'public, max-age=120, must-revalidate',
-    'ETag': `"${stat.size}-${Number(stat.mtimeMs) || 0}"`
+    'Cache-Control': cacheControl,
+    'ETag': etag
   };
   if (partial) headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
   if (req.method === 'HEAD' || !size) { res.writeHead(partial ? 206 : 200, headers); return res.end(); }
-  const stream = fs.createReadStream(filePath, { start, end });
+  const stream = fs.createReadStream(filePath, { start, end, highWaterMark: 128 * 1024 });
   const cleanup = () => stream.destroy();
   res.once('close', cleanup);
   stream.once('error', err => {
@@ -362,16 +411,23 @@ const resolveVideoFilePath = (filename) => {
  * GET /api/media/:id/stream
  * HTTP Byte-Range video streaming endpoint by media ID.
  */
-router.get('/:id/stream', async (req, res) => {
+router.get('/:id/stream', mediaStreamLimiter, async (req, res) => {
   try {
-    const item = await dal.getMediaFileById(req.params.id);
-    if (!item) {
-      return res.status(404).json({ success: false, error: 'Media file metadata not found.' });
+    const mediaId = req.params.id;
+    let cached = getCachedMediaStreamMeta(mediaId);
+    if (!cached) {
+      const item = await dal.getMediaFileById(mediaId);
+      if (!item) {
+        return res.status(404).json({ success: false, error: 'Media file metadata not found.' });
+      }
+      const filePath = resolveVideoFilePath(item.filename);
+      cached = { filePath, mimeType: item.mimeType || 'video/mp4', filename: item.filename };
+      setCachedMediaStreamMeta(mediaId, cached);
     }
 
-    const filePath = resolveVideoFilePath(item.filename);
-
-    return handleRangeStream(req, res, filePath, item.mimeType || 'video/mp4');
+    return await handleRangeStream(req, res, cached.filePath, cached.mimeType, {
+      isVersioned: Boolean(req.query && req.query.v)
+    });
   } catch (err) {
     console.error('Error streaming media:', err);
     return res.status(500).json({ success: false, error: err.message });
@@ -382,14 +438,16 @@ router.get('/:id/stream', async (req, res) => {
  * GET /api/media/stream/:filename
  * HTTP Byte-Range video streaming endpoint by filename directly.
  */
-router.get('/stream/:filename', async (req, res) => {
+router.get('/stream/:filename', mediaStreamLimiter, async (req, res) => {
   try {
     const filePath = resolveVideoFilePath(req.params.filename);
 
     const ext = path.extname(filePath).toLowerCase();
     const mimeType = ext === '.webm' ? 'video/webm' : 'video/mp4';
 
-    return handleRangeStream(req, res, filePath, mimeType);
+    return await handleRangeStream(req, res, filePath, mimeType, {
+      isVersioned: Boolean(req.query && req.query.v)
+    });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -416,6 +474,7 @@ router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
     }
 
     await dal.deleteMediaFile(item.id);
+    invalidateMediaStreamCache(item.id);
 
     const filePath = resolveVideoFilePath(item.filename);
     if (fs.existsSync(filePath)) {

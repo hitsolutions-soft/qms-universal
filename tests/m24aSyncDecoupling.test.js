@@ -65,6 +65,17 @@ dal.getUserById = async (id, opts) => {
 };
 dal.updateUser = async () => {};
 
+// PostgreSQL is authoritative (fail-closed) for head_office_config since Phase 1A.
+// This suite runs without a local cluster, so use an in-memory registered + enabled row.
+const { installInMemoryHeadOfficeDal } = require('./helpers/inMemoryHeadOfficeDal');
+let sandboxAnchorCreated = false;
+const headOfficeDal = installInMemoryHeadOfficeDal(dal, {
+  enabled: true,
+  auto_sync_enabled: true,
+  pairing_status: 'registered',
+  connection_mode: 'dpapi_gateway'
+});
+
 let passed = 0;
 let failed = 0;
 
@@ -168,7 +179,7 @@ async function main() {
   console.log('--- Group 1: Status API Compatibility ---');
 
   await runAsyncTest('GET /api/sync/status returns 200 with complete telemetry schema', async () => {
-    const res = await makeRequest(app, 'GET', '/api/sync/status');
+    const res = await makeRequest(app, 'GET', '/api/sync/status', { Authorization: `Bearer ${adminToken}` });
     assert.strictEqual(res.statusCode, 200);
     assert.strictEqual(res.body.success, true);
     assert.strictEqual(res.body.publisher, 'headOfficeSyncPublisher');
@@ -205,7 +216,7 @@ async function main() {
   });
 
   await runAsyncTest('GET /api/sync/connectivity returns boolean isOnline without throwing', async () => {
-    const res = await makeRequest(app, 'GET', '/api/sync/connectivity');
+    const res = await makeRequest(app, 'GET', '/api/sync/connectivity', { Authorization: `Bearer ${adminToken}` });
     assert.strictEqual(res.statusCode, 200);
     assert.strictEqual(res.body.success, true);
     assert.strictEqual(typeof res.body.isOnline, 'boolean');
@@ -214,7 +225,7 @@ async function main() {
   await runAsyncTest('GET /api/sync/status reflects stopped publisher state honestly', async () => {
     const pub = headOfficeSyncPublisher;
     pub.stop();
-    const res = await makeRequest(app, 'GET', '/api/sync/status');
+    const res = await makeRequest(app, 'GET', '/api/sync/status', { Authorization: `Bearer ${adminToken}` });
     assert.strictEqual(res.statusCode, 200);
     assert.strictEqual(res.body.isSyncing, false);
   });
@@ -222,14 +233,18 @@ async function main() {
   await runAsyncTest('GET /api/sync/status reflects active syncing state', async () => {
     const pub = headOfficeSyncPublisher;
     const origSyncing = pub._isSyncing;
+    // Status only reports isSyncing for a provisioned branch whose publishing policy is enabled.
+    const origIsConfigured = pub.isConfigured;
+    pub.isConfigured = () => true;
     pub._isSyncing = true;
     try {
-      const res = await makeRequest(app, 'GET', '/api/sync/status');
+      const res = await makeRequest(app, 'GET', '/api/sync/status', { Authorization: `Bearer ${adminToken}` });
       assert.strictEqual(res.statusCode, 200);
       assert.strictEqual(res.body.isSyncing, true);
       assert.strictEqual(res.body.syncState, 'syncing');
     } finally {
       pub._isSyncing = origSyncing;
+      pub.isConfigured = origIsConfigured;
     }
   });
 
@@ -256,6 +271,10 @@ async function main() {
 
   await runAsyncTest('POST /api/sync/trigger returns 400 with honest error when paused', async () => {
     const origPaused = process.env.QMS_DISABLE_CLOUD_SYNC;
+    // The route checks credentials before the pause policy, so a provisioned branch is
+    // required to reach (and prove) the honest "paused" response.
+    const origIsConfigured = headOfficeSyncPublisher.isConfigured;
+    headOfficeSyncPublisher.isConfigured = () => true;
     process.env.QMS_DISABLE_CLOUD_SYNC = '1';
     try {
       const res = await makeRequest(
@@ -271,6 +290,7 @@ async function main() {
       assert.notStrictEqual(res.body.status, undefined);
     } finally {
       process.env.QMS_DISABLE_CLOUD_SYNC = origPaused;
+      headOfficeSyncPublisher.isConfigured = origIsConfigured;
     }
   });
 
@@ -390,19 +410,63 @@ async function main() {
     assert.strictEqual(res.body.status.isPaused, true);
   });
 
+  await runAsyncTest('POST /api/sync/always-on refuses enabling when credentials are not configured', async () => {
+    const origIsConfigured = headOfficeSyncPublisher.isConfigured;
+    headOfficeSyncPublisher.isConfigured = () => false;
+    try {
+      const res = await makeRequest(
+        app,
+        'POST',
+        '/api/sync/always-on',
+        { Authorization: `Bearer ${adminToken}` },
+        { enabled: true }
+      );
+      assert.strictEqual(res.statusCode, 400);
+      assert.strictEqual(res.body.success, false);
+      assert.match(res.body.error, /credentials are not configured/i);
+    } finally {
+      headOfficeSyncPublisher.isConfigured = origIsConfigured;
+    }
+  });
+
   await runAsyncTest('POST /api/sync/always-on allows enabling and clears QMS_DISABLE_CLOUD_SYNC', async () => {
-    const res = await makeRequest(
-      app,
-      'POST',
-      '/api/sync/always-on',
-      { Authorization: `Bearer ${adminToken}` },
-      { enabled: true }
-    );
-    assert.strictEqual(res.statusCode, 200);
-    assert.strictEqual(res.body.success, true);
-    assert.strictEqual(res.body.alwaysOn, true);
-    assert.strictEqual(process.env.QMS_DISABLE_CLOUD_SYNC, '0');
-    assert.strictEqual(res.body.status.isPaused, false);
+    // Unregistered branches can never enable sync, so enabling requires provisioned credentials.
+    // Enroll throwaway credentials into this suite's sandbox vault exactly as a real branch does
+    // (saveCredentials also records the universal_initialized migration anchor). A stubbed
+    // isConfigured() alone leaves the vault unanchored, which correctly fails closed.
+    branchVault.saveCredentials({
+      installationId: '11111111-1111-4111-8111-111111111111',
+      branchId: '22222222-2222-4222-8222-222222222222',
+      apiKey: 'inst_live_' + 'a'.repeat(32),
+      endpoint: 'https://portal.example.org/functions/v1/branch-sync-ingest'
+    });
+    sandboxAnchorCreated = true;
+    const pub = headOfficeSyncPublisher;
+    const origIsConfigured = pub.isConfigured;
+    const origCheck = pub.checkConnectivity;
+    const origSyncOnce = pub.syncOnce;
+    pub.isConfigured = () => true;
+    pub.checkConnectivity = async () => false;
+    pub.syncOnce = async () => ({ status: 'offline' });
+    try {
+      const res = await makeRequest(
+        app,
+        'POST',
+        '/api/sync/always-on',
+        { Authorization: `Bearer ${adminToken}` },
+        { enabled: true }
+      );
+      assert.strictEqual(res.statusCode, 200);
+      assert.strictEqual(res.body.success, true);
+      assert.strictEqual(res.body.alwaysOn, true);
+      assert.strictEqual(process.env.QMS_DISABLE_CLOUD_SYNC, '0');
+      assert.strictEqual(res.body.status.isPaused, false, `Expected unpaused, got pauseReason=${res.body.status.pauseReason}`);
+    } finally {
+      pub.stop();
+      pub.isConfigured = origIsConfigured;
+      pub.checkConnectivity = origCheck;
+      pub.syncOnce = origSyncOnce;
+    }
   });
 
   // --------------------------------------------------------------------------
@@ -503,6 +567,9 @@ async function main() {
       pub.isConfigured = () => true;
       pub._isOnline = true;
       pub._isRevoked = false;
+      // A deliberately stopped publisher must ignore immediate triggers (pause relies on it), so run
+      // this against a started publisher instead of depending on state leaked by earlier tests.
+      pub.start(60000, { skipInitialSync: true });
 
       // Fire 5 immediate sync triggers rapidly
       pub.requestImmediateSync('burst_1');
@@ -518,7 +585,7 @@ async function main() {
       // Wait 70ms for debounce window to elapse and execute
       await new Promise((r) => setTimeout(r, 70));
 
-      assert.strictEqual(syncCallCount, 1, 'Burst of 5 triggers must coalesce into exactly 1 syncOnce execution');
+      assert.strictEqual(syncCallCount, 1, `Burst of 5 triggers must coalesce into exactly 1 syncOnce execution (blocked=${pub._getExecutionBlockReason()}, stopping=${pub._isStopping}, syncing=${pub._isSyncing}, online=${pub._isOnline}, lastError=${pub._lastError})`);
       assert.strictEqual(pub._immediateTimer, null, 'Timer must be cleared after execution');
 
       pub.isConfigured = origIsConfigured;
@@ -603,7 +670,7 @@ async function main() {
   console.log('\n--- Group 9: Frontend Schema Parity Verification ---');
 
   await runAsyncTest('Status response matches MaintenanceSettings.js getCloudStatusDetails consumption', async () => {
-    const res = await makeRequest(app, 'GET', '/api/sync/status');
+    const res = await makeRequest(app, 'GET', '/api/sync/status', { Authorization: `Bearer ${adminToken}` });
     const data = res.body;
 
     // MaintenanceSettings.js lines 320-396 derive badge state:
@@ -624,7 +691,7 @@ async function main() {
   });
 
   await runAsyncTest('Status response matches InitialSetup.js applyCloudStatusFromApi consumption', async () => {
-    const res = await makeRequest(app, 'GET', '/api/sync/status');
+    const res = await makeRequest(app, 'GET', '/api/sync/status', { Authorization: `Bearer ${adminToken}` });
     const data = res.body;
 
     // InitialSetup.js lines 632-636 & 751-762:
@@ -682,7 +749,9 @@ async function main() {
     assert.strictEqual(/lahoreCloudGuard/i.test(sysSrc), false, 'Must not reference lahoreCloudGuard');
   });
 
-  await runAsyncTest('M2.4-C Phase 02C-B: POST /api/system/update-credentials validates destination and rejects Peshawar project', async () => {
+  // Mode C (/api/system/update-credentials) was retired: it now returns 410 QMS_MODE_C_RETIRED for every
+  // payload. Destination validation moved to POST /api/sync/configure (see m24dStageA1Security G5.7).
+  await runAsyncTest('M2.4-C Phase 02C-B: POST /api/system/update-credentials is retired (410) even for a Peshawar project URL', async () => {
     const express = require('express');
     const systemRouter = require('../backend/routes/system');
     const sysApp = express();
@@ -697,8 +766,8 @@ async function main() {
       supabaseAnonKey: 'test-anon-123'
     });
 
-    assert.strictEqual(res.statusCode, 400);
-    assert.strictEqual(res.body.code, 'QMS_LAHORE_FORBIDDEN_PESHAWAR_SUPABASE');
+    assert.strictEqual(res.statusCode, 410);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
   });
 
   // --------------------------------------------------------------------------
@@ -772,7 +841,7 @@ async function main() {
     }
   });
 
-  await runAsyncTest('M2.4-C Phase 02C-B-R2: POST /api/system/update-credentials rejects userinfo, unexpected ports, and paths', async () => {
+  await runAsyncTest('M2.4-C Phase 02C-B-R2: POST /api/system/update-credentials is retired (410) for userinfo, port and path payloads', async () => {
     const express = require('express');
     const systemRouter = require('../backend/routes/system');
     const sysApp = express();
@@ -786,8 +855,8 @@ async function main() {
       supabaseUrl: 'https://user:pass@lahore-branch.supabase.co',
       supabaseServiceRoleKey: 'test-key-123'
     });
-    assert.strictEqual(res.statusCode, 400);
-    assert.strictEqual(res.body.code, 'QMS_INVALID_URL_USERINFO');
+    assert.strictEqual(res.statusCode, 410);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
 
     // 2. Unexpected port on cloud HTTPS
     res = await makeRequest(sysApp, 'POST', '/api/system/update-credentials', {
@@ -796,8 +865,8 @@ async function main() {
       supabaseUrl: 'https://lahore-branch.supabase.co:8443',
       supabaseServiceRoleKey: 'test-key-123'
     });
-    assert.strictEqual(res.statusCode, 400);
-    assert.strictEqual(res.body.code, 'QMS_UNEXPECTED_PORT');
+    assert.strictEqual(res.statusCode, 410);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
 
     // 3. Path segment rejection
     res = await makeRequest(sysApp, 'POST', '/api/system/update-credentials', {
@@ -806,11 +875,11 @@ async function main() {
       supabaseUrl: 'https://lahore-branch.supabase.co/rest/v1',
       supabaseServiceRoleKey: 'test-key-123'
     });
-    assert.strictEqual(res.statusCode, 400);
-    assert.strictEqual(res.body.code, 'QMS_INVALID_URL_PATH');
+    assert.strictEqual(res.statusCode, 410);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
   });
 
-  await runAsyncTest('M2.4-C Phase 02C-B-R2: POST /api/system/update-credentials rejects unexpected hosts and suffix attacks', async () => {
+  await runAsyncTest('M2.4-C Phase 02C-B-R2: POST /api/system/update-credentials is retired (410) for hostile host payloads', async () => {
     const express = require('express');
     const systemRouter = require('../backend/routes/system');
     const sysApp = express();
@@ -824,8 +893,8 @@ async function main() {
       supabaseUrl: 'https://evil.com',
       supabaseServiceRoleKey: 'test-key-123'
     });
-    assert.strictEqual(res.statusCode, 400);
-    assert.strictEqual(res.body.code, 'QMS_INVALID_DESTINATION_HOST');
+    assert.strictEqual(res.statusCode, 410);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
 
     // 2. Hostname suffix spoofing
     res = await makeRequest(sysApp, 'POST', '/api/system/update-credentials', {
@@ -834,8 +903,8 @@ async function main() {
       supabaseUrl: 'https://lahore-branch.supabase.co.evil.com',
       supabaseServiceRoleKey: 'test-key-123'
     });
-    assert.strictEqual(res.statusCode, 400);
-    assert.strictEqual(res.body.code, 'QMS_INVALID_DESTINATION_HOST');
+    assert.strictEqual(res.statusCode, 410);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
 
     // 3. HTTP on non-loopback
     res = await makeRequest(sysApp, 'POST', '/api/system/update-credentials', {
@@ -844,11 +913,11 @@ async function main() {
       supabaseUrl: 'http://lahore-branch.supabase.co',
       supabaseServiceRoleKey: 'test-key-123'
     });
-    assert.strictEqual(res.statusCode, 400);
-    assert.strictEqual(res.body.code, 'QMS_HTTPS_REQUIRED');
+    assert.strictEqual(res.statusCode, 410);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
   });
 
-  await runAsyncTest('M2.4-C Phase 02C-B-R2: POST /api/system/update-credentials cross-validates JWT claims and rejects mismatches', async () => {
+  await runAsyncTest('M2.4-C Phase 02C-B-R2: POST /api/system/update-credentials is retired (410) for every JWT payload, including a well-formed one', async () => {
     const express = require('express');
     const systemRouter = require('../backend/routes/system');
     const sysApp = express();
@@ -868,8 +937,8 @@ async function main() {
       supabaseUrl: 'https://lahore-clean.supabase.co',
       supabaseServiceRoleKey: makeJwtWithRef('gyfhbulsjpzbretqykjy')
     });
-    assert.strictEqual(res.statusCode, 400);
-    assert.strictEqual(res.body.code, 'QMS_LAHORE_FORBIDDEN_PESHAWAR_SUPABASE');
+    assert.strictEqual(res.statusCode, 410);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
 
     // 2. Project reference mismatch between URL and service role JWT
     res = await makeRequest(sysApp, 'POST', '/api/system/update-credentials', {
@@ -878,8 +947,8 @@ async function main() {
       supabaseUrl: 'https://lahore-project-a.supabase.co',
       supabaseServiceRoleKey: makeJwtWithRef('lahore-project-b')
     });
-    assert.strictEqual(res.statusCode, 400);
-    assert.strictEqual(res.body.code, 'QMS_PROJECT_REF_MISMATCH');
+    assert.strictEqual(res.statusCode, 410);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
 
     // 3. Project reference mismatch between service role and anon key JWTs
     res = await makeRequest(sysApp, 'POST', '/api/system/update-credentials', {
@@ -889,10 +958,10 @@ async function main() {
       supabaseServiceRoleKey: makeJwtWithRef('lahore-project-a'),
       supabaseAnonKey: makeJwtWithRef('lahore-project-b')
     });
-    assert.strictEqual(res.statusCode, 400);
-    assert.strictEqual(res.body.code, 'QMS_PROJECT_REF_MISMATCH');
+    assert.strictEqual(res.statusCode, 410);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
 
-    // 4. Valid matching configuration passes
+    // 4. Even a well-formed configuration is refused: Mode C credentials are never saved
     res = await makeRequest(sysApp, 'POST', '/api/system/update-credentials', {
       Authorization: `Bearer ${adminToken}`
     }, {
@@ -900,9 +969,10 @@ async function main() {
       supabaseServiceRoleKey: makeJwtWithRef('lahore-project-alpha'),
       supabaseAnonKey: makeJwtWithRef('lahore-project-alpha')
     });
-    assert.strictEqual(res.statusCode, 200);
-    assert.strictEqual(res.body.success, true);
-    assert.strictEqual(res.body.credentialsSaved, true);
+    assert.strictEqual(res.statusCode, 410);
+    assert.strictEqual(res.body.success, false);
+    assert.strictEqual(res.body.credentialsSaved, undefined);
+    assert.strictEqual(Object.keys(process.env).some((k) => /^SUPABASE_/i.test(k)), false, 'Retired route must not set SUPABASE_* env');
   });
 
   // --------------------------------------------------------------------------
@@ -1690,6 +1760,13 @@ async function main() {
   console.log(`🏁 M2.4-A Test Results: ${passed} Passed, ${failed} Failed`);
   console.log('====================================================================\n');
 
+  if (sandboxAnchorCreated) {
+    // Remove the isolated HKCU\Software\HitzQMS-Isolated\<hash> anchor created by saveCredentials().
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'test';
+    try { branchVault.deleteTestMigrationAnchorForTest(); } catch (_) {}
+    process.env.NODE_ENV = prevNodeEnv;
+  }
   try { fs.rmSync(testRuntimeDir, { recursive: true, force: true }); } catch (_) {}
 
   if (failed > 0) {

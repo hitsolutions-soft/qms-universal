@@ -129,9 +129,7 @@ public sealed class UpdateOrchestrator
         }
         catch (UpdaterControlPlaneException ex)
         {
-            var outcome = ex.ErrorCode == "SUPABASE_UNAVAILABLE"
-                ? UpdateOutcome.FailedServiceUnavailable
-                : UpdateOutcome.RejectedInvalidCredentials;
+            var outcome = OutcomeForControlPlaneError(ex.ErrorCode);
 
             return await FinalizeAttemptAsync(
                 attemptId, startedAt, credential.InstallationId, installed, null,
@@ -237,6 +235,21 @@ public sealed class UpdateOrchestrator
                 priorState, stateStore, cancellationToken).ConfigureAwait(false);
         }
 
+        // Schema-aware downgrade protection: refuse releases whose highest supported DB migration
+        // is below the local PostgreSQL database's highest applied migration.
+        if (manifest.MaxSupportedMigration.HasValue &&
+            installed.HighestAppliedMigrationNumber.HasValue &&
+            manifest.MaxSupportedMigration.Value < installed.HighestAppliedMigrationNumber.Value)
+        {
+            return await FinalizeAttemptAsync(
+                attemptId, startedAt, credential.InstallationId, installed, manifest.ReleaseVersion,
+                UpdateOutcome.RejectedUnsupportedVersion, "SCHEMA_DOWNGRADE_REJECTED",
+                $"Refusing release {targetQmsVer} (maxSupportedMigration={manifest.MaxSupportedMigration.Value}) because local database already has migration #{installed.HighestAppliedMigrationNumber.Value} ({installed.HighestAppliedMigration ?? "unknown"}) applied.",
+                credential, stagedPath: null, retainedInstaller: priorState.LastRetainedPreviousInstallerPath,
+                backupDir: priorState.LastVerifiedBackupDirectory, requiresRecovery: priorState.RecoveryPending,
+                priorState, stateStore, cancellationToken).ConfigureAwait(false);
+        }
+
         // 5. Request installation authorization.
         InstallationAuthorizationResult authResult;
         try
@@ -254,9 +267,7 @@ public sealed class UpdateOrchestrator
         }
         catch (UpdaterControlPlaneException ex)
         {
-            var outcome = ex.ErrorCode == "SUPABASE_UNAVAILABLE"
-                ? UpdateOutcome.FailedServiceUnavailable
-                : UpdateOutcome.RejectedInvalidCredentials;
+            var outcome = OutcomeForControlPlaneError(ex.ErrorCode);
 
             return await FinalizeAttemptAsync(
                 attemptId, startedAt, credential.InstallationId, installed, manifest.ReleaseVersion,
@@ -303,9 +314,7 @@ public sealed class UpdateOrchestrator
         }
         catch (UpdaterControlPlaneException ex)
         {
-            var outcome = ex.ErrorCode == "SUPABASE_UNAVAILABLE"
-                ? UpdateOutcome.FailedServiceUnavailable
-                : UpdateOutcome.RejectedInvalidCredentials;
+            var outcome = OutcomeForControlPlaneError(ex.ErrorCode);
 
             return await FinalizeAttemptAsync(
                 attemptId, startedAt, credential.InstallationId, installed, manifest.ReleaseVersion,
@@ -632,6 +641,15 @@ public sealed class UpdateOrchestrator
             backupDir,
             retainedInstaller);
     }
+
+    /// <summary>Maps an update-source error code to the attempt outcome.</summary>
+    internal static UpdateOutcome OutcomeForControlPlaneError(string errorCode) => errorCode switch
+    {
+        "SUPABASE_UNAVAILABLE" or "UPDATE_SOURCE_UNAVAILABLE" => UpdateOutcome.FailedServiceUnavailable,
+        "NO_RELEASE_PUBLISHED" => UpdateOutcome.UpToDate,
+        "RELEASE_ASSET_MISSING" => UpdateOutcome.RejectedManifestValidation,
+        _ => UpdateOutcome.RejectedInvalidCredentials
+    };
 
     private static bool IsNetworkOrOfflineException(Exception ex, CancellationToken callerToken)
     {

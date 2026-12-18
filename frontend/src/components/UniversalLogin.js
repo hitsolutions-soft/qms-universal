@@ -19,6 +19,7 @@ import {
   RefreshCw,
   ShieldCheck
 } from 'lucide-react';
+import AccountRecoveryDialog from './AccountRecoveryDialog';
 import '../styles/UniversalLogin.css';
 
 const COUNTER_LOGIN_PATH_KEY = 'qms_counter_login_path';
@@ -34,7 +35,14 @@ const UniversalLogin = ({ component = 'counter', redirectPath }) => {
   const [boundCounter, setBoundCounter] = useState(null);
   const [boundDispenser, setBoundDispenser] = useState(null);
   const [loginToken, setLoginToken] = useState(null);
+  const [showRecovery, setShowRecovery] = useState(false);
+  const [liveTime, setLiveTime] = useState(() => new Date());
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const timer = setInterval(() => setLiveTime(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
   const location = useLocation();
   const { settings } = useSettings();
   const { login: loginAuthContext, getRequestedCounterPath, clearRequestedCounterPath } = useAuth();
@@ -276,7 +284,7 @@ const UniversalLogin = ({ component = 'counter', redirectPath }) => {
         const defaultComponentPath = component === 'admin' ? '/admin' :
                                      component === 'dispenser' ? '/dispenser' :
                                      component === 'waiting' ? '/waiting' :
-                                     component === 'display' ? '/display' :
+                                     component === 'display' ? '/waiting' :
                                      component === 'counter' ? '/counter/select' : '/admin';
         const savedReturnUrl = sessionStorage.getItem('qms_return_url');
         const assignedCounterId = result.user?.counter_id || result.user?.counterId || result.user?.counter?.id || result.user?.counter?._id;
@@ -382,7 +390,7 @@ const UniversalLogin = ({ component = 'counter', redirectPath }) => {
               <span>System Online</span>
             </div>
             <div className="current-time-theme">
-              {new Date().toLocaleTimeString()}
+              {liveTime.toLocaleTimeString()}
             </div>
           </div>
         </div>
@@ -507,10 +515,27 @@ const UniversalLogin = ({ component = 'counter', redirectPath }) => {
                     </>
                   )}
                 </button>
+
+                {!isDedicatedDeviceLogin && (
+                  <button
+                    type="button"
+                    className="login-forgot-link"
+                    onClick={() => { setError(''); setShowRecovery(true); }}
+                  >
+                    Forgot username or password?
+                  </button>
+                )}
               </form>
             )}
           </div>
         </div>
+
+        {showRecovery && (
+          <AccountRecoveryDialog
+            onClose={() => setShowRecovery(false)}
+            onRecovered={(recoveredUsername) => { setUsername(recoveredUsername); setPassword(''); }}
+          />
+        )}
 
         <div className="login-footer-theme">
           <div className="footer-content-theme">

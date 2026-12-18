@@ -108,7 +108,9 @@ public sealed class Sha512PackageValidator : IPackageValidator
         }
 
         var authResult = _authenticodeVerifier.VerifyFile(fullPackagePath, manifest.AuthenticodePublisher);
-        if (!authResult.IsValid)
+        // Without a code-signing certificate (RequireAuthenticodeSignature=false) the installer is still
+        // bound to the Ed25519-signed manifest through its exact SHA-512 and size, checked above.
+        if (!authResult.IsValid && _options.Value.RequireAuthenticodeSignature)
         {
             return new PackageValidationResult(
                 false,

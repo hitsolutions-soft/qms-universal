@@ -6,6 +6,7 @@ const path = require('path');
 const dal = require('../config/dal');
 
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
+const { adminOperationLimiter } = require('../middleware/routeRateLimits');
 const { getNetworkInterfacesInfo, getServerIP } = require('../utils/networkInfo');
 
 // DELETE /api/system/delete-all-data - Delete all system data (except settings)
@@ -238,8 +239,8 @@ router.get('/network-info', async (req, res) => {
   }
 });
 
-// POST /api/system/offline-mode - Verify and connect to authoritative Local PostgreSQL
-router.post('/offline-mode', async (req, res) => {
+// POST /api/system/offline-mode - Verify and connect to authoritative Local PostgreSQL (Admin only)
+router.post('/offline-mode', adminOperationLimiter, authenticateToken, requireAdmin, async (req, res) => {
   try {
     console.log('🔄 Request received to initialize / launch Local PostgreSQL mode');
     const localPgPool = require('../config/localPgPool');
@@ -259,12 +260,15 @@ router.post('/offline-mode', async (req, res) => {
       });
     }
 
-    // Run schema migrations on the authoritative database
-    try {
-      const migrator = new Migrator(localPgPool.getPool());
-      await migrator.migrate();
-    } catch (migErr) {
-      console.warn('⚠️ Note during migration check in offline-mode:', migErr.message);
+    // Run schema migrations on the authoritative database and surface any errors
+    const migrator = new Migrator(localPgPool.getPool());
+    const migrationResult = await migrator.migrate();
+    if (migrationResult && Array.isArray(migrationResult.errors) && migrationResult.errors.length > 0) {
+      return res.status(500).json({
+        success: false,
+        code: 'MIGRATION_FAILED',
+        error: `Database migration failed (${migrationResult.errors.length} error(s)): ${migrationResult.errors[0]?.error || 'unknown error'}`
+      });
     }
 
     // Initialize default seed data if needed

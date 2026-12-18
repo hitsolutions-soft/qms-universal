@@ -195,8 +195,21 @@ public sealed class M2BackupAndInstallerContractTests
         Assert.Contains("workflow_dispatch:", releaseWorkflow, StringComparison.Ordinal);
         Assert.DoesNotContain("\n  push:", releaseWorkflow, StringComparison.Ordinal);
         Assert.Contains("environment: release-pilot", releaseWorkflow, StringComparison.Ordinal);
-        Assert.Contains("environment: release-limited", releaseWorkflow, StringComparison.Ordinal);
         Assert.Contains("environment: release-stable", releaseWorkflow, StringComparison.Ordinal);
+        // Two approval-gated stages since updates moved to GitHub Releases: release-pilot -> release-stable.
+        // Stable promotion must follow the pilot publish, and the signing seed lives only in release-pilot.
+        Assert.DoesNotContain("environment: release-limited", releaseWorkflow, StringComparison.Ordinal);
+        Assert.Contains("needs: publish-pilot", releaseWorkflow, StringComparison.Ordinal);
+        var signingSecretUses = System.Text.RegularExpressions.Regex.Matches(
+            releaseWorkflow, @"secrets\.HITZQMS_ED25519_PRIVATE_KEY_B64").Count;
+        Assert.True(signingSecretUses > 0, "release workflow must sign manifests with the Ed25519 seed");
+        var signingJobStart = releaseWorkflow.IndexOf("  build-sign-installer-and-manifest:", StringComparison.Ordinal);
+        var signingJobEnd = releaseWorkflow.IndexOf("  publish-pilot:", StringComparison.Ordinal);
+        Assert.True(signingJobStart >= 0 && signingJobEnd > signingJobStart, "signing job must precede publish-pilot");
+        var signingJob = releaseWorkflow.Substring(signingJobStart, signingJobEnd - signingJobStart);
+        Assert.Contains("environment: release-pilot", signingJob, StringComparison.Ordinal);
+        Assert.Equal(signingSecretUses, System.Text.RegularExpressions.Regex.Matches(
+            signingJob, @"secrets\.HITZQMS_ED25519_PRIVATE_KEY_B64").Count);
 
         // 3. Verify NSIS hooks & updater provisioning script remain strictly universal and run under SYSTEM.
         var nsisUpdaterHooks = File.ReadAllText(Path.Combine(repoRoot, "installer", "nsis", "updater-hooks.nsh"));

@@ -4,8 +4,9 @@
  * Central QMS runtime path + isolation helpers.
  *
  * Production / packaged installs:
- *   - Branch 1 default: C:\ProgramData\HospitalQMS
- *   - IBCC Lahore product: C:\ProgramData\HospitalQMS-IBCC-Lahore
+ *   - Universal QMS product (default): C:\ProgramData\HitzQMS
+ *   - Legacy Branch 1 default: C:\ProgramData\HospitalQMS
+ *   - Legacy IBCC Lahore override (explicit env only): C:\ProgramData\HospitalQMS-IBCC-Lahore
  *
  * Isolated development:
  *   - QMS Development (QMS-Dev): QMS_DEV=1 (or legacy alias QMS_LAHORE_DEV=1) + QMS_RUNTIME_ROOT
@@ -16,6 +17,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const qmsInstance = require('./qmsInstance');
 
 const BRANCH1_DIR_NAME = 'HospitalQMS';
 const BRANCH1_DB_NAME = 'hospital_qms';
@@ -27,9 +29,17 @@ const PESHAWAR_DEFAULT_DB_PORT = 5434;
 const PESHAWAR_DB_NAME = 'hospital_qms_peshawar_dev';
 const PESHAWAR_DB_USER = 'qms_peshawar_dev';
 
+const UNIVERSAL_DIR_NAME = 'HitzQMS';
+const UNIVERSAL_DEFAULT_HTTP_PORT = 5200;
+const UNIVERSAL_DEFAULT_DB_PORT = 5435;
+const UNIVERSAL_BRANCH_KEY = 'qms-universal';
+const UNIVERSAL_BRANCH_KEY_DEV = 'qms-dev';
+const UNIVERSAL_PG_SERVICE = 'HitzQMS-PostgreSQL';
+const UNIVERSAL_BACKEND_TASK = 'HitzQMS-Backend';
+
 const LAHORE_DIR_NAME = 'HospitalQMS-IBCC-Lahore';
-const LAHORE_DEFAULT_HTTP_PORT = 5200;
-const LAHORE_DEFAULT_DB_PORT = 5435;
+const LAHORE_DEFAULT_HTTP_PORT = UNIVERSAL_DEFAULT_HTTP_PORT;
+const LAHORE_DEFAULT_DB_PORT = UNIVERSAL_DEFAULT_DB_PORT;
 const LAHORE_DB_NAME = 'hospital_qms_lahore_dev';
 const LAHORE_DB_USER = 'qms_lahore_dev';
 const LAHORE_BRANCH_KEY = 'ibcc-lahore';
@@ -37,8 +47,8 @@ const LAHORE_BRANCH_KEY_DEV = 'ibcc-lahore-dev';
 
 const QMS_DEV_DIR_NAME = '.qms-dev';
 const QMS_DEV_LEGACY_DIR_NAME = '.lahore-dev';
-const QMS_DEV_DEFAULT_HTTP_PORT = LAHORE_DEFAULT_HTTP_PORT;
-const QMS_DEV_DEFAULT_DB_PORT = LAHORE_DEFAULT_DB_PORT;
+const QMS_DEV_DEFAULT_HTTP_PORT = UNIVERSAL_DEFAULT_HTTP_PORT;
+const QMS_DEV_DEFAULT_DB_PORT = UNIVERSAL_DEFAULT_DB_PORT;
 
 function isPeshawarDev(env = process.env) {
   return String(env.QMS_PESHAWAR_DEV || '') === '1';
@@ -66,40 +76,72 @@ function readPackageBranchKey() {
 }
 
 /**
- * Packaged / non-dev Lahore product marker.
- * This tree defaults to Lahore when package.json qmsBranch is ibcc-lahore.
+ * Authoritative universal product detection.
+ * True when package.json qmsBranch is "universal" (or QMS_UNIVERSAL_PRODUCT=1),
+ * and not running in legacy Peshawar dev mode.
  */
-function isLahoreProduct(env = process.env) {
-  if (isLahoreDev(env)) return true;
+function isUniversalProduct(env = process.env) {
+  if (isPeshawarDev(env)) return false;
+  if (isQmsDev(env)) return true;
+  if (String(env.QMS_UNIVERSAL_PRODUCT || '') === '1') return true;
   if (String(env.QMS_LAHORE_PRODUCT || '') === '1') return true;
   const key = String(env.QMS_BRANCH_KEY || '').trim().toLowerCase();
-  if (key === LAHORE_BRANCH_KEY || key === LAHORE_BRANCH_KEY_DEV || key.startsWith('ibcc-lahore')) {
+  if (key === UNIVERSAL_BRANCH_KEY || key === UNIVERSAL_BRANCH_KEY_DEV || key.startsWith('qms-universal')) {
     return true;
   }
-  // Authoritative product identity for this standalone Universal/Lahore codebase.
   const pkgBranch = readPackageBranchKey();
-  if (pkgBranch === 'universal' || pkgBranch === 'qms-universal' || pkgBranch === LAHORE_BRANCH_KEY || pkgBranch.startsWith('ibcc-lahore')) {
+  if (!pkgBranch || pkgBranch === 'universal' || pkgBranch === UNIVERSAL_BRANCH_KEY) {
     return true;
   }
   return false;
 }
 
 /**
- * Ensure Lahore product env markers are set for packaged/unpackaged runs
- * that are not Peshawar-isolated.
+ * Legacy explicit Lahore product check (only true when explicitly forced via env
+ * or a legacy Lahore-specific package.json).
  */
-function applyLahoreProductDefaults(env = process.env) {
-  if (isPeshawarDev(env)) return env;
-  if (!isLahoreProduct(env)) return env;
-  if (!env.QMS_LAHORE_PRODUCT) env.QMS_LAHORE_PRODUCT = '1';
-  if (!env.QMS_BRANCH_KEY) {
-    env.QMS_BRANCH_KEY = isLahoreDev(env) ? LAHORE_BRANCH_KEY_DEV : LAHORE_BRANCH_KEY;
+function isExplicitLegacyLahoreProduct(env = process.env) {
+  if (isPeshawarDev(env) || isQmsDev(env)) return false;
+  if (String(env.QMS_UNIVERSAL_PRODUCT || '') === '1') return false;
+  const key = String(env.QMS_BRANCH_KEY || '').trim().toLowerCase();
+  if (String(env.QMS_LAHORE_PRODUCT || '') === '1' && (key === LAHORE_BRANCH_KEY || key.startsWith('ibcc-lahore'))) {
+    return true;
   }
-  // Cloud stays paused until explicitly enabled after valid Lahore credentials exist.
-  if (env.QMS_DISABLE_CLOUD_SYNC === undefined) {
-    env.QMS_DISABLE_CLOUD_SYNC = '1';
+  const pkgBranch = readPackageBranchKey();
+  if (pkgBranch === LAHORE_BRANCH_KEY || pkgBranch.startsWith('ibcc-lahore')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Backward-compatible alias — returns true for both Universal product and legacy Lahore product.
+ */
+function isLahoreProduct(env = process.env) {
+  return isUniversalProduct(env) || isExplicitLegacyLahoreProduct(env);
+}
+
+/**
+ * Ensure universal product env markers are set for packaged/unpackaged runs
+ * that are not Peshawar-isolated.
+ *
+ * IMPORTANT: Never synthesize QMS_DISABLE_CLOUD_SYNC here. Synthesizing a default
+ * before dotenv loads .env causes startup env-precedence logic to mistake the
+ * default for an explicit Windows override and clobber persisted
+ * QMS_DISABLE_CLOUD_SYNC=0 settings across restarts and reboots.
+ */
+function applyUniversalProductDefaults(env = process.env) {
+  if (isPeshawarDev(env)) return env;
+  if (!isUniversalProduct(env)) return env;
+  if (!env.QMS_UNIVERSAL_PRODUCT) env.QMS_UNIVERSAL_PRODUCT = '1';
+  if (!env.QMS_BRANCH_KEY) {
+    env.QMS_BRANCH_KEY = isQmsDev(env) ? UNIVERSAL_BRANCH_KEY_DEV : UNIVERSAL_BRANCH_KEY;
   }
   return env;
+}
+
+function applyLahoreProductDefaults(env = process.env) {
+  return applyUniversalProductDefaults(env);
 }
 
 function getBranch1ProgramDataDir(env = process.env) {
@@ -107,9 +149,50 @@ function getBranch1ProgramDataDir(env = process.env) {
   return path.join(root, BRANCH1_DIR_NAME);
 }
 
-function getLahoreProgramDataDir(env = process.env) {
+/**
+ * The original HitzQMS Universal data directory (C:\ProgramData\HitzQMS), regardless of
+ * which installation identity is active. Only installer/diagnostic code should need this.
+ */
+function getDefaultUniversalProgramDataDir(env = process.env) {
+  const root = env.ALLUSERSPROFILE || env.PROGRAMDATA || 'C:\\ProgramData';
+  return path.join(root, UNIVERSAL_DIR_NAME);
+}
+
+/**
+ * Data directory of the ACTIVE HitzQMS installation identity.
+ * Default identity: C:\ProgramData\HitzQMS. Fresh Isolated Environment:
+ * C:\ProgramData\HitzQMS-Instances\<instanceId> (see qmsInstance.js). An isolated
+ * identity never falls back to the default directory.
+ */
+function getUniversalProgramDataDir(env = process.env) {
+  const inst = qmsInstance.resolveActiveInstance(env);
+  if (inst.isolated) return inst.programDataDir;
+  return getDefaultUniversalProgramDataDir(env);
+}
+
+function getUniversalPgServiceName(env = process.env) {
+  return qmsInstance.resolveActiveInstance(env).pgServiceName;
+}
+
+function getUniversalBackendTaskName(env = process.env) {
+  return qmsInstance.resolveActiveInstance(env).backendTaskName;
+}
+
+/**
+ * Literal legacy IBCC Lahore ProgramData directory (C:\ProgramData\HospitalQMS-IBCC-Lahore).
+ * Used strictly for read-only backward-compatibility fallback on upgraded installations
+ * so existing credentials/config are never lost, moved, or deleted.
+ */
+function getLegacyLahoreProgramDataDir(env = process.env) {
   const root = env.ALLUSERSPROFILE || env.PROGRAMDATA || 'C:\\ProgramData';
   return path.join(root, LAHORE_DIR_NAME);
+}
+
+function getLahoreProgramDataDir(env = process.env) {
+  if (isExplicitLegacyLahoreProduct(env)) {
+    return getLegacyLahoreProgramDataDir(env);
+  }
+  return getUniversalProgramDataDir(env);
 }
 
 function normalizePath(p) {
@@ -186,8 +269,9 @@ function assertNotForeignBranchPath(candidate, label = 'path', env = process.env
 
 /**
  * Authoritative machine-wide / isolated runtime directory.
- * - Lahore/Peshawar isolated dev: QMS_RUNTIME_ROOT (required; fail closed)
- * - Lahore product (packaged): C:\ProgramData\HospitalQMS-IBCC-Lahore
+ * - Isolated dev (QMS_DEV / QMS_LAHORE_DEV / QMS_PESHAWAR_DEV): QMS_RUNTIME_ROOT (required; fail closed)
+ * - Universal QMS product (default packaged): C:\ProgramData\HitzQMS
+ * - Legacy explicit Lahore override: C:\ProgramData\HospitalQMS-IBCC-Lahore
  * - Otherwise: C:\ProgramData\HospitalQMS
  */
 function getQmsDataDir(env = process.env) {
@@ -205,8 +289,12 @@ function getQmsDataDir(env = process.env) {
     assertNotForeignBranchPath(resolved, 'QMS_RUNTIME_ROOT', env);
     return resolved;
   }
-  if (isLahoreProduct(env)) {
-    return getLahoreProgramDataDir(env);
+  if (isExplicitLegacyLahoreProduct(env)) {
+    const root = env.ALLUSERSPROFILE || env.PROGRAMDATA || 'C:\\ProgramData';
+    return path.join(root, LAHORE_DIR_NAME);
+  }
+  if (isUniversalProduct(env)) {
+    return getUniversalProgramDataDir(env);
   }
   return getBranch1ProgramDataDir(env);
 }
@@ -215,7 +303,11 @@ function getMachineProgramDataDir(env = process.env) {
   try {
     if (isIsolatedBranchDev(env)) return getQmsDataDir(env);
   } catch (_) {}
-  if (isLahoreProduct(env)) return getLahoreProgramDataDir(env);
+  if (isExplicitLegacyLahoreProduct(env)) {
+    const root = env.ALLUSERSPROFILE || env.PROGRAMDATA || 'C:\\ProgramData';
+    return path.join(root, LAHORE_DIR_NAME);
+  }
+  if (isUniversalProduct(env)) return getUniversalProgramDataDir(env);
   return getBranch1ProgramDataDir(env);
 }
 
@@ -244,15 +336,36 @@ function getPeshawarDefaults() {
   };
 }
 
+function getUniversalDefaults() {
+  return {
+    httpPort: UNIVERSAL_DEFAULT_HTTP_PORT,
+    dbPort: UNIVERSAL_DEFAULT_DB_PORT,
+    database: BRANCH1_DB_NAME,
+    user: 'qms_app',
+    branchKey: UNIVERSAL_BRANCH_KEY,
+    branchKeyDev: UNIVERSAL_BRANCH_KEY_DEV,
+    programDataDirName: UNIVERSAL_DIR_NAME,
+    pgServiceName: UNIVERSAL_PG_SERVICE,
+    backendTaskName: UNIVERSAL_BACKEND_TASK,
+    branch1HttpPort: BRANCH1_HTTP_PORT,
+    branch1DbPort: BRANCH1_DB_PORT,
+    branch1Database: BRANCH1_DB_NAME,
+    branch1DirName: BRANCH1_DIR_NAME,
+    peshawarHttpPort: PESHAWAR_DEFAULT_HTTP_PORT,
+    peshawarDbPort: PESHAWAR_DEFAULT_DB_PORT,
+    peshawarDatabase: PESHAWAR_DB_NAME,
+  };
+}
+
 function getLahoreDefaults() {
   return {
     httpPort: LAHORE_DEFAULT_HTTP_PORT,
     dbPort: LAHORE_DEFAULT_DB_PORT,
     database: LAHORE_DB_NAME,
     user: LAHORE_DB_USER,
-    branchKey: LAHORE_BRANCH_KEY,
-    branchKeyDev: LAHORE_BRANCH_KEY_DEV,
-    programDataDirName: LAHORE_DIR_NAME,
+    branchKey: UNIVERSAL_BRANCH_KEY,
+    branchKeyDev: UNIVERSAL_BRANCH_KEY_DEV,
+    programDataDirName: UNIVERSAL_DIR_NAME,
     branch1HttpPort: BRANCH1_HTTP_PORT,
     branch1DbPort: BRANCH1_DB_PORT,
     branch1Database: BRANCH1_DB_NAME,
@@ -499,14 +612,25 @@ function getQmsDevDefaults() {
 }
 
 module.exports = {
+  // Installation identity (Fresh Isolated Environment); see qmsInstance.js.
+  isIsolatedInstanceActive: (env = process.env) => qmsInstance.isIsolatedInstanceActive(env),
+  resolveActiveInstance: (env = process.env) => qmsInstance.resolveActiveInstance(env),
   isPeshawarDev,
   isQmsDev,
   isLahoreDev,
   isIsolatedBranchDev,
+  isUniversalProduct,
+  isExplicitLegacyLahoreProduct,
   isLahoreProduct,
+  applyUniversalProductDefaults,
   applyLahoreProductDefaults,
   readPackageBranchKey,
   getBranch1ProgramDataDir,
+  getUniversalProgramDataDir,
+  getDefaultUniversalProgramDataDir,
+  getUniversalPgServiceName,
+  getUniversalBackendTaskName,
+  getLegacyLahoreProgramDataDir,
   getLahoreProgramDataDir,
   getMachineProgramDataDir,
   getQmsDataDir,
@@ -520,9 +644,11 @@ module.exports = {
   assertSafeLahoreDbConfig,
   assertSafePeshawarHttpPort,
   assertSafeLahoreHttpPort,
+  resolveUniversalInstallationHttpPort: resolveLahoreInstallationHttpPort,
   resolveLahoreInstallationHttpPort,
   resolveIsolatedAwareDatabasePort,
   getPeshawarDefaults,
+  getUniversalDefaults,
   getLahoreDefaults,
   getQmsDevDefaults,
   BRANCH1_DIR_NAME,
@@ -533,6 +659,13 @@ module.exports = {
   PESHAWAR_DEFAULT_DB_PORT,
   PESHAWAR_DB_NAME,
   PESHAWAR_DB_USER,
+  UNIVERSAL_DIR_NAME,
+  UNIVERSAL_DEFAULT_HTTP_PORT,
+  UNIVERSAL_DEFAULT_DB_PORT,
+  UNIVERSAL_BRANCH_KEY,
+  UNIVERSAL_BRANCH_KEY_DEV,
+  UNIVERSAL_PG_SERVICE,
+  UNIVERSAL_BACKEND_TASK,
   LAHORE_DIR_NAME,
   LAHORE_DEFAULT_HTTP_PORT,
   LAHORE_DEFAULT_DB_PORT,

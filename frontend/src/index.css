@@ -215,7 +215,9 @@ button {
 select {
   height: var(--input-height, 40px);
   min-height: 40px;
-  padding: 0 34px 0 12px;
+  padding-block: 0;
+  padding-inline-start: 12px;
+  padding-inline-end: 34px;
   border: 1px solid var(--border-color, #E2E8F0);
   border-radius: var(--radius-sm, 8px);
   background-color: var(--bg-card, #FFFFFF);
@@ -230,6 +232,26 @@ select {
   background-position: right 10px center;
   background-size: 16px;
   transition: var(--transition-fast);
+}
+
+[dir="rtl"] select {
+  background-position: left 10px center;
+}
+
+/* Urdu / RTL typography protection against Nastaliq vertical clipping */
+[dir="rtl"],
+html[lang="ur"] body {
+  font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Segoe UI", Tahoma, Arial, sans-serif;
+  line-height: 1.7;
+}
+
+[dir="rtl"] h1,
+[dir="rtl"] h2,
+[dir="rtl"] h3,
+[dir="rtl"] h4,
+[dir="rtl"] button,
+[dir="rtl"] label {
+  line-height: 1.65;
 }
 
 select:focus,

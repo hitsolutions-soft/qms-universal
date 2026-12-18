@@ -21,7 +21,7 @@ First run
 
 IBCC Lahore Branch Production Packaging (separate from QMS-Dev)
   npm run dist:lahore
-  Artifact:    dist-installer-v2\HitzQMS-IBCC-Lahore-Setup-v2.0.0-x64.exe
+  Artifact:    dist-installer-v2\HitzQMS-Setup-v2.0.0-x64.exe
   ProgramData: C:\ProgramData\HospitalQMS-IBCC-Lahore
   AppId:       com.hitzqms.ibcc.lahore
 

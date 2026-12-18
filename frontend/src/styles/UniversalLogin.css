@@ -314,3 +314,69 @@
 .login-component-badge-theme strong {
   color: #38bdf8;
 }
+/* "Forgot username or password?" (developer-key account recovery) */
+.login-forgot-link {
+  display: block;
+  margin: 12px auto 0;
+  background: none;
+  border: none;
+  color: #1d4ed8;
+  font-size: 13px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.login-forgot-link:hover { color: #1e3a8a; }
+.recovery-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 16px;
+}
+.recovery-dialog {
+  width: 100%;
+  max-width: 420px;
+  background: #0f1e3a;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 12px;
+  padding: 20px;
+  color: #e2e8f0;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+.recovery-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.recovery-header h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 17px;
+}
+.recovery-close {
+  background: none;
+  border: none;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.recovery-hint {
+  font-size: 13px;
+  color: #cbd5e1;
+  margin: 0 0 12px;
+  line-height: 1.45;
+}
+.recovery-select { appearance: auto; color: #0f172a; }
+.recovery-success {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: #bbf7d0;
+  font-size: 14px;
+}
+.recovery-dialog .login-field-label { color: #cbd5e1; }

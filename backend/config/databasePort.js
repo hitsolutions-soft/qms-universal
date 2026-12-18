@@ -4,13 +4,14 @@ const { readJsonObject } = require('./readJsonFile');
 const {
   isPeshawarDev,
   isLahoreDev,
+  isUniversalProduct,
   isLahoreProduct,
+  getMachineProgramDataDir,
   assertSafePeshawarDbConfig,
   assertSafeLahoreDbConfig,
   PESHAWAR_DB_NAME,
   LAHORE_DB_NAME,
-  LAHORE_DIR_NAME,
-  LAHORE_DEFAULT_DB_PORT,
+  UNIVERSAL_DEFAULT_DB_PORT,
 } = require('./qmsRuntimePaths');
 
 const DEFAULT_DB_PORT = 5433;
@@ -85,12 +86,11 @@ function resolveDatabasePort(options = {}) {
     }
   }
 
-  // 2. creds.port from branch ProgramData credentials.json
-  const resolvedProgramData = (envSource && envSource.ALLUSERSPROFILE) || process.env.ALLUSERSPROFILE || 'C:\\ProgramData';
-  const programDataAppDir = isLahoreProduct(envSource) ? LAHORE_DIR_NAME : 'HospitalQMS';
+  // 2. creds.port from machine ProgramData credentials.json
+  const programDataDir = getMachineProgramDataDir(envSource);
   const credsPath = options.credentialsPath !== undefined
     ? options.credentialsPath
-    : path.join(resolvedProgramData, programDataAppDir, 'credentials.json');
+    : path.join(programDataDir, 'credentials.json');
 
   if (credsPath) {
     try {
@@ -109,7 +109,7 @@ function resolveDatabasePort(options = {}) {
   // 3. databasePort from qms-runtime.json
   const runtimePath = options.runtimePath !== undefined
     ? options.runtimePath
-    : path.join(resolvedProgramData, programDataAppDir, 'qms-runtime.json');
+    : path.join(programDataDir, 'qms-runtime.json');
 
   if (runtimePath) {
     try {
@@ -125,9 +125,9 @@ function resolveDatabasePort(options = {}) {
     } catch (_) {}
   }
 
-  // 4. Lahore product never falls back onto Branch 1 port 5433.
-  if (isLahoreProduct(envSource) && !isPeshawarDev(envSource)) {
-    return LAHORE_DEFAULT_DB_PORT;
+  // 4. Universal product never falls back onto legacy Branch 1 port 5433.
+  if ((isUniversalProduct(envSource) || isLahoreProduct(envSource)) && !isPeshawarDev(envSource)) {
+    return UNIVERSAL_DEFAULT_DB_PORT;
   }
   return DEFAULT_DB_PORT;
 }

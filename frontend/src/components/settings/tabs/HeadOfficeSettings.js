@@ -13,7 +13,6 @@ import {
   Clock,
   WifiOff,
   Activity,
-  Layers,
   Database,
   ChevronDown,
   ChevronRight,
@@ -22,12 +21,9 @@ import {
   RotateCw,
   Lock,
   Building2,
-  Cpu,
-  Globe,
   PauseCircle,
   Send,
-  ArrowRight,
-  ArrowLeft,
+  Link2,
   X
 } from 'lucide-react';
 import { useSettings } from '../../../context/SettingsContext';
@@ -36,8 +32,6 @@ import { headOfficeService } from '../../../services/headOfficeService';
 import './HeadOfficeSettings.css';
 
 const ACTIVATION_CODE_PATTERN = /^ACT-[A-F0-9]{8}-[A-F0-9]{8}$/;
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const INSTALL_CODE_PATTERN = /^[a-z0-9_-]{3,64}$/;
 
 /**
  * Validate destination Head Office HTTPS URL on client.
@@ -86,13 +80,13 @@ export function validateServiceUrl(url) {
 
 export function validateActivationCodeInput(code) {
   if (!code || typeof code !== 'string' || !code.trim()) {
-    return { valid: false, error: 'One-time activation code is required.' };
+    return { valid: false, error: 'Head Office activation code is required.' };
   }
   const normalized = code.trim().toUpperCase().replace(/\s+/g, '');
   if (!ACTIVATION_CODE_PATTERN.test(normalized)) {
     return {
       valid: false,
-      error: 'Expected format ACT-XXXXXXXX-XXXXXXXX (8 + 8 hex characters from Head Office Portal).'
+      error: 'Expected format ACT-XXXXXXXX-XXXXXXXX (generated from Head Office Portal).'
     };
   }
   return { valid: true, error: null, normalized };
@@ -119,17 +113,6 @@ function formatTimestamp(dateStr) {
   return `${d.toLocaleString()}${rel ? ` (${rel})` : ''}`;
 }
 
-const HEALTH_META = {
-  healthy: { label: 'Healthy', cls: 'ho-badge-connected' },
-  offline: { label: 'Offline — Buffering', cls: 'ho-badge-offline' },
-  paused: { label: 'Paused', cls: 'ho-badge-paused' },
-  blocked_conflicts: { label: 'Attention Needed (Blocked Events)', cls: 'ho-badge-offline' },
-  revoked: { label: 'Revoked / Action Required', cls: 'ho-badge-revoked' },
-  auth_error: { label: 'Authentication Error', cls: 'ho-badge-error' },
-  error: { label: 'Vault / Config Error', cls: 'ho-badge-error' },
-  not_configured: { label: 'Not Registered', cls: 'ho-badge-not-configured' }
-};
-
 const HeadOfficeSettings = ({ addToast }) => {
   const { settings } = useSettings();
   const socket = useSocket();
@@ -137,44 +120,31 @@ const HeadOfficeSettings = ({ addToast }) => {
 
   const [config, setConfig] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+
+  // Direct Connect Form state
+  const [portalUrlInput, setPortalUrlInput] = useState('');
+  const [activationCode, setActivationCode] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState(null);
+  const [connectSuccess, setConnectSuccess] = useState(null);
+
+  // Optional Pre-Issued Installation Credentials fallback
+  const [showPreIssued, setShowPreIssued] = useState(false);
+  const [preIssuedBranchId, setPreIssuedBranchId] = useState('');
+  const [preIssuedInstallId, setPreIssuedInstallId] = useState('');
+  const [preIssuedApiKey, setPreIssuedApiKey] = useState('');
+  const [preIssuedIngestUrl, setPreIssuedIngestUrl] = useState('');
+  const [provisioning, setProvisioning] = useState(false);
 
   // Action states
   const [testingConnection, setTestingConnection] = useState(false);
   const [testResult, setTestResult] = useState(null);
   const [syncingNow, setSyncingNow] = useState(false);
   const [togglingAutoSync, setTogglingAutoSync] = useState(false);
-  const [savingUrl, setSavingUrl] = useState(false);
 
-  // Registration Wizard state (Steps 1 -> 2 -> 3)
-  const [showWizard, setShowWizard] = useState(false);
-  const [wizardStep, setWizardStep] = useState(1);
-  const [wizardMethod, setWizardMethod] = useState('activation_code'); // 'activation_code' | 'preissued'
-  const [portalUrlInput, setPortalUrlInput] = useState('');
-  const [wizardReachability, setWizardReachability] = useState(null);
-  const [checkingWizardUrl, setCheckingWizardUrl] = useState(false);
-
-  // Step 2 — Activation Code fields
-  const [activationCode, setActivationCode] = useState('');
-  const [installationCode, setInstallationCode] = useState('');
-  const [installationName, setInstallationName] = useState('');
-  const [branchDisplayName, setBranchDisplayName] = useState('');
-
-  // Step 2 — Pre-issued Installation Credentials fields
-  const [provBranchId, setProvBranchId] = useState('');
-  const [provBranchCode, setProvBranchCode] = useState('');
-  const [provInstallId, setProvInstallId] = useState('');
-  const [provIngestEndpoint, setProvIngestEndpoint] = useState('');
-  const [provApiKey, setProvApiKey] = useState('');
-  const [provVerifyLive, setProvVerifyLive] = useState(true);
-
-  const [submittingWizard, setSubmittingWizard] = useState(false);
-  const [wizardError, setWizardError] = useState(null);
-  const [registrationReceipt, setRegistrationReceipt] = useState(null);
-
-  // Credential Rotation Modal
+  // Credential Rotation Modal (accessible under Advanced)
   const [showRotateModal, setShowRotateModal] = useState(false);
-  const [rotateMode, setRotateMode] = useState('api_key'); // 'api_key' | 'activation_code'
+  const [rotateMode, setRotateMode] = useState('activation_code'); // 'activation_code' | 'api_key'
   const [rotateApiKey, setRotateApiKey] = useState('');
   const [rotateActivationCode, setRotateActivationCode] = useState('');
   const [rotateVerifyBeforeCommit, setRotateVerifyBeforeCommit] = useState(true);
@@ -202,7 +172,6 @@ const HeadOfficeSettings = ({ addToast }) => {
 
   const fetchConfig = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
-    else setRefreshing(true);
     try {
       const data = await headOfficeService.getConfig();
       if (data && data.success) {
@@ -210,9 +179,6 @@ const HeadOfficeSettings = ({ addToast }) => {
         if (!hydratedInitialRef.current) {
           hydratedInitialRef.current = true;
           setPortalUrlInput(data.portalUrl || data.serviceUrl || '');
-          setInstallationCode(data.installationIdentity?.installationCode || '');
-          setInstallationName(data.installationIdentity?.installationName || '');
-          setBranchDisplayName(data.branchIdentity?.branchName || defaultBranchName);
         }
       }
     } catch (err) {
@@ -221,9 +187,8 @@ const HeadOfficeSettings = ({ addToast }) => {
       }
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
-  }, [defaultBranchName, notify]);
+  }, [notify]);
 
   const fetchBlockedEvents = useCallback(async () => {
     setLoadingBlocked(true);
@@ -287,15 +252,125 @@ const HeadOfficeSettings = ({ addToast }) => {
     notify('Copied to clipboard', 'info', 1800);
   };
 
-  // Test Connection (Active authenticated probe or candidate URL probe)
-  const handleTestConnection = async (customUrl = null) => {
+  // Direct Connect workflow: 1. Portal URL -> 2. Activation Code -> 3. Connect
+  const handleConnect = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (connecting) return;
+    setConnectError(null);
+    setConnectSuccess(null);
+
+    const urlVal = validateServiceUrl(portalUrlInput);
+    if (!urlVal.valid) {
+      setConnectError(urlVal.error);
+      return;
+    }
+
+    const codeVal = validateActivationCodeInput(activationCode);
+    if (!codeVal.valid) {
+      setConnectError(codeVal.error);
+      return;
+    }
+
+    setConnecting(true);
+    try {
+      const res = await headOfficeService.registerBranch({
+        portalUrl: urlVal.normalized,
+        activationCode: codeVal.normalized,
+        displayName: defaultBranchName,
+        autoSyncEnabled: true
+      });
+      if (!res || !res.success) {
+        throw new Error(res?.error || 'Branch activation failed');
+      }
+      // Wipe sensitive activation secret from memory immediately
+      setActivationCode('');
+      setPortalUrlInput(urlVal.normalized);
+      setTestResult(null);
+      setConnectSuccess(
+        res.message || 'Branch verified and activated securely with Windows DPAPI.'
+      );
+      if (res.config) setConfig(res.config);
+      else await fetchConfig(true);
+      notify(res.message || 'Branch connected to Head Office.', 'success');
+    } catch (err) {
+      const msg = err.message || 'Unable to verify portal or activate branch installation.';
+      setConnectError(msg);
+      notify(msg, 'error');
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  // Fallback Pre-Issued Installation Credentials Provisioning
+  const handleProvisionPreIssued = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (provisioning) return;
+    setConnectError(null);
+    setConnectSuccess(null);
+
+    const candidateUrl = preIssuedIngestUrl.trim() || portalUrlInput.trim();
+    const urlVal = validateServiceUrl(candidateUrl);
+    if (!urlVal.valid) {
+      setConnectError(urlVal.error);
+      return;
+    }
+    if (!preIssuedBranchId.trim() || !preIssuedInstallId.trim()) {
+      setConnectError('Branch ID and Installation ID (UUIDs) are required.');
+      return;
+    }
+    if (!preIssuedApiKey.trim().startsWith('inst_live_') || preIssuedApiKey.trim().length < 32) {
+      setConnectError('Installation API key must start with inst_live_ and be at least 32 characters.');
+      return;
+    }
+
+    setProvisioning(true);
+    try {
+      const res = await headOfficeService.provisionCredentials({
+        portalUrl: portalUrlInput.trim() ? validateServiceUrl(portalUrlInput).normalized : urlVal.normalized,
+        ingestEndpoint: preIssuedIngestUrl.trim() ? urlVal.normalized : undefined,
+        branchId: preIssuedBranchId.trim(),
+        installationId: preIssuedInstallId.trim(),
+        apiKey: preIssuedApiKey.trim(),
+        branchName: defaultBranchName,
+        autoSyncEnabled: true,
+        verifyConnection: true
+      });
+      if (!res || !res.success) {
+        throw new Error(res?.error || 'Credential provisioning failed');
+      }
+      setPreIssuedApiKey('');
+      setShowPreIssued(false);
+      setConnectSuccess(res.message || 'Installation credentials verified and secured with Windows DPAPI.');
+      if (res.config) setConfig(res.config);
+      else await fetchConfig(true);
+      notify(res.message || 'Branch credentials provisioned.', 'success');
+    } catch (err) {
+      const msg = err.message || 'Failed to provision pre-issued installation credentials.';
+      setConnectError(msg);
+      notify(msg, 'error');
+    } finally {
+      setProvisioning(false);
+    }
+  };
+
+  // Test Connection (Active authenticated probe when registered, or portal reachability check)
+  const handleTestConnection = async () => {
     if (testingConnection) return;
     setTestingConnection(true);
     setTestResult(null);
+    setConnectError(null);
     try {
-      const target = customUrl || (config?.isRegistered ? null : portalUrlInput.trim());
+      const target = config?.isRegistered ? null : portalUrlInput.trim();
+      if (!config?.isRegistered) {
+        const val = validateServiceUrl(target);
+        if (!val.valid) {
+          setTestResult({ success: false, message: val.error });
+          notify(val.error, 'error');
+          return;
+        }
+      }
       const res = await headOfficeService.testConnection(
-        target ? { portalUrl: target, forceUnauthenticated: !config?.isRegistered } : {}
+        target ? { portalUrl: target, forceUnauthenticated: true } : {}
       );
       setTestResult(res);
       if (res && res.success) {
@@ -371,181 +446,6 @@ const HeadOfficeSettings = ({ addToast }) => {
     }
   };
 
-  // Save Portal URL without registering yet
-  const handleSavePortalUrl = async () => {
-    const val = validateServiceUrl(portalUrlInput);
-    if (!val.valid) {
-      notify(val.error, 'error');
-      return;
-    }
-    setSavingUrl(true);
-    try {
-      const res = await headOfficeService.updateConfig({
-        portalUrl: val.normalized,
-        displayName: branchDisplayName.trim() || defaultBranchName
-      });
-      if (res && res.config) setConfig(res.config);
-      setPortalUrlInput(val.normalized);
-      notify('Head Office Portal URL saved.', 'success');
-    } catch (err) {
-      notify(err.message || 'Failed to save Portal URL', 'error');
-    } finally {
-      setSavingUrl(false);
-    }
-  };
-
-  // Wizard Step 1: Verify URL reachability
-  const handleWizardVerifyUrl = async () => {
-    const val = validateServiceUrl(portalUrlInput);
-    if (!val.valid) {
-      setWizardError(val.error);
-      return;
-    }
-    setWizardError(null);
-    setCheckingWizardUrl(true);
-    setWizardReachability(null);
-    try {
-      const res = await headOfficeService.testConnection({
-        portalUrl: val.normalized,
-        forceUnauthenticated: true
-      });
-      setWizardReachability(res);
-      if (res && res.success) {
-        setPortalUrlInput(val.normalized);
-        notify(`Head Office endpoint reachable (${res.latencyMs || 0}ms).`, 'success');
-      } else {
-        setWizardError(res?.message || 'Head Office URL is not reachable right now. You may verify the URL or continue.');
-      }
-    } catch (err) {
-      setWizardReachability({ success: false, message: err.message });
-      setWizardError(err.message || 'Head Office URL failed security or reachability validation.');
-    } finally {
-      setCheckingWizardUrl(false);
-    }
-  };
-
-  const handleWizardContinueToStep2 = () => {
-    const val = validateServiceUrl(portalUrlInput);
-    if (!val.valid) {
-      setWizardError(val.error);
-      return;
-    }
-    setWizardError(null);
-    setPortalUrlInput(val.normalized);
-    if (!provIngestEndpoint.trim()) {
-      const derivedIngest = val.normalized.endsWith('/functions/v1/branch-sync-ingest')
-        ? val.normalized
-        : `${val.normalized}/functions/v1/branch-sync-ingest`;
-      setProvIngestEndpoint(derivedIngest);
-    }
-    setWizardStep(2);
-  };
-
-  // Wizard Step 2: Submit Registration (Activation Code OR Pre-Issued Credentials)
-  const handleSubmitRegistration = async (e) => {
-    if (e && e.preventDefault) e.preventDefault();
-    if (submittingWizard) return;
-    setWizardError(null);
-
-    const urlVal = validateServiceUrl(portalUrlInput);
-    if (!urlVal.valid) {
-      setWizardError(urlVal.error);
-      return;
-    }
-
-    const cleanInstallCode = installationCode.trim().toLowerCase();
-    if (cleanInstallCode && !INSTALL_CODE_PATTERN.test(cleanInstallCode)) {
-      setWizardError('Installation code must be 3–64 characters using lowercase letters, digits, hyphens, or underscores.');
-      return;
-    }
-
-    if (wizardMethod === 'activation_code') {
-      const codeVal = validateActivationCodeInput(activationCode);
-      if (!codeVal.valid) {
-        setWizardError(codeVal.error);
-        return;
-      }
-
-      setSubmittingWizard(true);
-      try {
-        const res = await headOfficeService.registerBranch({
-          portalUrl: urlVal.normalized,
-          activationCode: codeVal.normalized,
-          installationCode: cleanInstallCode || undefined,
-          installationName: installationName.trim() || undefined,
-          displayName: branchDisplayName.trim() || defaultBranchName,
-          autoSyncEnabled: true
-        });
-        if (!res || !res.success) {
-          throw new Error(res?.error || 'Branch registration failed');
-        }
-        // Clear sensitive one-time code from React state immediately
-        setActivationCode('');
-        setRegistrationReceipt(res.registration || null);
-        if (res.config) setConfig(res.config);
-        else await fetchConfig(true);
-        setWizardStep(3);
-        notify(res.message || 'Branch registered and secured with Windows DPAPI.', 'success');
-      } catch (err) {
-        setWizardError(err.message || 'Activation code exchange failed.');
-      } finally {
-        setSubmittingWizard(false);
-      }
-      return;
-    }
-
-    // Administrator Pre-Issued Installation Credentials path (converges into same Windows DPAPI vault)
-    if (!UUID_PATTERN.test(provBranchId.trim())) {
-      setWizardError('Valid Head Office Branch UUID is required.');
-      return;
-    }
-    if (!UUID_PATTERN.test(provInstallId.trim())) {
-      setWizardError('Valid Head Office Installation UUID is required.');
-      return;
-    }
-    const ingestVal = validateServiceUrl(provIngestEndpoint);
-    if (!ingestVal.valid) {
-      setWizardError(`Ingestion Gateway URL invalid: ${ingestVal.error}`);
-      return;
-    }
-    const trimmedKey = provApiKey.trim();
-    if (!trimmedKey.startsWith('inst_live_') || trimmedKey.length < 32) {
-      setWizardError('Installation API key must start with inst_live_ and be at least 32 characters.');
-      return;
-    }
-
-    setSubmittingWizard(true);
-    try {
-      const res = await headOfficeService.provisionCredentials({
-        portalUrl: urlVal.normalized,
-        ingestEndpoint: ingestVal.normalized,
-        branchId: provBranchId.trim(),
-        branchCode: provBranchCode.trim() || undefined,
-        branchName: branchDisplayName.trim() || defaultBranchName,
-        installationId: provInstallId.trim(),
-        installationCode: cleanInstallCode || undefined,
-        installationName: installationName.trim() || undefined,
-        apiKey: trimmedKey,
-        verifyConnection: provVerifyLive,
-        autoSyncEnabled: true
-      });
-      if (!res || !res.success) {
-        throw new Error(res?.error || 'Credential enrollment failed');
-      }
-      // Wipe sensitive key from browser memory immediately
-      setProvApiKey('');
-      setRegistrationReceipt(res.registration || null);
-      if (res.config) setConfig(res.config);
-      else await fetchConfig(true);
-      setWizardStep(3);
-      notify(res.message || 'Installation credentials protected with Windows DPAPI.', 'success');
-    } catch (err) {
-      setWizardError(err.message || 'Failed to enroll installation credentials.');
-    } finally {
-      setSubmittingWizard(false);
-    }
-  };
-
   // Credential Rotation Submit
   const handleSubmitRotation = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -607,7 +507,7 @@ const HeadOfficeSettings = ({ addToast }) => {
     }
   };
 
-  // Disconnect Confirm
+  // Disconnect Confirm (preserves all local data, tickets, feedback, history & pending outbox events)
   const handleConfirmDisconnect = async () => {
     if (disconnecting) return;
     setDisconnecting(true);
@@ -618,10 +518,14 @@ const HeadOfficeSettings = ({ addToast }) => {
       }
       setShowDisconnectModal(false);
       setTestResult(null);
-      setRegistrationReceipt(null);
+      setConnectSuccess(null);
+      setActivationCode('');
       if (res.config) setConfig(res.config);
       else await fetchConfig(true);
-      notify(res.message || 'Disconnected from Head Office.', res.remoteRevocationConfirmed ? 'success' : 'warning');
+      notify(
+        res.message || 'Disconnected from Head Office. All local data and pending outbox events were preserved.',
+        res.remoteRevocationConfirmed ? 'success' : 'info'
+      );
     } catch (err) {
       notify(`Disconnect failed: ${err.message}`, 'error');
     } finally {
@@ -629,7 +533,6 @@ const HeadOfficeSettings = ({ addToast }) => {
     }
   };
 
-  // Requeue single blocked outbox event explicitly
   const handleRequeueSingleEvent = async (outboxId) => {
     if (requeueingId) return;
     setRequeueingId(outboxId);
@@ -647,17 +550,7 @@ const HeadOfficeSettings = ({ addToast }) => {
     }
   };
 
-  const openWizard = (startStep = 1) => {
-    setWizardStep(startStep);
-    setWizardError(null);
-    setWizardReachability(null);
-    setRegistrationReceipt(null);
-    setActivationCode('');
-    setProvApiKey('');
-    setShowWizard(true);
-  };
-
-  const openRotateModal = (preferredMode = 'api_key') => {
+  const openRotateModal = (preferredMode = 'activation_code') => {
     setRotateMode(preferredMode);
     setRotateError(null);
     setRotateApiKey('');
@@ -704,6 +597,12 @@ const HeadOfficeSettings = ({ addToast }) => {
             <ShieldAlert size={14} /> Suspended
           </span>
         );
+      case 'upgrade_required':
+        return (
+          <span className="ho-badge ho-badge-error" data-testid="ho-status-badge">
+            <AlertCircle size={14} /> Upgrade Required
+          </span>
+        );
       case 'auth_error':
         return (
           <span className="ho-badge ho-badge-error" data-testid="ho-status-badge">
@@ -716,18 +615,12 @@ const HeadOfficeSettings = ({ addToast }) => {
             <XCircle size={14} /> Error
           </span>
         );
-      case 'pending_approval':
-        return (
-          <span className="ho-badge ho-badge-awaiting" data-testid="ho-status-badge">
-            <RefreshCw size={14} className="spin-icon" /> Pending Approval
-          </span>
-        );
       case 'disabled':
       case 'not_configured':
       default:
         return (
           <span className="ho-badge ho-badge-not-configured" data-testid="ho-status-badge">
-            <Radio size={14} /> Not Configured
+            <Radio size={14} /> Not Connected
           </span>
         );
     }
@@ -750,33 +643,31 @@ const HeadOfficeSettings = ({ addToast }) => {
   const telemetry = config?.syncTelemetry || {};
   const branchIdInfo = config?.branchIdentity || {};
   const installInfo = config?.installationIdentity || {};
-  const healthMeta = HEALTH_META[config?.syncHealth] || HEALTH_META.not_configured;
   const needsCredentialAction = Boolean(config?.isRevoked || config?.isSuspended || config?.isAuthError);
-  const wizardVisible = showWizard || !isRegistered;
 
   return (
     <div className="settings-tab-content-root ho-container" id="tab-panel-headOffice" role="tabpanel" aria-labelledby="tab-btn-headOffice">
       {/* =====================================================================
-          1. EXECUTIVE CONNECTION HEADER & QUICK ACTIONS
+          1. CONNECTION STATUS & SUMMARY CARD
          ===================================================================== */}
       <section className="ho-card ho-hero-card">
         <div className="ho-hero-top">
           <div className="ho-title-cluster">
             <div className="ho-hero-icon" aria-hidden="true">
-              <Server size={23} />
+              <Server size={22} />
             </div>
             <div>
               <div className="ho-hero-title-row">
                 <h2 className="ho-main-title">Head Office Connection</h2>
                 {renderStatusBadge()}
                 {isRegistered && (
-                  <span className="ho-dpapi-chip" title="Installation key encrypted at rest with Windows DPAPI (CurrentUser)">
-                    <Lock size={12} /> Windows DPAPI Protected
+                  <span className="ho-dpapi-chip" title="Branch credentials encrypted at rest using Windows DPAPI">
+                    <Lock size={12} /> Windows DPAPI
                   </span>
                 )}
               </div>
               <p className="ho-subtitle">
-                {config?.statusDescription || 'Secure HTTPS branch-to-Head Office synchronization with local-first offline resilience.'}
+                {config?.statusDescription || 'Connect this branch to your Head Office Portal over HTTPS with offline outbox buffering.'}
               </p>
             </div>
           </div>
@@ -784,22 +675,10 @@ const HeadOfficeSettings = ({ addToast }) => {
           <div className="ho-hero-actions">
             <button
               type="button"
-              id="btn-ho-refresh"
-              className="ho-btn ho-btn-secondary"
-              onClick={() => fetchConfig(true)}
-              disabled={refreshing}
-              title="Refresh live connection status and outbox telemetry"
-            >
-              <RefreshCw size={14} className={refreshing ? 'spin-icon' : ''} />
-              <span>Refresh</span>
-            </button>
-
-            <button
-              type="button"
               id="btn-ho-test-connection"
               className="ho-btn ho-btn-secondary"
-              onClick={() => handleTestConnection()}
-              disabled={testingConnection || (!isRegistered && !portalUrlInput.trim())}
+              onClick={handleTestConnection}
+              disabled={testingConnection || (!isRegistered && (!portalUrlInput.trim() || Boolean(urlValidation.error)))}
             >
               {testingConnection ? (
                 <>
@@ -822,13 +701,6 @@ const HeadOfficeSettings = ({ addToast }) => {
                   className="ho-btn ho-btn-primary"
                   onClick={handleSyncNow}
                   disabled={syncingNow || config?.isPaused || needsCredentialAction}
-                  title={
-                    config?.isPaused
-                      ? 'Resume automatic sync first'
-                      : needsCredentialAction
-                        ? 'Rotate or re-activate credentials first'
-                        : 'Flush pending outbox events to Head Office now'
-                  }
                 >
                   {syncingNow ? (
                     <>
@@ -845,16 +717,6 @@ const HeadOfficeSettings = ({ addToast }) => {
 
                 <button
                   type="button"
-                  id="btn-ho-rotate-credentials"
-                  className="ho-btn ho-btn-secondary"
-                  onClick={() => openRotateModal(needsCredentialAction ? 'activation_code' : 'api_key')}
-                >
-                  <RotateCw size={14} />
-                  <span>Rotate Credentials</span>
-                </button>
-
-                <button
-                  type="button"
                   id="btn-ho-disconnect"
                   className="ho-btn ho-btn-outline-danger"
                   onClick={() => setShowDisconnectModal(true)}
@@ -867,46 +729,45 @@ const HeadOfficeSettings = ({ addToast }) => {
           </div>
         </div>
 
-        {/* KPI Summary Strip */}
+        {/* Truthful 4-Tile Status Overview */}
         <div className="ho-summary-strip">
           <div className="ho-kpi-tile">
-            <span className="ho-kpi-label"><ShieldCheck size={13} /> Sync Health</span>
-            <div style={{ marginTop: 2 }}>
-              <span className={`ho-badge ${healthMeta.cls}`}>{healthMeta.label}</span>
-            </div>
+            <span className="ho-kpi-label"><ShieldCheck size={13} /> Connection Status</span>
+            <div style={{ marginTop: 2 }}>{renderStatusBadge()}</div>
             <span className="ho-kpi-sub">
-              {telemetry.syncedOnlyAfterCloudConfirmation ? 'Two-way ACK enforced' : 'Local-first'}
+              {isRegistered ? 'Verified HTTPS · Two-way ACK' : 'Standalone local-first mode'}
             </span>
           </div>
 
           <div className="ho-kpi-tile">
-            <span className="ho-kpi-label"><Clock size={13} /> Last Successful Sync</span>
+            <span className="ho-kpi-label"><Building2 size={13} /> Registered Branch Identity</span>
+            <span className="ho-kpi-value sm">
+              {isRegistered ? (branchIdInfo.branchName || defaultBranchName) : 'Not Registered'}
+            </span>
+            <span className="ho-kpi-sub ho-mono">
+              {isRegistered
+                ? (branchIdInfo.branchCode || (branchIdInfo.branchId ? `${branchIdInfo.branchId.slice(0, 8)}…` : 'Verified'))
+                : 'Enter Portal URL & Activation Code below'}
+            </span>
+          </div>
+
+          <div className="ho-kpi-tile">
+            <span className="ho-kpi-label"><Clock size={13} /> Last Successful Synchronization</span>
             <span className="ho-kpi-value sm">
               {telemetry.lastSuccessfulSyncAt ? formatRelativeTime(telemetry.lastSuccessfulSyncAt) : 'Never'}
             </span>
             <span className="ho-kpi-sub">
-              {telemetry.lastSuccessfulSyncAt ? new Date(telemetry.lastSuccessfulSyncAt).toLocaleString() : 'Awaiting first verified sync'}
+              {telemetry.lastSuccessfulSyncAt
+                ? new Date(telemetry.lastSuccessfulSyncAt).toLocaleString()
+                : 'Awaiting verified synchronization'}
             </span>
           </div>
 
           <div className="ho-kpi-tile">
-            <span className="ho-kpi-label"><Database size={13} /> Pending Events</span>
+            <span className="ho-kpi-label"><Database size={13} /> Pending Synchronization Events</span>
             <span className="ho-kpi-value">{telemetry.pendingEvents ?? 0}</span>
             <span className="ho-kpi-sub">
-              Buffered safely in transactional outbox
-            </span>
-          </div>
-
-          <div className="ho-kpi-tile">
-            <span className="ho-kpi-label"><CheckCircle2 size={13} /> Delivered / Blocked</span>
-            <span className="ho-kpi-value">
-              {telemetry.deliveredEvents ?? 0}
-              <span style={{ fontSize: 13, fontWeight: 500, color: (telemetry.blockedEvents || 0) > 0 ? '#dc2626' : '#64748b' }}>
-                {' '}/ {telemetry.blockedEvents ?? 0} blocked
-              </span>
-            </span>
-            <span className="ho-kpi-sub">
-              Idempotent event delivery ledger
+              Preserved in local transactional outbox
             </span>
           </div>
         </div>
@@ -919,15 +780,33 @@ const HeadOfficeSettings = ({ addToast }) => {
               <strong>{testResult.success ? 'Connection Verified:' : 'Connection Failed:'}</strong>{' '}
               {testResult.message}
               {testResult.latencyMs !== undefined ? ` (${testResult.latencyMs}ms)` : ''}
+              {testResult.discovered && testResult.ingestEndpointDisplay
+                ? ` · Gateway: ${testResult.ingestEndpointDisplay}`
+                : ''}
             </span>
           </div>
         )}
 
-        {/* Revocation / Suspension / Auth Error Banner */}
+        {/* Clock Skew Warning */}
+        {isRegistered && telemetry.clockSkewWarning && (
+          <div className="ho-notice-banner ho-banner-warning" role="alert">
+            <div className="ho-notice-left">
+              <Clock size={18} className="ho-banner-icon" />
+              <div>
+                <strong>Server Clock Skew Detected ({telemetry.clockSkewSeconds}s)</strong>
+                <div>
+                  This server clock differs from Head Office server time by more than 60 seconds. Synchronize Windows Time (NTP) to ensure accurate analytics timestamps.
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Revocation / Auth Error Alert */}
         {isRegistered && needsCredentialAction && (
           <div className="ho-notice-banner ho-banner-error" role="alert">
             <div className="ho-notice-left">
-              <ShieldAlert size={19} className="ho-banner-icon" />
+              <ShieldAlert size={18} className="ho-banner-icon" />
               <div>
                 <strong>
                   {config?.isSuspended
@@ -937,7 +816,7 @@ const HeadOfficeSettings = ({ addToast }) => {
                       : 'Installation Authentication Failed'}
                 </strong>
                 <div>
-                  {telemetry.lastError || config?.statusDescription} Local ticketing, queues, printing, and feedback remain 100% operational while events buffer locally.
+                  {telemetry.lastError || config?.statusDescription} Local operations continue normally while events buffer in PostgreSQL.
                 </div>
               </div>
             </div>
@@ -945,40 +824,25 @@ const HeadOfficeSettings = ({ addToast }) => {
               <button
                 type="button"
                 className="ho-btn ho-btn-primary"
-                onClick={() => openRotateModal(config?.isRevoked ? 'activation_code' : 'api_key')}
+                onClick={() => openRotateModal('activation_code')}
               >
                 <KeyRound size={14} />
-                <span>{config?.isRevoked ? 'Re-Activate Branch' : 'Rotate Key'}</span>
+                <span>Re-Activate Branch</span>
               </button>
             </div>
           </div>
         )}
 
-        {/* Offline / Retry Backoff Banner */}
+        {/* Offline / Automatic Reconnection Notice */}
         {isRegistered && !needsCredentialAction && !config?.isOnline && !config?.isPaused && (
-          <div className="ho-notice-banner ho-banner-warning">
+          <div className="ho-notice-banner ho-banner-warning" role="status">
             <div className="ho-notice-left">
               <WifiOff size={18} className="ho-banner-icon" />
               <div>
-                <strong>Operating Offline — Transactional Outbox Buffering Active</strong>
+                <strong>Offline — Automatic Reconnection Active</strong>
                 <div>
-                  {telemetry.pendingEvents || 0} event(s) safely queued on local PostgreSQL. Automatic recovery will drain all pending events in sequence once Head Office is reachable.
-                  {telemetry.nextRetryAttemptAt ? ` Next retry scheduled at ${new Date(telemetry.nextRetryAttemptAt).toLocaleTimeString()}.` : ''}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Standalone Local-First Notice when Unregistered */}
-        {!isRegistered && (
-          <div className="ho-notice-banner ho-banner-info">
-            <div className="ho-notice-left">
-              <ShieldCheck size={18} className="ho-banner-icon" />
-              <div>
-                <strong>Local-First Autonomous Operation</strong>
-                <div>
-                  This branch operates independently with zero cloud dependency. Register below using a one-time activation code issued by your Head Office Portal to connect exclusively over HTTPS with Windows DPAPI credential protection.
+                  {telemetry.pendingEvents || 0} pending event(s) safely buffered in local PostgreSQL. Synchronization resumes automatically once internet connectivity returns.
+                  {telemetry.nextRetryAttemptAt ? ` Next retry: ${new Date(telemetry.nextRetryAttemptAt).toLocaleTimeString()}.` : ''}
                 </div>
               </div>
             </div>
@@ -987,661 +851,322 @@ const HeadOfficeSettings = ({ addToast }) => {
       </section>
 
       {/* =====================================================================
-          2. BRANCH & INSTALLATION IDENTITY + SYNC HEALTH (WHEN REGISTERED)
+          2. STRAIGHTFORWARD BRANCH ACTIVATION FORM (WHEN NOT CONNECTED)
          ===================================================================== */}
-      {isRegistered && (
-        <div className="ho-grid-2">
-          {/* Branch & Installation Identity Card */}
-          <section className="ho-card">
-            <div className="ho-card-header">
-              <h3 className="ho-card-heading">
-                <Building2 size={17} color="#0284c7" />
-                Branch &amp; Installation Identity
-              </h3>
-              <span className="ho-badge ho-badge-connected">Verified Scope</span>
-            </div>
-
-            <div className="ho-kv-list">
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Branch Name</span>
-                <span className="ho-kv-val">{branchIdInfo.branchName || defaultBranchName}</span>
-              </div>
-
-              {branchIdInfo.branchCode && (
-                <div className="ho-kv-row">
-                  <span className="ho-kv-key">Branch Code</span>
-                  <span className="ho-kv-val ho-mono">{branchIdInfo.branchCode}</span>
-                </div>
-              )}
-
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Head Office Branch ID</span>
-                <span className="ho-kv-val ho-mono">
-                  <span>{branchIdInfo.branchId || '—'}</span>
-                  {branchIdInfo.branchId && (
-                    <button
-                      type="button"
-                      className="ho-btn-icon-sm"
-                      onClick={() => handleCopy(branchIdInfo.branchId, 'branchId')}
-                      title="Copy Branch ID"
-                    >
-                      {copiedKey === 'branchId' ? <Check size={13} color="#16a34a" /> : <Copy size={13} />}
-                    </button>
-                  )}
-                </span>
-              </div>
-
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Installation Identity</span>
-                <span className="ho-kv-val">
-                  <span>{installInfo.installationName || installInfo.hostname}</span>
-                  {installInfo.installationCode && (
-                    <span className="ho-mono" style={{ color: '#64748b' }}>({installInfo.installationCode})</span>
-                  )}
-                </span>
-              </div>
-
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Installation ID</span>
-                <span className="ho-kv-val ho-mono">
-                  <span>{installInfo.installationId || '—'}</span>
-                  {installInfo.installationId && (
-                    <button
-                      type="button"
-                      className="ho-btn-icon-sm"
-                      onClick={() => handleCopy(installInfo.installationId, 'installId')}
-                      title="Copy Installation ID"
-                    >
-                      {copiedKey === 'installId' ? <Check size={13} color="#16a34a" /> : <Copy size={13} />}
-                    </button>
-                  )}
-                </span>
-              </div>
-
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Credential Token (Masked)</span>
-                <span className="ho-kv-val ho-mono">{installInfo.maskedApiKey || 'Protected in DPAPI'}</span>
-              </div>
-
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Credential Storage</span>
-                <span className="ho-kv-val">
-                  <Lock size={13} color="#059669" />
-                  <span>
-                    {installInfo.protectionMode === 'windows_dpapi'
-                      ? `Windows DPAPI (${installInfo.protectionScope || 'CurrentUser'})`
-                      : installInfo.protectionMode || 'Protected Vault'}
-                  </span>
-                </span>
-              </div>
-
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Head Office Portal URL</span>
-                <span className="ho-kv-val ho-mono">{config?.portalUrl || installInfo.ingestEndpointDisplay || '—'}</span>
-              </div>
-
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Registered / Last Rotated</span>
-                <span className="ho-kv-val" style={{ fontSize: 12 }}>
-                  {installInfo.registeredAt ? new Date(installInfo.registeredAt).toLocaleDateString() : '—'}
-                  {' · '}
-                  {installInfo.credentialsRotatedAt ? new Date(installInfo.credentialsRotatedAt).toLocaleDateString() : 'Not rotated'}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          {/* Synchronization Controls & Telemetry Card */}
-          <section className="ho-card">
-            <div className="ho-card-header">
-              <h3 className="ho-card-heading">
-                <Activity size={17} color="#0284c7" />
-                Synchronization &amp; Delivery Controls
-              </h3>
-              <span className="ho-mono" style={{ fontSize: 11.5, color: '#64748b' }}>
-                State: {String(telemetry.syncState || 'idle').toUpperCase()}
-              </span>
-            </div>
-
-            <div className="ho-kv-list">
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Last Successful Sync</span>
-                <span className="ho-kv-val" style={{ fontSize: 12.5 }}>{formatTimestamp(telemetry.lastSuccessfulSyncAt)}</span>
-              </div>
-
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Last Verified Heartbeat</span>
-                <span className="ho-kv-val" style={{ fontSize: 12.5 }}>{formatTimestamp(telemetry.lastHeartbeatAt)}</span>
-              </div>
-
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Transactional Outbox</span>
-                <span className="ho-kv-val">
-                  {telemetry.pendingEvents ?? 0} pending · {telemetry.deliveredEvents ?? 0} delivered · {telemetry.blockedEvents ?? 0} blocked
-                </span>
-              </div>
-
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Feedback Cloud Pull</span>
-                <span className="ho-kv-val" style={{ fontSize: 12.5 }}>
-                  {config?.feedbackSync?.totalTemplatesSynced ?? 0} templates · {config?.feedbackSync?.totalQrSubmissionsPulled ?? 0} QR responses
-                </span>
-              </div>
-
-              <div className="ho-kv-row">
-                <span className="ho-kv-key">Retry / Error Status</span>
-                <span className="ho-kv-val" style={{ fontSize: 12.5, color: telemetry.lastError ? '#b91c1c' : '#15803d' }}>
-                  {telemetry.lastError
-                    ? telemetry.lastError
-                    : 'No active transport or delivery errors'}
-                </span>
-              </div>
-            </div>
-
-            {/* Automatic Synchronization Toggle */}
-            <div className="ho-control-row">
-              <div>
-                <div className="ho-control-title">Automatic Background Synchronization</div>
-                <div className="ho-control-desc">
-                  Continuously drains transactional outbox events and pulls Head Office feedback templates.
-                </div>
-              </div>
-              <label className="ho-switch" title="Enable or pause automatic synchronization">
-                <input
-                  id="ho-auto-sync-toggle"
-                  type="checkbox"
-                  checked={!config?.isPaused}
-                  disabled={togglingAutoSync}
-                  onChange={(e) => handleAutoSyncChange(e.target.checked)}
-                />
-                <span className="ho-switch-slider" />
-              </label>
-            </div>
-
-            {/* Sync Interval Selector */}
-            <div className="ho-control-row">
-              <div>
-                <div className="ho-control-title">Sync Polling Interval</div>
-                <div className="ho-control-desc">
-                  Immediate commits still coalesce and flush automatically when online.
-                </div>
-              </div>
-              <select
-                id="ho-sync-interval-select"
-                className="ho-select"
-                style={{ width: 130 }}
-                value={config?.syncIntervalSeconds || 5}
-                disabled={togglingAutoSync}
-                onChange={(e) => handleAutoSyncChange(!config?.isPaused, Number(e.target.value))}
-              >
-                <option value={5}>Every 5s</option>
-                <option value={10}>Every 10s</option>
-                <option value={15}>Every 15s</option>
-                <option value={30}>Every 30s</option>
-                <option value={60}>Every 60s</option>
-              </select>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {/* =====================================================================
-          3. HEAD OFFICE PORTAL URL & SECURE BRANCH REGISTRATION WIZARD
-         ===================================================================== */}
-      {wizardVisible && (
-        <section className="ho-card ho-wizard-card" id="ho-registration-wizard">
+      {!isRegistered && (
+        <section className="ho-card ho-wizard-card" id="ho-connect-card">
           <div className="ho-card-header">
             <h3 className="ho-card-heading">
-              <KeyRound size={18} color="#0284c7" />
-              Branch Registration Wizard
+              <Link2 size={18} color="#0284c7" />
+              Connect Branch to Head Office Portal
             </h3>
-            {isRegistered && (
+            <span className="ho-badge ho-badge-not-configured">HTTPS · DPAPI Secured</span>
+          </div>
+
+          <p className="ho-subtitle" style={{ marginBottom: 16 }}>
+            Enter your Head Office Portal URL and one-time activation code, then select <strong>Connect</strong> to verify the portal and activate this branch installation.
+          </p>
+
+          {connectError && (
+            <div className="ho-notice-banner ho-banner-error" style={{ marginTop: 0, marginBottom: 14 }} role="alert">
+              <div className="ho-notice-left">
+                <AlertCircle size={17} className="ho-banner-icon" />
+                <span>{connectError}</span>
+              </div>
+            </div>
+          )}
+
+          {connectSuccess && (
+            <div className="ho-notice-banner ho-banner-success" style={{ marginTop: 0, marginBottom: 14 }} role="status">
+              <div className="ho-notice-left">
+                <CheckCircle2 size={17} className="ho-banner-icon" />
+                <span>{connectSuccess}</span>
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={handleConnect}>
+            <div className="ho-form-grid">
+              <div className="ho-form-group full">
+                <label className="ho-label" htmlFor="ho-portal-url">
+                  Head Office Portal URL <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  id="ho-portal-url"
+                  type="url"
+                  className={`ho-input ${urlValidation.error ? 'ho-input-invalid' : ''}`}
+                  placeholder="https://headoffice.your-organization.org"
+                  value={portalUrlInput}
+                  onChange={(e) => {
+                    setPortalUrlInput(e.target.value);
+                    setConnectError(null);
+                    setTestResult(null);
+                  }}
+                  disabled={connecting}
+                  required
+                />
+                {urlValidation.error ? (
+                  <div className="ho-field-error">
+                    <AlertCircle size={13} />
+                    <span>{urlValidation.error}</span>
+                  </div>
+                ) : (
+                  <div className="ho-field-hint">
+                    HTTPS is strictly enforced. Only trusted Head Office portal endpoints are accepted.
+                  </div>
+                )}
+              </div>
+
+              <div className="ho-form-group full">
+                <label className="ho-label" htmlFor="ho-activation-code">
+                  Activation Code <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  id="ho-activation-code"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={`ho-input ho-input-code ${activationValidation.error ? 'ho-input-invalid' : ''}`}
+                  placeholder="ACT-XXXXXXXX-XXXXXXXX"
+                  value={activationCode}
+                  onChange={(e) => {
+                    setActivationCode(e.target.value.toUpperCase());
+                    setConnectError(null);
+                  }}
+                  disabled={connecting}
+                  required
+                />
+                {activationValidation.error ? (
+                  <div className="ho-field-error">
+                    <AlertCircle size={13} />
+                    <span>{activationValidation.error}</span>
+                  </div>
+                ) : (
+                  <div className="ho-field-hint">
+                    One-time activation code generated in the Head Office Portal. Exchanged once over HTTPS and never stored in logs or browser storage.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="ho-wizard-footer">
               <button
                 type="button"
                 className="ho-btn ho-btn-secondary"
-                onClick={() => setShowWizard(false)}
+                onClick={handleTestConnection}
+                disabled={connecting || testingConnection || !portalUrlInput.trim() || Boolean(urlValidation.error)}
               >
-                Close Wizard
+                <Activity size={14} />
+                <span>{testingConnection ? 'Testing...' : 'Test Connection'}</span>
               </button>
-            )}
-          </div>
 
-          {/* 3-Step Visual Stepper */}
-          <div className="ho-stepper" role="list">
-            <div className={`ho-step ${wizardStep === 1 ? 'active' : wizardStep > 1 ? 'done' : ''}`} role="listitem">
-              <span className="ho-step-num">{wizardStep > 1 ? <Check size={13} /> : '1'}</span>
-              <span>Head Office Portal URL</span>
+              <button
+                type="submit"
+                id="btn-ho-connect"
+                className="ho-btn ho-btn-primary"
+                disabled={connecting || !portalUrlInput.trim() || !activationCode.trim() || Boolean(urlValidation.error) || Boolean(activationValidation.error)}
+              >
+                {connecting ? (
+                  <>
+                    <RefreshCw size={15} className="spin-icon" />
+                    <span>Verifying &amp; Activating...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck size={15} />
+                    <span>Connect</span>
+                  </>
+                )}
+              </button>
             </div>
-            <div className={`ho-step ${wizardStep === 2 ? 'active' : wizardStep > 2 ? 'done' : ''}`} role="listitem">
-              <span className="ho-step-num">{wizardStep > 2 ? <Check size={13} /> : '2'}</span>
-              <span>Activation Code &amp; Identity</span>
-            </div>
-            <div className={`ho-step ${wizardStep === 3 ? 'done' : ''}`} role="listitem">
-              <span className="ho-step-num">{wizardStep === 3 ? <Check size={13} /> : '3'}</span>
-              <span>DPAPI Verification</span>
-            </div>
-          </div>
+          </form>
 
-          {wizardError && (
-            <div className="ho-notice-banner ho-banner-error" style={{ marginTop: 0, marginBottom: 16 }} role="alert">
-              <div className="ho-notice-left">
-                <AlertCircle size={17} className="ho-banner-icon" />
-                <span>{wizardError}</span>
-              </div>
-            </div>
-          )}
+          <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid #e2e8f0' }}>
+            <button
+              type="button"
+              id="btn-ho-toggle-preissued"
+              className="ho-btn ho-btn-secondary"
+              style={{ fontSize: 12.5, padding: '6px 12px', minHeight: 32 }}
+              onClick={() => {
+                setShowPreIssued(!showPreIssued);
+                setConnectError(null);
+              }}
+            >
+              <KeyRound size={13} />
+              <span>{showPreIssued ? 'Hide Pre-Issued Credentials Form' : 'Have Pre-Issued Installation Credentials?'}</span>
+            </button>
 
-          {/* STEP 1: PORTAL URL CONFIGURATION & REACHABILITY */}
-          {wizardStep === 1 && (
-            <div>
-              <div className="ho-form-grid">
-                <div className="ho-form-group full">
-                  <label className="ho-label" htmlFor="ho-portal-url">
-                    Head Office Portal HTTPS URL <span style={{ color: '#dc2626' }}>*</span>
-                  </label>
-                  <input
-                    id="ho-portal-url"
-                    type="url"
-                    className={`ho-input ${urlValidation.error ? 'ho-input-invalid' : ''}`}
-                    placeholder="https://headoffice.your-organization.org"
-                    value={portalUrlInput}
-                    onChange={(e) => {
-                      setPortalUrlInput(e.target.value);
-                      setWizardError(null);
-                      setWizardReachability(null);
-                    }}
-                    disabled={checkingWizardUrl || savingUrl}
-                  />
-                  {urlValidation.error ? (
-                    <div className="ho-field-error">
-                      <AlertCircle size={13} />
-                      <span>{urlValidation.error}</span>
-                    </div>
-                  ) : (
-                    <div className="ho-field-hint">
-                      Enter the secure HTTPS URL of your central Head Office Portal or Head Office Sync Gateway. HTTPS with valid TLS certificates is strictly enforced.
-                    </div>
-                  )}
-                </div>
-
-                <div className="ho-form-group full">
-                  <label className="ho-label" htmlFor="ho-branch-display-name">
-                    Local Branch Display Name
-                  </label>
-                  <input
-                    id="ho-branch-display-name"
-                    type="text"
-                    className="ho-input"
-                    placeholder={defaultBranchName}
-                    value={branchDisplayName}
-                    onChange={(e) => setBranchDisplayName(e.target.value)}
-                  />
-                  <div className="ho-field-hint">
-                    Identifies this branch workstation during registration. Defaults to your configured organization name.
-                  </div>
-                </div>
-              </div>
-
-              {wizardReachability && (
-                <div className={`ho-diagnostic-output ${wizardReachability.success ? 'success' : 'error'}`}>
-                  {wizardReachability.success ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
-                  <span>
-                    {wizardReachability.message}
-                    {wizardReachability.latencyMs !== undefined ? ` (${wizardReachability.latencyMs}ms)` : ''}
-                  </span>
-                </div>
-              )}
-
-              <div className="ho-wizard-footer">
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    id="btn-ho-wizard-test"
-                    className="ho-btn ho-btn-secondary"
-                    onClick={handleWizardVerifyUrl}
-                    disabled={checkingWizardUrl || !portalUrlInput.trim() || Boolean(urlValidation.error)}
-                  >
-                    {checkingWizardUrl ? (
-                      <>
-                        <RefreshCw size={14} className="spin-icon" />
-                        <span>Checking HTTPS Reachability...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Globe size={14} />
-                        <span>Verify URL Reachability</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    id="btn-ho-save-url"
-                    className="ho-btn ho-btn-secondary"
-                    onClick={handleSavePortalUrl}
-                    disabled={savingUrl || !portalUrlInput.trim() || Boolean(urlValidation.error)}
-                  >
-                    <span>{savingUrl ? 'Saving...' : 'Save URL'}</span>
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  id="btn-ho-wizard-next"
-                  className="ho-btn ho-btn-primary"
-                  onClick={handleWizardContinueToStep2}
-                  disabled={!portalUrlInput.trim() || Boolean(urlValidation.error)}
-                >
-                  <span>Continue to Activation</span>
-                  <ArrowRight size={15} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 2: ACTIVATION CODE OR PRE-ISSUED INSTALLATION CREDENTIALS */}
-          {wizardStep === 2 && (
-            <form onSubmit={handleSubmitRegistration}>
-              <div className="ho-method-tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={wizardMethod === 'activation_code'}
-                  className={`ho-method-tab ${wizardMethod === 'activation_code' ? 'active' : ''}`}
-                  onClick={() => {
-                    setWizardMethod('activation_code');
-                    setWizardError(null);
-                  }}
-                >
-                  <KeyRound size={14} />
-                  <span>One-Time Activation Code (Recommended)</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={wizardMethod === 'preissued'}
-                  className={`ho-method-tab ${wizardMethod === 'preissued' ? 'active' : ''}`}
-                  onClick={() => {
-                    setWizardMethod('preissued');
-                    setWizardError(null);
-                  }}
-                >
-                  <Cpu size={14} />
-                  <span>Pre-Issued Installation Credentials</span>
-                </button>
-              </div>
-
-              {wizardMethod === 'activation_code' ? (
-                <div className="ho-form-grid">
-                  <div className="ho-form-group full">
-                    <label className="ho-label" htmlFor="ho-activation-code">
-                      One-Time Activation Code <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      id="ho-activation-code"
-                      type="text"
-                      autoComplete="off"
-                      spellCheck={false}
-                      className={`ho-input ho-input-code ${activationValidation.error ? 'ho-input-invalid' : ''}`}
-                      placeholder="ACT-XXXXXXXX-XXXXXXXX"
-                      value={activationCode}
-                      onChange={(e) => {
-                        setActivationCode(e.target.value.toUpperCase());
-                        setWizardError(null);
-                      }}
-                      disabled={submittingWizard}
-                    />
-                    {activationValidation.error ? (
-                      <div className="ho-field-error">
-                        <AlertCircle size={13} />
-                        <span>{activationValidation.error}</span>
-                      </div>
-                    ) : (
-                      <div className="ho-field-hint">
-                        Obtain a 24-hour single-use activation code from Head Office Portal → Branch Management → Branch Detail → Connection Status. The code is exchanged once over HTTPS for a unique revocable installation key stored in Windows DPAPI.
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="ho-form-group">
-                    <label className="ho-label" htmlFor="ho-installation-code">
-                      Installation Code
-                    </label>
-                    <input
-                      id="ho-installation-code"
-                      type="text"
-                      className="ho-input ho-mono"
-                      placeholder="e.g. branch-main-server"
-                      value={installationCode}
-                      onChange={(e) => setInstallationCode(e.target.value.toLowerCase())}
-                      disabled={submittingWizard}
-                    />
-                    <div className="ho-field-hint">
-                      Unique machine slug (3–64 chars: a–z, 0–9, hyphen, underscore).
-                    </div>
-                  </div>
-
-                  <div className="ho-form-group">
-                    <label className="ho-label" htmlFor="ho-installation-name">
-                      Installation Name
-                    </label>
-                    <input
-                      id="ho-installation-name"
-                      type="text"
-                      className="ho-input"
-                      placeholder="Primary Queue Server"
-                      value={installationName}
-                      onChange={(e) => setInstallationName(e.target.value)}
-                      disabled={submittingWizard}
-                    />
-                    <div className="ho-field-hint">
-                      Human-readable label shown in Head Office Portal.
-                    </div>
-                  </div>
-                </div>
-              ) : (
+            {showPreIssued && (
+              <form onSubmit={handleProvisionPreIssued} style={{ marginTop: 14 }}>
                 <div className="ho-form-grid">
                   <div className="ho-form-group">
-                    <label className="ho-label" htmlFor="ho-prov-branch-id">
-                      Head Office Branch UUID <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
+                    <label className="ho-label" htmlFor="ho-preissued-branch-id">Branch ID (UUID) *</label>
                     <input
-                      id="ho-prov-branch-id"
+                      id="ho-preissued-branch-id"
                       type="text"
                       className="ho-input ho-mono"
                       placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                      value={provBranchId}
-                      onChange={(e) => setProvBranchId(e.target.value)}
-                      disabled={submittingWizard}
+                      value={preIssuedBranchId}
+                      onChange={(e) => setPreIssuedBranchId(e.target.value)}
+                      disabled={provisioning}
+                      required
                     />
                   </div>
-
                   <div className="ho-form-group">
-                    <label className="ho-label" htmlFor="ho-prov-install-id">
-                      Installation UUID <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
+                    <label className="ho-label" htmlFor="ho-preissued-install-id">Installation ID (UUID) *</label>
                     <input
-                      id="ho-prov-install-id"
+                      id="ho-preissued-install-id"
                       type="text"
                       className="ho-input ho-mono"
                       placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                      value={provInstallId}
-                      onChange={(e) => setProvInstallId(e.target.value)}
-                      disabled={submittingWizard}
+                      value={preIssuedInstallId}
+                      onChange={(e) => setPreIssuedInstallId(e.target.value)}
+                      disabled={provisioning}
+                      required
                     />
                   </div>
-
-                  <div className="ho-form-group">
-                    <label className="ho-label" htmlFor="ho-prov-branch-code">
-                      Branch Code (Optional)
-                    </label>
-                    <input
-                      id="ho-prov-branch-code"
-                      type="text"
-                      className="ho-input ho-mono"
-                      placeholder="e.g. BR-01"
-                      value={provBranchCode}
-                      onChange={(e) => setProvBranchCode(e.target.value)}
-                      disabled={submittingWizard}
-                    />
-                  </div>
-
-                  <div className="ho-form-group">
-                    <label className="ho-label" htmlFor="ho-prov-install-code">
-                      Installation Code
-                    </label>
-                    <input
-                      id="ho-prov-install-code"
-                      type="text"
-                      className="ho-input ho-mono"
-                      placeholder="e.g. branch-main-server"
-                      value={installationCode}
-                      onChange={(e) => setInstallationCode(e.target.value.toLowerCase())}
-                      disabled={submittingWizard}
-                    />
-                  </div>
-
                   <div className="ho-form-group full">
-                    <label className="ho-label" htmlFor="ho-prov-endpoint">
-                      Head Office HTTPS Ingestion Gateway URL <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
+                    <label className="ho-label" htmlFor="ho-preissued-api-key">Installation API Key *</label>
                     <input
-                      id="ho-prov-endpoint"
-                      type="url"
-                      className="ho-input ho-mono"
-                      placeholder="https://gateway.your-organization.org/functions/v1/branch-sync-ingest"
-                      value={provIngestEndpoint}
-                      onChange={(e) => setProvIngestEndpoint(e.target.value)}
-                      disabled={submittingWizard}
-                    />
-                  </div>
-
-                  <div className="ho-form-group full">
-                    <label className="ho-label" htmlFor="ho-prov-api-key">
-                      Installation Key (<code>inst_live_...</code>) <span style={{ color: '#dc2626' }}>*</span>
-                    </label>
-                    <input
-                      id="ho-prov-api-key"
+                      id="ho-preissued-api-key"
                       type="password"
                       autoComplete="new-password"
                       className="ho-input ho-mono"
                       placeholder="inst_live_..."
-                      value={provApiKey}
-                      onChange={(e) => setProvApiKey(e.target.value)}
-                      disabled={submittingWizard}
+                      value={preIssuedApiKey}
+                      onChange={(e) => setPreIssuedApiKey(e.target.value)}
+                      disabled={provisioning}
+                      required
                     />
-                    <div className="ho-field-hint">
-                      Encrypted immediately by the branch backend using Windows DPAPI (CurrentUser). Never stored in browser storage or database tables.
-                    </div>
                   </div>
-
                   <div className="ho-form-group full">
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={provVerifyLive}
-                        onChange={(e) => setProvVerifyLive(e.target.checked)}
-                        disabled={submittingWizard}
-                      />
-                      <span>Verify credentials live against Head Office gateway before saving</span>
-                    </label>
+                    <label className="ho-label" htmlFor="ho-preissued-ingest-url">Optional Explicit Ingestion Gateway URL</label>
+                    <input
+                      id="ho-preissued-ingest-url"
+                      type="url"
+                      className="ho-input ho-mono"
+                      placeholder="Leave blank to derive from Portal URL above"
+                      value={preIssuedIngestUrl}
+                      onChange={(e) => setPreIssuedIngestUrl(e.target.value)}
+                      disabled={provisioning}
+                    />
                   </div>
                 </div>
-              )}
-
-              <div className="ho-wizard-footer">
-                <button
-                  type="button"
-                  className="ho-btn ho-btn-secondary"
-                  onClick={() => {
-                    setWizardStep(1);
-                    setWizardError(null);
-                  }}
-                  disabled={submittingWizard}
-                >
-                  <ArrowLeft size={14} />
-                  <span>Back</span>
-                </button>
-
-                <button
-                  type="submit"
-                  id="btn-ho-wizard-register"
-                  className="ho-btn ho-btn-primary"
-                  disabled={submittingWizard}
-                >
-                  {submittingWizard ? (
-                    <>
-                      <RefreshCw size={15} className="spin-icon" />
-                      <span>Exchanging &amp; Encrypting Credentials...</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShieldCheck size={15} />
-                      <span>
-                        {wizardMethod === 'activation_code'
-                          ? 'Register Branch & Protect Credentials'
-                          : 'Verify & Save Installation Credentials'}
-                      </span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* STEP 3: VERIFIED REGISTRATION RECEIPT */}
-          {wizardStep === 3 && (
-            <div className="ho-success-summary">
-              <div className="ho-success-header">
-                <CheckCircle2 size={22} />
-                <span>Branch Successfully Registered &amp; Secured with Windows DPAPI</span>
-              </div>
-              <p style={{ margin: 0, fontSize: 13.5, color: '#14532d' }}>
-                Unique revocable installation credentials have been encrypted at rest via Windows DPAPI on this branch server. Automatic transactional outbox synchronization is now active.
-              </p>
-
-              {registrationReceipt && (
-                <div className="ho-kv-list">
-                  <div className="ho-kv-row">
-                    <span className="ho-kv-key">Branch Identity</span>
-                    <span className="ho-kv-val">
-                      {registrationReceipt.branchName || defaultBranchName}
-                      {registrationReceipt.branchCode ? ` (${registrationReceipt.branchCode})` : ''}
-                    </span>
-                  </div>
-                  <div className="ho-kv-row">
-                    <span className="ho-kv-key">Branch UUID</span>
-                    <span className="ho-kv-val ho-mono">{registrationReceipt.branchId}</span>
-                  </div>
-                  <div className="ho-kv-row">
-                    <span className="ho-kv-key">Installation ID</span>
-                    <span className="ho-kv-val ho-mono">{registrationReceipt.installationId}</span>
-                  </div>
-                  <div className="ho-kv-row">
-                    <span className="ho-kv-key">Masked Key</span>
-                    <span className="ho-kv-val ho-mono">{registrationReceipt.maskedApiKey}</span>
-                  </div>
+                <div className="ho-wizard-footer" style={{ marginTop: 12 }}>
+                  <button
+                    type="submit"
+                    id="btn-ho-provision-preissued"
+                    className="ho-btn ho-btn-primary"
+                    disabled={provisioning}
+                  >
+                    <ShieldCheck size={14} />
+                    <span>{provisioning ? 'Verifying & Saving...' : 'Verify & Save Credentials'}</span>
+                  </button>
                 </div>
-              )}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  id="btn-ho-wizard-finish"
-                  className="ho-btn ho-btn-success"
-                  onClick={() => setShowWizard(false)}
-                >
-                  <Check size={15} />
-                  <span>Done</span>
-                </button>
-              </div>
-            </div>
-          )}
+              </form>
+            )}
+          </div>
         </section>
       )}
 
       {/* =====================================================================
-          4. ADVANCED DIAGNOSTICS, BLOCKED OUTBOX RECOVERY & LOCAL METRICS
+          3. REGISTERED BRANCH IDENTITY & SYNC STATUS (WHEN CONNECTED)
+         ===================================================================== */}
+      {isRegistered && (
+        <section className="ho-card">
+          <div className="ho-card-header">
+            <h3 className="ho-card-heading">
+              <Building2 size={17} color="#0284c7" />
+              Registered Branch &amp; Synchronization Details
+            </h3>
+            <span className="ho-badge ho-badge-connected">Verified Installation</span>
+          </div>
+
+          <div className="ho-kv-list">
+            <div className="ho-kv-row">
+              <span className="ho-kv-key">Branch Name</span>
+              <span className="ho-kv-val">
+                {branchIdInfo.branchName || defaultBranchName}
+                {branchIdInfo.branchCode ? ` (${branchIdInfo.branchCode})` : ''}
+              </span>
+            </div>
+
+            <div className="ho-kv-row">
+              <span className="ho-kv-key">Branch ID</span>
+              <span className="ho-kv-val ho-mono">
+                <span>{branchIdInfo.branchId || '—'}</span>
+                {branchIdInfo.branchId && (
+                  <button
+                    type="button"
+                    className="ho-btn-icon-sm"
+                    onClick={() => handleCopy(branchIdInfo.branchId, 'branchId')}
+                    title="Copy Branch ID"
+                  >
+                    {copiedKey === 'branchId' ? <Check size={13} color="#16a34a" /> : <Copy size={13} />}
+                  </button>
+                )}
+              </span>
+            </div>
+
+            <div className="ho-kv-row">
+              <span className="ho-kv-key">Installation Identity</span>
+              <span className="ho-kv-val">
+                <span>{installInfo.installationName || installInfo.hostname}</span>
+                {installInfo.installationCode && (
+                  <span className="ho-mono" style={{ color: '#64748b' }}>({installInfo.installationCode})</span>
+                )}
+              </span>
+            </div>
+
+            <div className="ho-kv-row">
+              <span className="ho-kv-key">Head Office Portal URL</span>
+              <span className="ho-kv-val ho-mono">{config?.portalUrl || installInfo.ingestEndpointDisplay || '—'}</span>
+            </div>
+
+            <div className="ho-kv-row">
+              <span className="ho-kv-key">Credential Protection</span>
+              <span className="ho-kv-val">
+                <Lock size={13} color="#059669" />
+                <span>
+                  {installInfo.protectionMode === 'windows_dpapi'
+                    ? `Windows DPAPI (${installInfo.protectionScope || 'CurrentUser'})`
+                    : 'Protected Local Vault'}
+                </span>
+              </span>
+            </div>
+
+            <div className="ho-kv-row">
+              <span className="ho-kv-key">Last Successful Synchronization</span>
+              <span className="ho-kv-val">{formatTimestamp(telemetry.lastSuccessfulSyncAt)}</span>
+            </div>
+
+            <div className="ho-kv-row">
+              <span className="ho-kv-key">Transactional Outbox</span>
+              <span className="ho-kv-val">
+                {telemetry.pendingEvents ?? 0} pending · {telemetry.deliveredEvents ?? 0} delivered
+                {(telemetry.blockedEvents || 0) > 0 ? ` · ${telemetry.blockedEvents} blocked` : ''}
+              </span>
+            </div>
+
+            {config?.feedbackSync && (
+              <div className="ho-kv-row">
+                <span className="ho-kv-key">Head Office Feedback Pull</span>
+                <span className="ho-kv-val">
+                  {config.feedbackSync.isRevoked
+                    ? 'Revoked'
+                    : config.feedbackSync.isAuthError
+                      ? 'Authentication Error'
+                      : `${config.feedbackSync.totalTemplatesSynced ?? 0} template(s) · ${config.feedbackSync.totalQrSubmissionsPulled ?? 0} QR response(s)`}
+                  {config.feedbackSync.lastPullAt ? ` · Last pull ${formatRelativeTime(config.feedbackSync.lastPullAt)}` : ''}
+                </span>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* =====================================================================
+          4. COLLAPSIBLE ADVANCED CONTROLS & DIAGNOSTICS
          ===================================================================== */}
       <section className="ho-card ho-advanced-card">
         <button
@@ -1653,74 +1178,108 @@ const HeadOfficeSettings = ({ addToast }) => {
         >
           <span className="ho-advanced-toggle-left">
             {showAdvanced ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-            <span>Advanced Diagnostics &amp; Outbox Recovery</span>
+            <span>Advanced Synchronization &amp; Recovery</span>
           </span>
           <span className="ho-advanced-toggle-hint">
-            {showAdvanced ? 'Hide details' : 'Local branch UUID, blocked events & live local metrics'}
+            {showAdvanced ? 'Hide details' : 'Auto-sync schedule, credential rotation & blocked outbox events'}
           </span>
         </button>
 
         {showAdvanced && (
           <div className="ho-advanced-body">
-            {/* Local Permanent Identity & Gateway Metadata */}
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
-                <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 700 }}>
-                  Local Workstation &amp; Transport Security
-                </h4>
-                {isRegistered && (
+            {isRegistered && (
+              <>
+                <div className="ho-control-row">
+                  <div>
+                    <div className="ho-control-title">Automatic Background Synchronization</div>
+                    <div className="ho-control-desc">
+                      Continuously drains transactional outbox events and automatically reconnects after network interruptions.
+                    </div>
+                  </div>
+                  <label className="ho-switch" title="Enable or pause automatic synchronization">
+                    <input
+                      id="ho-auto-sync-toggle"
+                      type="checkbox"
+                      checked={!config?.isPaused}
+                      disabled={togglingAutoSync}
+                      onChange={(e) => handleAutoSyncChange(e.target.checked)}
+                    />
+                    <span className="ho-switch-slider" />
+                  </label>
+                </div>
+
+                <div className="ho-control-row">
+                  <div>
+                    <div className="ho-control-title">Sync Polling Interval</div>
+                    <div className="ho-control-desc">
+                      Interval for background outbox checks (commits flush immediately when online).
+                    </div>
+                  </div>
+                  <select
+                    id="ho-sync-interval-select"
+                    className="ho-select"
+                    style={{ width: 130 }}
+                    value={config?.syncIntervalSeconds || 5}
+                    disabled={togglingAutoSync}
+                    onChange={(e) => handleAutoSyncChange(!config?.isPaused, Number(e.target.value))}
+                  >
+                    <option value={5}>Every 5s</option>
+                    <option value={10}>Every 10s</option>
+                    <option value={15}>Every 15s</option>
+                    <option value={30}>Every 30s</option>
+                    <option value={60}>Every 60s</option>
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <div className="ho-control-title">Installation Credential Rotation</div>
+                    <div className="ho-control-desc">
+                      Rotate installation credentials without losing pending local outbox events.
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    id="btn-ho-open-reregister-wizard"
+                    id="btn-ho-rotate-credentials"
                     className="ho-btn ho-btn-secondary"
-                    style={{ padding: '6px 12px', minHeight: 32, fontSize: 12 }}
-                    onClick={() => openWizard(1)}
+                    onClick={() => openRotateModal('activation_code')}
                   >
-                    <Globe size={13} />
-                    <span>Re-Register / Switch Portal</span>
+                    <RotateCw size={14} />
+                    <span>Rotate Credentials</span>
                   </button>
-                )}
+                </div>
+              </>
+            )}
+
+            <div className="ho-kv-list">
+              <div className="ho-kv-row">
+                <span className="ho-kv-key">Local Permanent Branch UUID</span>
+                <span className="ho-kv-val ho-mono">
+                  <span>{branchIdInfo.localBranchUuid || config?.branchUuid || '—'}</span>
+                </span>
               </div>
-              <div className="ho-kv-list">
-                <div className="ho-kv-row">
-                  <span className="ho-kv-key">Local Permanent Branch UUID</span>
-                  <span className="ho-kv-val ho-mono">
-                    <span>{branchIdInfo.localBranchUuid || config?.branchUuid || '—'}</span>
-                    {(branchIdInfo.localBranchUuid || config?.branchUuid) && (
-                      <button
-                        type="button"
-                        className="ho-btn-icon-sm"
-                        onClick={() => handleCopy(branchIdInfo.localBranchUuid || config?.branchUuid, 'localUuid')}
-                        title="Copy Local Branch UUID"
-                      >
-                        {copiedKey === 'localUuid' ? <Check size={13} color="#16a34a" /> : <Copy size={13} />}
-                      </button>
-                    )}
-                  </span>
-                </div>
-                <div className="ho-kv-row">
-                  <span className="ho-kv-key">Masked Ingestion Endpoint</span>
-                  <span className="ho-kv-val ho-mono">{installInfo.ingestEndpointDisplay || 'Not configured'}</span>
-                </div>
-                <div className="ho-kv-row">
-                  <span className="ho-kv-key">Transport Security</span>
-                  <span className="ho-kv-val">HTTPS · TLS 1.2+ · DNS Pinning · Zero Redirects · No Supabase Keys</span>
-                </div>
+              <div className="ho-kv-row">
+                <span className="ho-kv-key">Installation ID</span>
+                <span className="ho-kv-val ho-mono">{installInfo.installationId || '—'}</span>
               </div>
+              <div className="ho-kv-row">
+                <span className="ho-kv-key">Transport Security</span>
+                <span className="ho-kv-val">HTTPS · TLS 1.2+ · Trusted Host Allowlist · Zero Redirects</span>
+              </div>
+              {telemetry.lastError && (
+                <div className="ho-kv-row">
+                  <span className="ho-kv-key">Last Transport Notice</span>
+                  <span className="ho-kv-val" style={{ color: '#b91c1c', fontSize: 12.5 }}>{telemetry.lastError}</span>
+                </div>
+              )}
             </div>
 
-            {/* Blocked / Quarantined Outbox Events */}
             {isRegistered && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                  <div>
-                    <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 700 }}>
-                      Blocked / Quarantined Outbox Events ({blockedTotal})
-                    </h4>
-                    <div className="ho-field-hint">
-                      Events rejected permanently or exceeding retry limits are fenced per aggregate without blocking healthy queues.
-                    </div>
-                  </div>
+                  <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 700 }}>
+                    Blocked Outbox Events ({blockedTotal})
+                  </h4>
                   <button
                     type="button"
                     className="ho-btn ho-btn-secondary"
@@ -1736,7 +1295,7 @@ const HeadOfficeSettings = ({ addToast }) => {
                   <div className="ho-notice-banner ho-banner-success" style={{ marginTop: 0 }}>
                     <div className="ho-notice-left">
                       <CheckCircle2 size={16} className="ho-banner-icon" />
-                      <span>No blocked or quarantined outbox events. All aggregates are flowing normally.</span>
+                      <span>No blocked outbox events. All event streams are healthy.</span>
                     </div>
                   </div>
                 ) : (
@@ -1780,47 +1339,12 @@ const HeadOfficeSettings = ({ addToast }) => {
                 )}
               </div>
             )}
-
-            {/* Local Branch Operational Metrics Preview */}
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Layers size={15} color="#0284c7" /> Local Branch Operational Snapshot
-                </h4>
-                <span className="ho-field-hint">
-                  Timezone: {config?.metricsPreview?.facilityTimezone || branchIdInfo.timezone || 'Asia/Karachi'}
-                </span>
-              </div>
-              <div className="ho-field-hint" style={{ marginTop: 4 }}>
-                Local counts reflect authoritative on-premise PostgreSQL state and do not prove Head Office synchronization until acknowledged.
-              </div>
-              <div className="ho-metrics-grid">
-                <div className="ho-metric-card">
-                  <div className="ho-metric-label">Waiting in Queue</div>
-                  <div className="ho-metric-value" style={{ color: '#0284c7' }}>
-                    {config?.metricsPreview?.waitingTickets ?? 0}
-                  </div>
-                </div>
-                <div className="ho-metric-card">
-                  <div className="ho-metric-label">Currently Serving</div>
-                  <div className="ho-metric-value" style={{ color: '#059669' }}>
-                    {config?.metricsPreview?.servingTickets ?? 0}
-                  </div>
-                </div>
-                <div className="ho-metric-card">
-                  <div className="ho-metric-label">Completed Today</div>
-                  <div className="ho-metric-value">
-                    {config?.metricsPreview?.completedTodayTickets ?? 0}
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
         )}
       </section>
 
       {/* =====================================================================
-          5. CREDENTIAL ROTATION & REVOCATION RECOVERY MODAL
+          5. CREDENTIAL ROTATION MODAL
          ===================================================================== */}
       {showRotateModal && (
         <div className="ho-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="ho-rotate-modal-title">
@@ -1851,19 +1375,6 @@ const HeadOfficeSettings = ({ addToast }) => {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={rotateMode === 'api_key'}
-                  className={`ho-method-tab ${rotateMode === 'api_key' ? 'active' : ''}`}
-                  onClick={() => {
-                    setRotateMode('api_key');
-                    setRotateError(null);
-                  }}
-                >
-                  <KeyRound size={14} />
-                  <span>New Installation Key</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
                   aria-selected={rotateMode === 'activation_code'}
                   className={`ho-method-tab ${rotateMode === 'activation_code' ? 'active' : ''}`}
                   onClick={() => {
@@ -1873,6 +1384,19 @@ const HeadOfficeSettings = ({ addToast }) => {
                 >
                   <ShieldCheck size={14} />
                   <span>New Activation Code</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rotateMode === 'api_key'}
+                  className={`ho-method-tab ${rotateMode === 'api_key' ? 'active' : ''}`}
+                  onClick={() => {
+                    setRotateMode('api_key');
+                    setRotateError(null);
+                  }}
+                >
+                  <KeyRound size={14} />
+                  <span>Rotated Installation Key</span>
                 </button>
               </div>
 
@@ -1885,35 +1409,7 @@ const HeadOfficeSettings = ({ addToast }) => {
                 </div>
               )}
 
-              {rotateMode === 'api_key' ? (
-                <div className="ho-form-group">
-                  <label className="ho-label" htmlFor="ho-rotate-api-key">
-                    New Rotated Installation Key (<code>inst_live_...</code>)
-                  </label>
-                  <input
-                    id="ho-rotate-api-key"
-                    type="password"
-                    autoComplete="new-password"
-                    className="ho-input ho-mono"
-                    placeholder="inst_live_..."
-                    value={rotateApiKey}
-                    onChange={(e) => setRotateApiKey(e.target.value)}
-                    disabled={rotating}
-                  />
-                  <div className="ho-field-hint">
-                    Generate a rotated key in Head Office Portal first. When verification is enabled, the branch tests the new key before overwriting the Windows DPAPI vault.
-                  </div>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 13, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={rotateVerifyBeforeCommit}
-                      onChange={(e) => setRotateVerifyBeforeCommit(e.target.checked)}
-                      disabled={rotating}
-                    />
-                    <span>Verify new key with Head Office before committing to DPAPI vault</span>
-                  </label>
-                </div>
-              ) : (
+              {rotateMode === 'activation_code' ? (
                 <div className="ho-form-group">
                   <label className="ho-label" htmlFor="ho-rotate-activation-code">
                     New One-Time Activation Code
@@ -1930,8 +1426,33 @@ const HeadOfficeSettings = ({ addToast }) => {
                     disabled={rotating}
                   />
                   <div className="ho-field-hint">
-                    Use a fresh activation code from Head Office Portal to recover from revoked or replaced credentials without losing pending local outbox records.
+                    Re-activate with a fresh Head Office activation code without losing pending local outbox records.
                   </div>
+                </div>
+              ) : (
+                <div className="ho-form-group">
+                  <label className="ho-label" htmlFor="ho-rotate-api-key">
+                    New Rotated Installation Key
+                  </label>
+                  <input
+                    id="ho-rotate-api-key"
+                    type="password"
+                    autoComplete="new-password"
+                    className="ho-input ho-mono"
+                    placeholder="Enter rotated installation key"
+                    value={rotateApiKey}
+                    onChange={(e) => setRotateApiKey(e.target.value)}
+                    disabled={rotating}
+                  />
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 13, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={rotateVerifyBeforeCommit}
+                      onChange={(e) => setRotateVerifyBeforeCommit(e.target.checked)}
+                      disabled={rotating}
+                    />
+                    <span>Verify new credential with Head Office before updating Windows DPAPI vault</span>
+                  </label>
                 </div>
               )}
 
@@ -1957,7 +1478,7 @@ const HeadOfficeSettings = ({ addToast }) => {
                   {rotating ? (
                     <>
                       <RefreshCw size={14} className="spin-icon" />
-                      <span>Rotating...</span>
+                      <span>Updating...</span>
                     </>
                   ) : (
                     <>
@@ -2000,10 +1521,9 @@ const HeadOfficeSettings = ({ addToast }) => {
                 Are you sure you want to disconnect this branch from the Head Office Portal?
               </p>
               <ul className="ho-modal-list">
-                <li>Background outbox synchronization and feedback template pulls stop immediately.</li>
-                <li>Windows DPAPI installation credentials are permanently wiped from this server.</li>
-                <li>Remote revocation notification is attempted with a bounded 5-second timeout.</li>
-                <li>Local queues, tickets, feedback records, and permanent local Branch UUID remain untouched.</li>
+                <li>Background synchronization stops and Windows DPAPI credentials are removed from this server.</li>
+                <li>All local data, tickets, feedback records, installation history, and pending outbox events remain completely preserved.</li>
+                <li>You can reconnect at any time using a new Head Office activation code.</li>
               </ul>
             </div>
 

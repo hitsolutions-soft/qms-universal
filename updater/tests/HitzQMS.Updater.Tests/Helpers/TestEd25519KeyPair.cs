@@ -51,7 +51,8 @@ public sealed class TestEd25519KeyPair
         string? publisherThumbprintSha256 = null,
         UpdateClassification classification = UpdateClassification.Optional,
         string? sha512Override = null,
-        long? sizeOverride = null)
+        long? sizeOverride = null,
+        int? maxSupportedMigration = null)
     {
         var sha512 = sha512Override ?? Convert.ToHexString(SHA512.HashData(packageBytes)).ToLowerInvariant();
         var manifest = new ReleaseManifest
@@ -66,7 +67,8 @@ public sealed class TestEd25519KeyPair
             PackageSizeBytes = sizeOverride ?? packageBytes.LongLength,
             AuthenticodePublisher = new AuthenticodePublisherIdentity(publisherSubject, publisherThumbprintSha256),
             ReleaseTimestampUtc = releaseTimestampUtc,
-            Classification = classification
+            Classification = classification,
+            MaxSupportedMigration = maxSupportedMigration
         };
 
         var rawBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(manifest));

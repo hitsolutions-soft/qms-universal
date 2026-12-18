@@ -57,8 +57,20 @@ public sealed class QmsHealthVerifier : IHealthVerifier
         {
             var pgServiceRunning = CheckPostgreSqlServiceRunning(opts.PostgreSqlServiceName);
             var pgTcpReachable = await CheckPostgreSqlTcpAsync(opts.PostgreSqlHost, dbPort, cancellationToken).ConfigureAwait(false);
-            var (backendOk, dbReportedOk, reportedVersion, backendError) =
+            var (backendOk, dbReportedOk, reportedVersion, backendError, schemaIncompatible) =
                 await CheckBackendHealthEndpointsAsync(baseUrl, cancellationToken).ConfigureAwait(false);
+
+            if (schemaIncompatible)
+            {
+                return new HealthVerificationResult(
+                    IsHealthy: false,
+                    BackendHealthy: false,
+                    PostgreSqlHealthy: pgTcpReachable,
+                    PostgreSqlServiceRunning: pgServiceRunning,
+                    ReportedBackendVersion: reportedVersion,
+                    FailureCode: "SCHEMA_INCOMPATIBLE",
+                    FailureReason: backendError ?? "Backend refused startup due to incompatible database schema.");
+            }
 
             var pgHealthy = pgTcpReachable && dbReportedOk;
             if (backendOk && pgHealthy && pgServiceRunning)
@@ -104,7 +116,7 @@ public sealed class QmsHealthVerifier : IHealthVerifier
         }
     }
 
-    private async Task<(bool BackendOk, bool DbConnected, string? Version, string? Error)> CheckBackendHealthEndpointsAsync(
+    private async Task<(bool BackendOk, bool DbConnected, string? Version, string? Error, bool SchemaIncompatible)> CheckBackendHealthEndpointsAsync(
         string baseUrl,
         CancellationToken cancellationToken)
     {
@@ -112,12 +124,29 @@ public sealed class QmsHealthVerifier : IHealthVerifier
         {
             var healthUri = new Uri(new Uri(baseUrl.TrimEnd('/') + "/"), "api/health");
             using var healthResp = await _localBackendHttpClient.GetAsync(healthUri, cancellationToken).ConfigureAwait(false);
+            var body = await healthResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+
             if (!healthResp.IsSuccessStatusCode)
             {
-                return (false, false, null, $"GET /api/health returned HTTP {(int)healthResp.StatusCode}");
+                try
+                {
+                    using var errDoc = JsonDocument.Parse(body);
+                    var errRoot = errDoc.RootElement;
+                    var errStatus = errRoot.TryGetProperty("status", out var st) ? st.GetString() : null;
+                    if (string.Equals(errStatus, "incompatible_schema", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var errMsg = errRoot.TryGetProperty("message", out var msg) ? msg.GetString() : "Incompatible database schema";
+                        var errVer = errRoot.TryGetProperty("version", out var v) ? v.GetString() : null;
+                        return (false, false, errVer, errMsg, true);
+                    }
+                }
+                catch
+                {
+                    // Fall through to HTTP status error.
+                }
+                return (false, false, null, $"GET /api/health returned HTTP {(int)healthResp.StatusCode}", false);
             }
 
-            var body = await healthResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
 
@@ -127,6 +156,11 @@ public sealed class QmsHealthVerifier : IHealthVerifier
                         string.Equals(appName, "hospital-qms", StringComparison.OrdinalIgnoreCase);
 
             var version = root.TryGetProperty("version", out var ver) ? ver.GetString() : null;
+
+            if (root.TryGetProperty("migrationsReady", out var mr) && mr.ValueKind == JsonValueKind.False)
+            {
+                return (false, false, version, "Backend migrations are not yet ready.", false);
+            }
 
             var dbConnected = false;
             if (root.TryGetProperty("db", out var dbObj) &&
@@ -144,7 +178,7 @@ public sealed class QmsHealthVerifier : IHealthVerifier
 
             if (!isQms)
             {
-                return (false, dbConnected, version, "Health response did not identify HitzQMS service.");
+                return (false, dbConnected, version, "Health response did not identify HitzQMS service.", false);
             }
 
             // Cross-check /api/health/database when available.
@@ -160,11 +194,11 @@ public sealed class QmsHealthVerifier : IHealthVerifier
                 }
             }
 
-            return (true, dbConnected, version, null);
+            return (true, dbConnected, version, null, false);
         }
         catch (Exception ex)
         {
-            return (false, false, null, ex.Message);
+            return (false, false, null, ex.Message, false);
         }
     }
 

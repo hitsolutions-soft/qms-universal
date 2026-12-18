@@ -1,15 +1,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
+import { Building2, Megaphone } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { useSettings } from '../context/SettingsContext';
 import { displayService } from '../services/displayService';
 import { useDeviceConnectionKeepalive } from '../hooks/useDeviceConnectionKeepalive';
+import { useTranslation } from '../utils/i18n';
 import '../styles/ReceptionDisplay.css';
 
 const ReceptionDisplay = () => {
   const { displayId = 'reception-1' } = useParams();
   const socket = useSocket();
   const { settings } = useSettings();
+  const { t, dir } = useTranslation();
   const [currentTickets, setCurrentTickets] = useState([]);
   const [departmentQueues, setDepartmentQueues] = useState([]);
   const [displaySettings, setDisplaySettings] = useState({});
@@ -80,14 +83,14 @@ const ReceptionDisplay = () => {
   };
 
   return (
-    <div className={`reception-display ${getThemeClass()}`}>
+    <div className={`reception-display ${getThemeClass()}`} dir={dir}>
       {displaySettings.showLogo && (
         <div className="display-header">
           <div className="hospital-branding">
-            <i className="fas fa-building"></i>
+            <Building2 size={32} aria-hidden="true" />
             <div className="hospital-info">
-              <h1>{settings?.hospitalName || 'Queue Management System'}</h1>
-              <p>Reception Display</p>
+              <h1>{settings?.hospitalName || t('app.title')}</h1>
+              <p>{t('app.tagline')}</p>
             </div>
           </div>
         </div>
@@ -95,38 +98,38 @@ const ReceptionDisplay = () => {
 
       <div className="reception-content">
         <div className="now-serving-section">
-          <h2 className="section-title">
-            <i className="fas fa-bullhorn"></i>
-            NOW SERVING
+          <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <Megaphone size={24} aria-hidden="true" />
+            {t('display.nowServing')}
           </h2>
           
           <div className="current-tickets">
             {currentTickets.map(ticket => (
-              <div key={ticket._id} className="serving-ticket">
+              <div key={ticket._id || ticket.id} className="serving-ticket">
                 <div className="ticket-number">{ticket.ticketNumber}</div>
                 <div className="ticket-details">
                   <div className="department">{ticket.department?.name}</div>
-                  <div className="counter">Counter {ticket.assignedCounter?.counterNumber}</div>
+                  <div className="counter">{t('display.counter')} {ticket.assignedCounter?.counterNumber}</div>
                 </div>
               </div>
             ))}
             {currentTickets.length === 0 && (
               <div className="no-active-calls">
-                <div className="placeholder">No active calls</div>
-                <div className="subtext">Please wait for your number</div>
+                <div className="placeholder">{t('display.noActiveCalls')}</div>
+                <div className="subtext">{t('display.pleaseWait')}</div>
               </div>
             )}
           </div>
         </div>
 
         <div className="queues-section">
-          <h3 className="section-title">Department Queues</h3>
+          <h3 className="section-title">{t('nav.departments')}</h3>
           <div className="queues-grid">
             {departmentQueues.map(dept => (
-              <div key={dept._id} className="queue-card">
+              <div key={dept._id || dept.id} className="queue-card">
                 <div className="dept-name">{dept.name}</div>
                 <div className="waiting-count">{dept.waitingCount || 0}</div>
-                <div className="waiting-text">Waiting</div>
+                <div className="waiting-text">{t('dashboard.waiting')}</div>
               </div>
             ))}
           </div>
@@ -135,7 +138,7 @@ const ReceptionDisplay = () => {
         {displaySettings.showAds && (
           <div className="advertisement-section">
             <div className="ad-content">
-              <p>Quality Healthcare Services | Emergency: 24/7 | Pharmacy: Open</p>
+              <p>{displaySettings.customMessage || t('display.tickerFallback')}</p>
             </div>
           </div>
         )}

@@ -1,6 +1,6 @@
 {
   "name": "queue-management-system",
-  "version": "2.0.0",
+  "version": "2.0.3",
   "description": "HitzQMS - Universal Queue Management System",
   "main": "main.js",
   "author": "HitzQMS",
@@ -60,6 +60,9 @@
     "test:peshawar-unified-upgrade-safety": "node tests/peshawarUnifiedInstallerUpgradeSafety.test.js",
     "test:peshawar-v2-installer": "node tests/peshawarV2InstallerOrchestration.test.js",
     "test:peshawar-ffmpeg": "node tests/peshawarFfmpegProvisioning.test.js",
+    "test:fresh-isolated-install": "node tests/freshIsolatedInstallation.test.js",
+    "test:fresh-isolated-e2e": "node tests/freshIsolatedInstanceRealPg.test.js",
+    "test:installer-failure-injection": "node tests/installerFailureInjection.test.js",
     "verify:packaged": "node scripts/verify_packaged_runtime.js",
     "verify:packaged:client": "node scripts/verify_client_packaged_runtime.js",
     "audio:sync-new-ur": "node backend/scripts/sync-new-ur-pack.js"

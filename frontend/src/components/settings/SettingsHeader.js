@@ -16,7 +16,7 @@ const SettingsHeader = ({
   hospitalName 
 }) => {
   return (
-    <header className="settings-header-card" role="banner">
+    <header className="settings-header-card">
       <div className="settings-header-left">
         <div className="settings-header-icon-box" aria-hidden="true">
           <Settings size={22} />

@@ -6,7 +6,9 @@
 [CmdletBinding()]
 param(
     [string]$TaskName = "HitzQMS-Backend",
-    [string]$RuntimeConfigPath = "C:\ProgramData\HitzQMS\qms-runtime.json"
+    [string]$RuntimeConfigPath = "C:\ProgramData\HitzQMS\qms-runtime.json",
+    # Fresh Isolated Environment id. Set: only this instance's firewall rules are removed.
+    [string]$InstanceId = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -55,8 +57,14 @@ try {
             if ($rt -and $rt.serverPort) { $qmsPort = [int]$rt.serverPort }
         } catch {}
     }
-    Remove-NetFirewallRule -DisplayName "HitzQMS Backend*" -ErrorAction SilentlyContinue | Out-Null
-    Remove-NetFirewallRule -DisplayName "HitzQMS LAN Discovery*" -ErrorAction SilentlyContinue | Out-Null
+    if ($InstanceId -and $InstanceId -cmatch '^iso-[0-9]{8}-[0-9a-f]{6,12}$') {
+        # Isolated instance rules ("HitzQMS-Isolated <id> ...") never match the default prefixes.
+        Remove-NetFirewallRule -DisplayName "HitzQMS-Isolated $InstanceId Backend*" -ErrorAction SilentlyContinue | Out-Null
+        Remove-NetFirewallRule -DisplayName "HitzQMS-Isolated $InstanceId LAN Discovery*" -ErrorAction SilentlyContinue | Out-Null
+    } else {
+        Remove-NetFirewallRule -DisplayName "HitzQMS Backend*" -ErrorAction SilentlyContinue | Out-Null
+        Remove-NetFirewallRule -DisplayName "HitzQMS LAN Discovery*" -ErrorAction SilentlyContinue | Out-Null
+    }
     Write-Host "Removed HitzQMS backend Windows Firewall rules (port $qmsPort)."
 } catch {}
 

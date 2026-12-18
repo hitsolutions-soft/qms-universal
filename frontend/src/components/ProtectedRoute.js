@@ -1,11 +1,14 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
+import { Ban } from 'lucide-react';
 import { authService } from '../services/authService';
 import { useAuth } from '../context/AuthContext';
+import { useTranslation } from '../utils/i18n';
 
 const ProtectedRoute = ({ children, component }) => {
   const location = useLocation();
   const { storeRequestedCounterPath } = useAuth();
+  const { t, dir } = useTranslation();
   const isAuthenticated = authService.isAuthenticated();
   const currentUser = authService.getCurrentUser();
   const currentComponent = authService.getCurrentComponent();
@@ -22,7 +25,6 @@ const ProtectedRoute = ({ children, component }) => {
 
   // Check if user has access to this component
   if (currentComponent !== component && !isAdminUser) {
-    // User logged in for different component, redirect to appropriate login
     authService.logout();
     return <Navigate to={`/login/${component}`} state={{ from: location }} replace />;
   }
@@ -35,7 +37,7 @@ const ProtectedRoute = ({ children, component }) => {
       case 'counter':
         return ['admin', 'operator', 'counter', 'reception'].includes(currentUser?.role);
       case 'dispenser':
-        return ['admin', 'dispenser'].includes(currentUser?.role) || 
+        return ['admin', 'dispenser'].includes(currentUser?.role) ||
                currentUser?.permissions?.canGenerateTickets;
       case 'waiting':
       case 'display':
@@ -47,14 +49,14 @@ const ProtectedRoute = ({ children, component }) => {
 
   if (!hasAccess) {
     return (
-      <div className="access-denied">
+      <div className="access-denied" dir={dir}>
         <div className="denied-content">
-          <i className="fas fa-ban"></i>
-          <h2>Access Denied</h2>
-          <p>You don't have permission to access the {component} component.</p>
-          <p>Your role: {currentUser?.role}</p>
+          <Ban size={48} aria-hidden="true" style={{ color: '#dc2626', marginBottom: '12px' }} />
+          <h2>{t('auth.accessDenied')}</h2>
+          <p>{t('auth.noPermission')}</p>
+          <p>{t('auth.yourRole')}: {currentUser?.role}</p>
           <button onClick={() => authService.logout()} className="btn btn-primary">
-            Back to Login
+            {t('common.backToLogin')}
           </button>
         </div>
       </div>

@@ -40,15 +40,65 @@ jobs:
           npm ci --ignore-scripts
           Pop-Location
 
+      # The installer bundles PostgreSQL 15.19 in installer/postgresql/pgsql (gitignored: ~120 MB of
+      # binaries). Provision the official, hash-pinned EnterpriseDB 15.19-1 build (same version; the
+      # locally bundled binaries are a different, unsigned build) so the PostgreSQL-cluster suites
+      # (fresh install, upgrade, sync reliability, migration 047) run in CI instead of being skipped.
+      - name: Cache bundled PostgreSQL 15.19 runtime
+        uses: actions/cache@v4
+        with:
+          path: installer/postgresql/pgsql
+          key: pgsql-15.19-1-windows-x64-v1
+
+      - name: Provision and verify bundled PostgreSQL 15.19 runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dest = 'installer/postgresql/pgsql'
+          if (-not (Test-Path "$dest/bin/postgres.exe")) {
+            $zip = Join-Path $env:RUNNER_TEMP 'postgresql-15.19-1-windows-x64-binaries.zip'
+            Invoke-WebRequest -Uri 'https://get.enterprisedb.com/postgresql/postgresql-15.19-1-windows-x64-binaries.zip' -OutFile $zip
+            $extract = Join-Path $env:RUNNER_TEMP 'pgsql-extract'
+            New-Item -ItemType Directory -Force $extract | Out-Null
+            tar -xf $zip -C $extract pgsql/bin pgsql/lib pgsql/share
+            if ($LASTEXITCODE -ne 0) { throw "Extracting PostgreSQL archive failed (exit $LASTEXITCODE)" }
+            New-Item -ItemType Directory -Force $dest | Out-Null
+            foreach ($d in 'bin', 'lib', 'share') { Move-Item (Join-Path $extract "pgsql/$d") (Join-Path $dest $d) -Force }
+          }
+          # Always verify (also on cache hits). EnterpriseDB does not Authenticode-sign the binaries in
+          # this zip, so the key binaries are pinned to the SHA-256 of the official
+          # postgresql-15.19-1-windows-x64-binaries.zip served over HTTPS by get.enterprisedb.com.
+          $expected = [ordered]@{
+            'postgres.exe' = 'F2A7F7DB3ADE74F51FDBA894328F8FB48D36677EE89BCFCDC4E45E27FEC64D67'
+            'initdb.exe'   = '5414633437AC0380672BCBAF9F12483BB9CEFF13978CA5020A32B09639F8A7AF'
+            'pg_ctl.exe'   = '20833A3659048DCC8C8EEF1A6F31BD6906D0417142ED35ECD9E78710922E5A1E'
+            'pg_dump.exe'  = '9C2D72C532FE8F2C65AE88C3D08122C7E75FC25CB8FD674E75BAE9A45A0DB996'
+            'psql.exe'     = 'D217D530A5C4A265033AB7408C3D73DEEDD6D28D0B22B8A1D2DD0FE833A5F8D2'
+            'libpq.dll'    = '6FEFF088754D6FEEEE5FA17DB5FDC2CEC463A95DA36E289019A0854B89AE0681'
+          }
+          foreach ($name in $expected.Keys) {
+            $actual = (Get-FileHash (Join-Path "$dest/bin" $name) -Algorithm SHA256).Hash
+            if ($actual -ne $expected[$name]) { throw "PostgreSQL runtime integrity check failed for ${name}: $actual" }
+          }
+          $ver = (Get-Item "$dest/bin/postgres.exe").VersionInfo.FileVersion
+          if ($ver -notmatch '^15\.19') { throw "Expected PostgreSQL 15.19, found $ver" }
+          & "$dest/bin/postgres.exe" --version
+
       - name: Run QMS Universal regression tests (security, installer safety, sync isolation)
         shell: pwsh
         run: |
+          # pwsh exports PowerShell 7's PSModulePath; the Windows PowerShell 5.1 processes the suites start
+          # (install-pg.ps1, DPAPI) would then load PS7 core modules and lose cmdlets such as Get-FileHash.
+          # Use the Windows PowerShell defaults that installed systems have.
+          $env:PSModulePath = "$env:ProgramFiles\WindowsPowerShell\Modules;$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
           $tests = @(
             "tests/peshawarV2InstallerOrchestration.test.js",
             "tests/peshawarUnifiedInstallerUpgradeSafety.test.js",
             "tests/phase1bcSecurityAndDiscovery.test.js",
             "tests/supabaseEnvScrubbing.test.js",
             "tests/dbErrorUrlSecurity.test.js",
+            "tests/corsAndRouteRateLimitSecurity.test.js",
             "tests/m24dStageA1Security.test.js",
             "tests/qmsUniversalSyncReliability.test.js",
             "tests/m3UpdaterPackaging.test.js",

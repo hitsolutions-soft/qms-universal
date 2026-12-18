@@ -56,6 +56,11 @@ dal.getUserById = async (id, opts) => {
 };
 dal.updateUser = async () => {};
 
+// PostgreSQL is the authoritative, fail-closed store for head_office_config since Phase 1A.
+// Back /api/sync/configure with an in-memory row instead of a live database.
+const { installInMemoryHeadOfficeDal } = require('./helpers/inMemoryHeadOfficeDal');
+installInMemoryHeadOfficeDal(dal);
+
 let passed = 0;
 let failed = 0;
 
@@ -393,7 +398,9 @@ async function runAllTests() {
   });
 
   // Test 9: POST /api/sync/configure (InitialSetup Mode)
-  await runAsyncTest('9. Sync Configure: InitialSetup wizard compatibility mode', async () => {
+  // Mode C (Supabase service-role credentials via the wizard) was retired: /api/sync/configure now
+  // refuses it with 410 QMS_MODE_C_RETIRED and must not save credentials or set SUPABASE_* env.
+  await runAsyncTest('9. Sync Configure: retired InitialSetup Mode C payload is refused (410) without side effects', async () => {
     const app = express();
     app.use(express.json());
     const syncRouter = require('../backend/routes/sync');
@@ -415,12 +422,11 @@ async function runAllTests() {
       wizardPayload
     );
 
-    assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.success, true);
-    assert.strictEqual(res.body.credentialsSaved, true);
-    assert.strictEqual(res.body.schemaReady, true);
-    assert.strictEqual(res.body.syncPaused, true);
-    assert.strictEqual(process.env.SUPABASE_URL, wizardPayload.supabaseUrl);
+    assert.strictEqual(res.status, 410);
+    assert.strictEqual(res.body.success, false);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
+    assert.notStrictEqual(res.body.credentialsSaved, true);
+    assert.notStrictEqual(process.env.SUPABASE_URL, wizardPayload.supabaseUrl, 'Retired Mode C must not set SUPABASE_URL');
   });
 
   // Test 10: POST /api/sync/configure Validation Error Handling
@@ -454,6 +460,7 @@ async function runAllTests() {
     app.use('/api/sync', syncRouter);
 
     const adminToken = generateTestToken('admin');
+    const supabaseUrlBefore = process.env.SUPABASE_URL;
 
     const res = await makeRequest(
       app,
@@ -465,7 +472,9 @@ async function runAllTests() {
 
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.body.success, true);
-    assert.strictEqual(process.env.SUPABASE_URL, 'local');
+    // Legacy SUPABASE_* runtime env is no longer written (see supabaseEnvScrubbing): disconnect
+    // must leave it untouched and pause cloud sync durably.
+    assert.strictEqual(process.env.SUPABASE_URL, supabaseUrlBefore, 'Disconnect must not write legacy SUPABASE_URL');
     assert.strictEqual(process.env.QMS_DISABLE_CLOUD_SYNC, '1');
   });
 
@@ -511,7 +520,8 @@ async function runAllTests() {
   });
 
   // Test 13: POST /api/system/update-credentials decoupled
-  await runAsyncTest('13. System Credentials Update: Decoupled from supabaseManager and syncService', async () => {
+  // /api/system/update-credentials (Mode C) is retired: 410 QMS_MODE_C_RETIRED, no credentials saved.
+  await runAsyncTest('13. System Credentials Update: retired Mode C route refuses (410) without side effects', async () => {
     const app = express();
     app.use(express.json());
     const systemRouter = require('../backend/routes/system');
@@ -532,11 +542,11 @@ async function runAllTests() {
       credsPayload
     );
 
-    assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.success, true);
-    assert.strictEqual(res.body.credentialsSaved, true);
-    assert.strictEqual(res.body.syncPaused, true);
-    assert.strictEqual(process.env.SUPABASE_URL, credsPayload.supabaseUrl);
+    assert.strictEqual(res.status, 410);
+    assert.strictEqual(res.body.success, false);
+    assert.strictEqual(res.body.code, 'QMS_MODE_C_RETIRED');
+    assert.notStrictEqual(res.body.credentialsSaved, true);
+    assert.notStrictEqual(process.env.SUPABASE_URL, credsPayload.supabaseUrl, 'Retired Mode C must not set SUPABASE_URL');
   });
 
   // Cleanup test runtime artifacts

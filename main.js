@@ -9,9 +9,14 @@ const { resolveDatabasePort } = require('./backend/config/databasePort');
 const {
   isPeshawarDev,
   isLahoreDev,
+  isUniversalProduct,
   isLahoreProduct,
+  applyUniversalProductDefaults,
   applyLahoreProductDefaults,
   getQmsDataDir,
+  getUniversalProgramDataDir,
+  getUniversalPgServiceName,
+  getUniversalBackendTaskName,
   getLahoreProgramDataDir,
   getBranch1ProgramDataDir,
   assertSafePeshawarHttpPort,
@@ -23,10 +28,25 @@ const {
   getLahoreDefaults,
   PESHAWAR_DEFAULT_HTTP_PORT,
   LAHORE_DEFAULT_HTTP_PORT,
+  UNIVERSAL_DEFAULT_HTTP_PORT,
+  UNIVERSAL_PG_SERVICE,
+  UNIVERSAL_BACKEND_TASK,
 } = require('./backend/config/qmsRuntimePaths');
+const {
+  resolveActiveInstance,
+  getInstanceUserDataDir,
+} = require('./backend/config/qmsInstance');
 
-// This codebase is the standalone IBCC Lahore product — set markers before path resolution.
-applyLahoreProductDefaults(process.env);
+// Capture genuine explicit OS/parent QMS_DISABLE_CLOUD_SYNC override BEFORE applying
+// defaults or loading dev .env so Electron child spawns never mistake a cached default
+// for an administrator override.
+const explicitOsDisableCloudSync = (
+  process.env.QMS_DISABLE_CLOUD_SYNC !== undefined &&
+  String(process.env.QMS_DISABLE_CLOUD_SYNC).trim() !== ''
+) ? String(process.env.QMS_DISABLE_CLOUD_SYNC).trim() : undefined;
+
+// Apply universal QMS product defaults before path resolution.
+applyUniversalProductDefaults(process.env);
 
 // Unconditionally scrub all legacy SUPABASE_* variables from an environment object so neither
 // Electron's main process nor any spawned child process retains Supabase credentials.
@@ -78,6 +98,8 @@ if (app.isPackaged) {
   delete process.env.QMS_RUNTIME_ROOT;
   delete process.env.QMS_LAHORE_USER_DATA;
   delete process.env.QMS_PESHAWAR_USER_DATA;
+  // The installed desktop app follows the installer's active-instance pointer only.
+  delete process.env.QMS_INSTANCE_ID;
 }
 
 const isLahoreDevMode =
@@ -93,6 +115,10 @@ if (isLahoreDevMode) {
     process.env.QMS_LAHORE_USER_DATA = defaultUserData;
   }
   // Authoritative runtime .env (single source) — load before backend spawn.
+  // Clear empty-string QMS_DISABLE_CLOUD_SYNC so dotenv can populate persisted settings.
+  if (process.env.QMS_DISABLE_CLOUD_SYNC !== undefined && String(process.env.QMS_DISABLE_CLOUD_SYNC).trim() === '') {
+    delete process.env.QMS_DISABLE_CLOUD_SYNC;
+  }
   try {
     const runtimeEnvPath = path.join(process.env.QMS_RUNTIME_ROOT, '.env');
     if (fs.existsSync(runtimeEnvPath)) {
@@ -108,9 +134,9 @@ if (isLahoreDevMode) {
   process.env.QMS_DEV = '1';
   process.env.QMS_DEV_LABEL = process.env.QMS_DEV_LABEL || 'QMS-Dev';
   process.env.QMS_LAHORE_DEV = '1';
-  process.env.QMS_LAHORE_PRODUCT = process.env.QMS_LAHORE_PRODUCT || '1';
-  process.env.QMS_BRANCH_KEY = process.env.QMS_BRANCH_KEY || 'ibcc-lahore-dev';
-  if (!process.env.QMS_DISABLE_CLOUD_SYNC) {
+  process.env.QMS_UNIVERSAL_PRODUCT = process.env.QMS_UNIVERSAL_PRODUCT || '1';
+  process.env.QMS_BRANCH_KEY = process.env.QMS_BRANCH_KEY || 'qms-dev';
+  if (process.env.QMS_DISABLE_CLOUD_SYNC === undefined || String(process.env.QMS_DISABLE_CLOUD_SYNC).trim() === '') {
     process.env.QMS_DISABLE_CLOUD_SYNC = '1';
   }
   const lahoreUserData = process.env.QMS_DEV_USER_DATA
@@ -160,15 +186,17 @@ scrubSupabaseEnv(process.env);
 
 const isIsolatedDevMode = isLahoreDevMode || isPeshawarDevMode;
 
-// Packaged Lahore must not share userData with the other branch. That folder
-// still has serverPort 5000, which made this installation request 127.0.0.1:5000.
-if (app.isPackaged && isLahoreProduct() && !isLahoreDevMode && !isPeshawarDevMode) {
-  const packagedUserData = path.join(app.getPath('appData'), 'HitzQMS-IBCC-Lahore');
+// Packaged HitzQMS Universal uses a dedicated %APPDATA%\HitzQMS userData directory
+// isolated from legacy v1 installs (which used port 5000).
+// A Fresh Isolated Environment gets its own profile (%APPDATA%\HitzQMS-Instances\<id>) so
+// the previous installation's saved server URL, port, device role and session are not reused.
+if (app.isPackaged && isUniversalProduct() && !isLahoreDevMode && !isPeshawarDevMode) {
+  const packagedUserData = getInstanceUserDataDir(app.getPath('appData')) || path.join(app.getPath('appData'), 'HitzQMS');
   try {
     if (!fs.existsSync(packagedUserData)) fs.mkdirSync(packagedUserData, { recursive: true });
     app.setPath('userData', packagedUserData);
   } catch (userDataErr) {
-    console.error(`Failed to isolate Lahore userData: ${userDataErr.message}`);
+    console.error(`Failed to initialize HitzQMS userData: ${userDataErr.message}`);
   }
 }
 
@@ -220,7 +248,7 @@ function assertIsolatedHttpPort(port) {
 }
 
 function isolatedDevBanner(version) {
-  const ver = version || require('./package.json').version || '2.0.0';
+  const ver = version || require('./package.json').version || '2.0.3';
   if (isLahoreDevMode) return `IBCC Lahore — Development (v${ver})`;
   if (isPeshawarDevMode) return `IBCC Peshawar — Development (v${ver})`;
   return null;
@@ -256,7 +284,7 @@ const launchSessionId = typeof crypto.randomUUID === 'function' ? crypto.randomU
 /**
  * Determine whether the running Electron GUI process is a packaged production server build
  * whose backend MUST run exclusively as the NT AUTHORITY\SYSTEM Scheduled Task
- * (HospitalQMS-IBCC-Lahore-Backend) and NEVER via interactive-user startBackend() fallback.
+ * (HitzQMS-Backend) and NEVER via interactive-user startBackend() fallback.
  */
 function isPackagedSystemBackendRequired({
   isPackaged = Boolean(app && app.isPackaged),
@@ -371,7 +399,61 @@ function getConfigFilePath() {
   if (!fs.existsSync(configDir)) {
     fs.mkdirSync(configDir, { recursive: true });
   }
-  return path.join(configDir, 'qms-config.json');
+  const configPath = path.join(configDir, 'qms-config.json');
+  if (!fs.existsSync(configPath)) importLegacyV1ClientConfig(configPath);
+  return configPath;
+}
+
+/** v1 Main Servers listened on 5000-5015 (client default 5100); v2 Main Servers use 5200-5215. */
+function mapLegacyV1HttpPort(rawPort) {
+  const n = Number(rawPort);
+  if (n === 5100) return 5200;
+  if (n >= 5000 && n <= 5015) return 5200 + (n - 5000);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * In-place upgrade from v1 (1.0.x, "HitzQMS-IBCC-Peshawar" / "-Client"): v1 kept per-user settings in
+ * %APPDATA%\<v1 product>\qms-config.json. On the first start of v2 for this Windows user, carry over
+ * the Main Server address, the device role and the device identity (deviceId), so the workstation
+ * keeps its approved entry in registered_workstations instead of appearing as a new device.
+ * Runs once (only while v2 has no qms-config.json); the v1 file is only read.
+ */
+let legacyV1ImportAttempted = false;
+function importLegacyV1ClientConfig(targetPath) {
+  if (legacyV1ImportAttempted) return false;
+  legacyV1ImportAttempted = true;
+  try {
+    if (!app.isPackaged || isIsolatedDevMode || isSetupPreview) return false;
+    if (getInstanceUserDataDir(app.getPath('appData'))) return false; // Fresh Isolated Environment: never reuse
+    const appData = app.getPath('appData');
+    for (const dirName of ['Hospital Queue Management System', 'hospital-queue-management-system']) {
+      const legacyPath = path.join(appData, dirName, 'qms-config.json');
+      if (!fs.existsSync(legacyPath)) continue;
+      const legacy = JSON.parse(fs.readFileSync(legacyPath, 'utf8').replace(/^﻿/, ''));
+      if (!legacy || typeof legacy !== 'object') continue;
+      const port = mapLegacyV1HttpPort(legacy.serverPort);
+      const host = String(legacy.serverHost || '').trim();
+      const imported = sanitizeConfig({
+        setupCompleted: Boolean(legacy.setupCompleted),
+        deviceRole: legacy.deviceRole || undefined,
+        serverHost: host,
+        serverPort: port || undefined,
+        serverUrl: host && port ? buildQmsServerUrl('', host, port) : '',
+        deviceId: legacy.deviceId || undefined,
+        hospitalName: legacy.hospitalName || '',
+        allowSameMachine: Boolean(legacy.allowSameMachine),
+        migratedFromLegacy: { source: legacyPath, legacyServerPort: Number(legacy.serverPort) || null, migratedAt: new Date().toISOString() },
+      });
+      for (const k of Object.keys(imported)) if (imported[k] === undefined) delete imported[k];
+      fs.writeFileSync(targetPath, JSON.stringify(imported, null, 2), 'utf8');
+      logMsg(`✅ Imported v1 settings from ${legacyPath} (server ${imported.serverUrl || '(not set)'}, role ${imported.deviceRole || '(not set)'}, device id kept).`);
+      return true;
+    }
+  } catch (err) {
+    logMsg(`⚠️ Could not import v1 settings: ${err.message}`, true);
+  }
+  return false;
 }
 
 // Shared Ethernet/Wi-Fi interface scoring (never assume Windows' first adapter is correct).
@@ -490,10 +572,16 @@ function loadAppConfig() {
     machineConfig.localWorkstationEnabled || readLocalWorkstationEnabledMarker()
   );
   const safeDefaultHost = (installationMode === 'client' && isLoopbackHost(defaultHost)) ? '' : defaultHost;
+  // "Main Server + Dispenser" installs preset the local UI role (deviceRole=dispenser) in
+  // qms-runtime.json; first launch then preselects it instead of asking again.
+  const presetLocalRole = String(machineConfig.deviceRole || '').trim().toLowerCase();
+  const usePresetLocalRole = installationMode === 'server'
+    && localWorkstationEnabledDefault
+    && WORKSTATION_DEVICE_ROLES.has(presetLocalRole);
   return {
     setupCompleted: Boolean(machineConfig.setupCompleted),
     installationMode,
-    deviceRole: installationMode === 'client' ? 'client' : 'server',
+    deviceRole: installationMode === 'client' ? 'client' : (usePresetLocalRole ? presetLocalRole : 'server'),
     serverHost: safeDefaultHost,
     serverPort: lahoreServerPort(defaultPort),
     serverUrl: buildQmsServerUrl(machineConfig.serverUrl, safeDefaultHost, defaultPort),
@@ -501,7 +589,7 @@ function loadAppConfig() {
     deviceToken: '',
     workstationStatus: '',
     hospitalName: machineConfig.hospitalName || '',
-    allowSameMachine: false,
+    allowSameMachine: usePresetLocalRole,
     localWorkstationEnabled: localWorkstationEnabledDefault,
     isPackaged: Boolean(app.isPackaged),
     installerModeLocked: Boolean(detectedMode)
@@ -681,15 +769,22 @@ function isAllowedAppOrigin(frameUrl, config) {
   });
 }
 
+let _lastIpcDiagWriteAt = 0;
+
 function recordIpcAuthDiagnostic(detail) {
   // Safe diagnostics only — never tokens/credentials. User-writable location.
+  // Never block the Electron main thread with synchronous disk writes on hot IPC paths.
   try {
+    const now = Date.now();
+    if (detail && detail.authorized && now - _lastIpcDiagWriteAt < 15000) {
+      return;
+    }
+    _lastIpcDiagWriteAt = now;
     const dir = path.join(
       process.env.LOCALAPPDATA || app.getPath('temp'),
       'HitzQMS',
       'Diagnostics'
     );
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, 'ipc-auth-latest.json');
     const payload = {
       recordedAt: new Date().toISOString(),
@@ -703,7 +798,9 @@ function recordIpcAuthDiagnostic(detail) {
       originReason: detail.originReason || null,
       senderId: detail.senderId != null ? detail.senderId : null
     };
-    fs.writeFileSync(file, JSON.stringify(payload, null, 2), 'utf8');
+    fs.promises.mkdir(dir, { recursive: true })
+      .then(() => fs.promises.writeFile(file, JSON.stringify(payload, null, 2), 'utf8'))
+      .catch(() => { });
   } catch (_) {
     // Diagnostics must never break IPC handling.
   }
@@ -1034,7 +1131,13 @@ ipcMain.handle('exit-app', async (event) => {
   if (!isAuthorizedIpcSender(event, 'exit-app')) {
     return { success: false, error: 'Unauthorized IPC sender' };
   }
-  app.quit();
+  isAppQuitting = true;
+  cancelReceiptPrintWindowPrewarm();
+  resetReceiptPrintWindow();
+  setImmediate(() => {
+    app.quit();
+  });
+  return { success: true };
 });
 
 ipcMain.handle('relaunch-app', async (event) => {
@@ -1158,7 +1261,32 @@ ipcMain.handle('test-server-connection', async (event, targetUrl, options = {}) 
             });
           }
 
-          const dbConnected = Boolean(data.database === 'Connected' || data.database === 'connected' || data.databaseStatus === 'CONNECTED' || (data.db && data.db.connected));
+          const dbConnected = Boolean(data.database === 'Connected' || data.database === 'connected' || data.databaseStatus === 'CONNECTED' || (data.db && data.db.connected) || (data.localDatabase && data.localDatabase.connected));
+          const migrationsReady = data.migrationsReady === undefined ? true : Boolean(data.migrationsReady);
+          const isDbInitializing = Boolean(
+            data.initializing ||
+            data.status === 'starting' ||
+            data.status === 'migrating' ||
+            (data.db && data.db.initializing) ||
+            (data.db && data.db.state === 'CONNECTING')
+          );
+
+          if (!dbConnected && isDbInitializing) {
+            return resolve({
+              success: false,
+              reachable: true,
+              apiAvailable: true,
+              socketAvailable: false,
+              isQmsServer: true,
+              dbConnected: false,
+              migrationsReady: false,
+              initializing: true,
+              errorType: 'database_initializing',
+              serverVersion: data.version || '2.0.3',
+              serverPort: data.port || lahoreServerPort(isolatedDefaultHttpPort()),
+              message: data.message || 'HitzQMS server is starting up and initializing the local database. Please wait a moment and retry.'
+            });
+          }
 
           if (!dbConnected) {
             return resolve({
@@ -1168,10 +1296,30 @@ ipcMain.handle('test-server-connection', async (event, targetUrl, options = {}) 
               socketAvailable: false,
               isQmsServer: true,
               dbConnected: false,
+              migrationsReady: false,
+              initializing: false,
               errorType: 'database_unavailable',
-              serverVersion: data.version || '1.0.2',
+              serverVersion: data.version || '2.0.3',
               serverPort: data.port || lahoreServerPort(isolatedDefaultHttpPort()),
               message: 'HitzQMS server is reachable, but its database is disconnected or unavailable. Please inspect the database service on the main server.'
+            });
+          }
+
+          if (!migrationsReady) {
+            const isIncompatible = data.status === 'incompatible_schema' || (data.migration && data.migration.status === 'incompatible');
+            return resolve({
+              success: false,
+              reachable: true,
+              apiAvailable: true,
+              socketAvailable: false,
+              isQmsServer: true,
+              dbConnected: true,
+              migrationsReady: false,
+              initializing: !isIncompatible && isDbInitializing,
+              errorType: isIncompatible ? 'database_unavailable' : 'database_initializing',
+              serverVersion: data.version || '2.0.3',
+              serverPort: data.port || lahoreServerPort(isolatedDefaultHttpPort()),
+              message: data.message || 'HitzQMS database is preparing schema and startup routines. Please wait a moment and retry.'
             });
           }
 
@@ -1252,15 +1400,36 @@ ipcMain.handle('test-server-connection', async (event, targetUrl, options = {}) 
   });
 });
 
-// IPC handler to open backup directory in Windows File Explorer
+// IPC handler to open backup directory in Windows File Explorer (restricted to verified backup directories)
 ipcMain.handle('open-backup-folder', async (event, folderPath) => {
   if (!isAuthorizedIpcSender(event, 'open-backup-folder')) {
     return { success: false, error: 'Unauthorized IPC sender' };
   }
   try {
-    const targetPath = folderPath || path.join(app.getPath('documents'), 'HospitalQMS_Backups');
+    const defaultBackupDir = path.resolve(
+      process.env.QMS_RUNTIME_ROOT
+        ? path.join(process.env.QMS_RUNTIME_ROOT, 'backups')
+        : path.join(app.getPath('documents'), 'HospitalQMS_Backups')
+    );
+    let targetPath = defaultBackupDir;
+    if (folderPath && typeof folderPath === 'string' && folderPath.trim()) {
+      const candidate = path.resolve(folderPath.trim());
+      const rel = path.relative(defaultBackupDir, candidate);
+      const isInsideDefault = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+      const isExistingNamedBackupDir =
+        fs.existsSync(candidate) &&
+        fs.statSync(candidate).isDirectory() &&
+        /backup/i.test(path.basename(candidate));
+      if (!isInsideDefault && !isExistingNamedBackupDir) {
+        return { success: false, error: 'Requested folder is outside allowed backup directories' };
+      }
+      targetPath = candidate;
+    }
     if (!fs.existsSync(targetPath)) {
       fs.mkdirSync(targetPath, { recursive: true });
+    }
+    if (!fs.statSync(targetPath).isDirectory()) {
+      return { success: false, error: 'Target path is not a directory' };
     }
     await shell.openPath(targetPath);
     return { success: true };
@@ -1360,9 +1529,98 @@ function renderControlledReceiptHtml(ticketData) {
 
 // ── Local print latency helpers (cache printers + reuse hidden print window) ──
 const LOCAL_PRINTERS_CACHE_TTL_MS = 8000;
+const RECEIPT_LOAD_TIMEOUT_MS = 5000;
 let _localPrintersCache = null; // { at, raw, classified }
 let _receiptPrintWin = null;
+let _receiptPrintWinReadyPromise = null;
+let _receiptPrintPrewarmTimer = null;
 let _receiptPrintChain = Promise.resolve();
+let isAppQuitting = false;
+let _beforeQuitHandled = false;
+const _electronLogoDataUriCache = new Map(); // cacheKey -> { at, dataUri }
+const ELECTRON_LOGO_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function resolveLocalLogoFromDisk(normalizedPath) {
+  try {
+    const rel = normalizedPath.replace(/^\/?uploads[\\/]/, '');
+    const roots = [
+      process.env.UPLOADS_DIR,
+      process.env.QMS_RUNTIME_ROOT ? path.join(process.env.QMS_RUNTIME_ROOT, 'uploads') : null,
+      path.join(process.env.ALLUSERSPROFILE || 'C:\\ProgramData', 'HospitalQMS', 'uploads'),
+      path.join(__dirname, 'backend', 'uploads'),
+      path.join(process.cwd(), 'backend', 'uploads'),
+      path.join(process.cwd(), 'uploads')
+    ].filter(Boolean);
+    for (const root of roots) {
+      const resolvedRoot = path.resolve(root);
+      const candidate = path.resolve(resolvedRoot, rel);
+      if (candidate.startsWith(resolvedRoot + path.sep) && fs.existsSync(candidate)) {
+        const stat = fs.statSync(candidate);
+        if (stat.isFile() && stat.size > 0 && stat.size <= 380000) {
+          const ext = path.extname(candidate).toLowerCase().replace('.', '') || 'png';
+          const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
+            : ext === 'gif' ? 'image/gif'
+            : ext === 'webp' ? 'image/webp'
+            : ext === 'svg' ? 'image/svg+xml'
+            : 'image/png';
+          return `data:${mime};base64,${fs.readFileSync(candidate).toString('base64')}`;
+        }
+      }
+    }
+  } catch (_) { }
+  return null;
+}
+
+async function resolveElectronReceiptLogoDataUri(logoRef, senderOrigin) {
+  if (!logoRef || typeof logoRef !== 'string') return null;
+  const trimmed = logoRef.trim();
+  if (!trimmed) return null;
+  if (/^data:image\//i.test(trimmed)) return trimmed;
+  // Only allow safe /uploads/... paths
+  if (!/^\/?uploads\/(logo\/)?[a-zA-Z0-9_\-\.]+\.(png|jpe?g|webp|gif|svg)$/i.test(trimmed)) {
+    return null;
+  }
+  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  const cacheKey = `${senderOrigin || 'local'}|${normalizedPath}`;
+  const cached = _electronLogoDataUriCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < ELECTRON_LOGO_CACHE_TTL_MS) {
+    return cached.dataUri;
+  }
+  // 1. Try local disk (Main Server mode)
+  const localUri = resolveLocalLogoFromDisk(normalizedPath);
+  if (localUri) {
+    _electronLogoDataUriCache.set(cacheKey, { at: Date.now(), dataUri: localUri });
+    return localUri;
+  }
+  // 2. Client Workstation mode: fetch from trusted sender origin with bounded 1.2s timeout
+  if (senderOrigin && /^https?:\/\//i.test(senderOrigin)) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 1200);
+      try {
+        const res = await fetch(`${senderOrigin.replace(/\/$/, '')}${normalizedPath}`, { signal: ctrl.signal });
+        if (res.ok) {
+          const ct = res.headers.get('content-type') || 'image/png';
+          if (/^image\//i.test(ct)) {
+            const arr = await res.arrayBuffer();
+            if (arr.byteLength > 0 && arr.byteLength <= 380000) {
+              const dataUri = `data:${ct.split(';')[0]};base64,${Buffer.from(arr).toString('base64')}`;
+              if (_electronLogoDataUriCache.size >= 8) {
+                const oldest = _electronLogoDataUriCache.keys().next().value;
+                _electronLogoDataUriCache.delete(oldest);
+              }
+              _electronLogoDataUriCache.set(cacheKey, { at: Date.now(), dataUri });
+              return dataUri;
+            }
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (_) { }
+  }
+  return null;
+}
 
 function classifyLocalPrinters(rawPrinters) {
   return (rawPrinters || []).map((p) => {
@@ -1427,7 +1685,26 @@ function invalidateLocalPrintersCache() {
   _localPrintersCache = null;
 }
 
+function cancelReceiptPrintWindowPrewarm() {
+  if (_receiptPrintPrewarmTimer) {
+    clearTimeout(_receiptPrintPrewarmTimer);
+    _receiptPrintPrewarmTimer = null;
+  }
+}
+
+function resetReceiptPrintWindow() {
+  const win = _receiptPrintWin;
+  _receiptPrintWin = null;
+  _receiptPrintWinReadyPromise = null;
+  if (win && !win.isDestroyed()) {
+    try { win.destroy(); } catch (_) { }
+  }
+}
+
 function ensureReceiptPrintWindow() {
+  if (isAppQuitting) {
+    throw new Error('Application is shutting down');
+  }
   if (_receiptPrintWin && !_receiptPrintWin.isDestroyed()) {
     return _receiptPrintWin;
   }
@@ -1440,15 +1717,39 @@ function ensureReceiptPrintWindow() {
       contextIsolation: true,
       sandbox: true,
       webSecurity: true,
+      backgroundThrottling: false,
       autoplayPolicy: 'user-gesture-required'
     }
   });
-  _receiptPrintWin.on('closed', () => {
-    if (_receiptPrintWin && _receiptPrintWin.isDestroyed()) {
+  const winRef = _receiptPrintWin;
+  winRef.on('closed', () => {
+    if (_receiptPrintWin === winRef) {
       _receiptPrintWin = null;
+      _receiptPrintWinReadyPromise = null;
     }
   });
+  // CRITICAL: Electron/Chromium executeJavaScript hangs indefinitely on a fresh
+  // BrowserWindow whose webContents has never committed a navigation (url === '').
+  // Always load about:blank immediately so the reusable print window is warm and ready.
+  _receiptPrintWinReadyPromise = winRef.webContents.loadURL('about:blank').catch((err) => {
+    if (_receiptPrintWin === winRef) {
+      _receiptPrintWinReadyPromise = null;
+    }
+    if (isAppQuitting || winRef.isDestroyed()) {
+      return;
+    }
+    throw err;
+  });
   return _receiptPrintWin;
+}
+
+function prewarmReceiptPrintWindow() {
+  if (isAppQuitting) return;
+  try {
+    ensureReceiptPrintWindow();
+  } catch (_) {
+    // Non-fatal; will initialize on demand
+  }
 }
 
 function loadReceiptHtmlFast(printWin, receiptHtml) {
@@ -1461,7 +1762,14 @@ function loadReceiptHtmlFast(printWin, receiptHtml) {
       cleanup();
       reject(new Error(`Failed to load receipt HTML: ${errorDescription} (${errorCode})`));
     };
+    const timeoutId = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(`Receipt HTML render timed out after ${RECEIPT_LOAD_TIMEOUT_MS}ms`));
+    }, RECEIPT_LOAD_TIMEOUT_MS);
     const cleanup = () => {
+      clearTimeout(timeoutId);
       try { wc.removeListener('did-fail-load', failHandler); } catch (_) { }
     };
 
@@ -1476,17 +1784,20 @@ function loadReceiptHtmlFast(printWin, receiptHtml) {
             document.open();
             document.write(${JSON.stringify(receiptHtml)});
             document.close();
+            const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
             if (document.fonts && document.fonts.ready) {
-              try { await document.fonts.ready; } catch (_) {}
+              try { await withTimeout(document.fonts.ready, 1500); } catch (_) {}
             }
             const imgs = Array.from(document.images || []);
-            await Promise.all(imgs.map((img) => {
-              if (img.complete) return Promise.resolve();
-              return new Promise((res) => {
-                img.addEventListener('load', () => res(), { once: true });
-                img.addEventListener('error', () => res(), { once: true });
-              });
-            }));
+            if (imgs.length > 0) {
+              await withTimeout(Promise.all(imgs.map((img) => {
+                if (img.complete) return Promise.resolve();
+                return new Promise((res) => {
+                  img.addEventListener('load', () => res(), { once: true });
+                  img.addEventListener('error', () => res(), { once: true });
+                });
+              })), 1500);
+            }
             return true;
           })()`,
           true
@@ -1503,20 +1814,73 @@ function loadReceiptHtmlFast(printWin, receiptHtml) {
       }
     };
 
-    const url = wc.getURL() || '';
-    if (!url || url === 'about:blank' || url.startsWith('data:')) {
-      inject();
-      return;
-    }
-    wc.loadURL('about:blank')
-      .then(() => inject())
-      .catch((err) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(err);
-      });
+    const ensureReadyThenInject = async () => {
+      if (_receiptPrintWin === printWin && _receiptPrintWinReadyPromise) {
+        await _receiptPrintWinReadyPromise;
+      }
+      const url = wc.getURL() || '';
+      if (url === 'about:blank' || url.startsWith('data:')) {
+        await inject();
+        return;
+      }
+      await wc.loadURL('about:blank');
+      await inject();
+    };
+
+    ensureReadyThenInject().catch((err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    });
   });
+}
+
+// Thermal receipt printers must be given an explicit page the size of the ticket.
+// Without one, Windows uses the driver's default paper: on an 80 mm printer that is
+// often A4/Letter (the ticket lands outside the roll, so blank paper comes out) or a
+// 3 m "continuous" roll (the printer keeps feeding). The page is always taller than
+// it is wide (portrait) and capped so a job can never feed paper without end.
+const RECEIPT_MAX_PAGE_HEIGHT_MM = 600;
+
+async function applyReceiptPageSize(printWin) {
+  let widthMm = 80;
+  let contentMm = 0;
+  try {
+    const m = await printWin.webContents.executeJavaScript(`(() => {
+      const pxToMm = (px) => px * 25.4 / 96;
+      const de = document.documentElement;
+      const b = document.body;
+      const ticket = document.querySelector('.ticket');
+      const ticketBottom = ticket ? ticket.getBoundingClientRect().bottom + window.scrollY : 0;
+      const heightPx = Math.max(ticketBottom, b ? b.scrollHeight : 0, b ? b.offsetHeight : 0);
+      return { widthMm: pxToMm(de.getBoundingClientRect().width || 0), heightMm: pxToMm(heightPx) };
+    })()`, true);
+    if (m && Number.isFinite(m.widthMm) && m.widthMm > 0 && m.widthMm < 70) widthMm = 58;
+    if (m && Number.isFinite(m.heightMm)) contentMm = m.heightMm;
+  } catch (_) { }
+
+  const heightMm = Math.min(
+    RECEIPT_MAX_PAGE_HEIGHT_MM,
+    Math.max(Math.ceil(contentMm + 4), widthMm + 1)
+  );
+
+  // Make the document's own @page agree with the page size given to the printer.
+  try {
+    await printWin.webContents.executeJavaScript(`(() => {
+      let s = document.getElementById('qms-receipt-page-size');
+      if (!s) {
+        s = document.createElement('style');
+        s.id = 'qms-receipt-page-size';
+        (document.head || document.documentElement).appendChild(s);
+      }
+      s.textContent = '@page { size: ${widthMm}mm ${heightMm}mm; margin: 0; }';
+      return true;
+    })()`, true);
+  } catch (_) { }
+
+  // Electron pageSize is in microns.
+  return { widthMm, heightMm, pageSize: { width: widthMm * 1000, height: heightMm * 1000 } };
 }
 
 function printReceiptSilent(printWin, printOptions) {
@@ -1724,8 +2088,24 @@ ipcMain.handle('print-local-receipt', async (event, payload, options = {}) => {
         payload.uniqueDocId = `qms_electron_${payload.ticketNumber || 'T'}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
       }
 
+      // Resolve relative /uploads/... logo to an inline data URI (cached) so about:blank prints the logo cleanly
+      let effectivePayload = payload;
+      if (!payload.logoDataUri && typeof payload.hospitalLogo === 'string' && payload.hospitalLogo.trim() && !/^data:image\//i.test(payload.hospitalLogo.trim())) {
+        let senderOrigin = null;
+        try {
+          const senderUrl = event?.senderFrame?.url || event?.sender?.getURL?.() || '';
+          if (senderUrl && /^https?:\/\//i.test(senderUrl)) {
+            senderOrigin = new URL(senderUrl).origin;
+          }
+        } catch (_) { }
+        const resolvedLogo = await resolveElectronReceiptLogoDataUri(payload.hospitalLogo, senderOrigin);
+        if (resolvedLogo) {
+          effectivePayload = { ...payload, logoDataUri: resolvedLogo };
+        }
+      }
+
       const tHtml0 = process.hrtime.bigint();
-      const receiptHtml = renderControlledReceiptHtml(payload);
+      const receiptHtml = renderControlledReceiptHtml(effectivePayload);
       timings.htmlMs = Number(process.hrtime.bigint() - tHtml0) / 1e6;
 
       const printWin = ensureReceiptPrintWindow();
@@ -1734,19 +2114,21 @@ ipcMain.handle('print-local-receipt', async (event, payload, options = {}) => {
         await loadReceiptHtmlFast(printWin, receiptHtml);
       } catch (loadErr) {
         // Recover from a poisoned reusable window once
-        try { if (_receiptPrintWin && !_receiptPrintWin.isDestroyed()) _receiptPrintWin.destroy(); } catch (_) { }
-        _receiptPrintWin = null;
+        resetReceiptPrintWindow();
         const retryWin = ensureReceiptPrintWindow();
         await loadReceiptHtmlFast(retryWin, receiptHtml);
       }
       timings.renderMs = Number(process.hrtime.bigint() - tRender0) / 1e6;
 
       const copies = payload.isTestPrint ? 1 : 2;
+      const receiptPage = await applyReceiptPageSize(_receiptPrintWin || printWin);
       const printOptions = {
         silent: true,
         printBackground: true,
         deviceName: targetDevice,
         copies,
+        landscape: false,
+        pageSize: receiptPage.pageSize,
         margins: { marginType: 'none' }
       };
 
@@ -1774,12 +2156,15 @@ ipcMain.handle('print-local-receipt', async (event, payload, options = {}) => {
 
       logMsg(
         `🖨️ [ELECTRON PRINT] req=${printRequestId} ticket=${ticketNumber} printer="${targetDevice}" copies=${copies} ` +
+        `page=${receiptPage.widthMm}x${receiptPage.heightMm}mm portrait ` +
         `printers=${timingOut.printersMs}ms(cache=${timingOut.printersFromCache}) html=${timingOut.htmlMs}ms ` +
         `render=${timingOut.renderMs}ms spoolSubmit=${timingOut.spoolSubmitMs}ms total=${timingOut.totalMs}ms`
       );
 
       if (printResult.timedOut) {
         invalidateLocalPrintersCache();
+        // Tear down wedged print window so the next print gets a clean Chromium renderer
+        resetReceiptPrintWindow();
         return {
           success: false,
           submitted: false,
@@ -2012,7 +2397,7 @@ function probeBackendHealth(port = isolatedDefaultHttpPort(), timeoutMs = 1500) 
             data.productName === 'HitzQMS' ||
             data.databaseProvider === 'local_postgresql'
           );
-          finish(isQms && res.statusCode >= 200 && res.statusCode < 500);
+          finish(isQms && (res.statusCode === 503 || (res.statusCode >= 200 && res.statusCode < 500)));
         } catch (_) {
           finish(false);
         }
@@ -2188,6 +2573,28 @@ function isExactWorkspaceDevBackend(pid, details) {
 }
 
 // Validate QMS application identity and compatible runtime on a port before reusing it
+/** Database port of this workspace's isolated development database (null outside dev mode). */
+function expectedDevDatabasePort() {
+  if (!isIsolatedDevMode) return null;
+  const fromEnv = parseInt(process.env.LOCAL_PG_PORT || '', 10);
+  if (Number.isFinite(fromEnv) && fromEnv > 0) return fromEnv;
+  try {
+    const creds = JSON.parse(fs.readFileSync(path.join(getQmsDataDir(), 'credentials.json'), 'utf8'));
+    const p = parseInt(creds && creds.port, 10);
+    return Number.isFinite(p) && p > 0 ? p : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** True in dev mode when a health response comes from a server on a different database. */
+function isForeignDatabaseForDevMode(healthData) {
+  const expected = expectedDevDatabasePort();
+  if (!expected) return false;
+  const reported = parseInt(healthData && healthData.db && healthData.db.port, 10);
+  return Number.isFinite(reported) && reported > 0 && reported !== expected;
+}
+
 function validateQmsRuntime(port = isolatedDefaultHttpPort(), timeoutMs = 2500) {
   return new Promise((resolve) => {
     let settled = false;
@@ -2221,9 +2628,31 @@ function validateQmsRuntime(port = isolatedDefaultHttpPort(), timeoutMs = 2500) 
               (data.localDatabase && data.localDatabase.connected)
             )
           );
+          const migrationsReady = Boolean(
+            isQms && (data.migrationsReady === undefined ? true : Boolean(data.migrationsReady))
+          );
+          const initializing = Boolean(
+            isQms && (
+              data.initializing ||
+              data.status === 'starting' ||
+              data.status === 'migrating' ||
+              (data.db && data.db.initializing) ||
+              (data.db && data.db.state === 'CONNECTING')
+            )
+          );
+          // Development must only ever use its own backend. An installed HitzQMS on this PC can
+          // answer on the same port; attaching to it mixes the dev app with the installed
+          // database (setup then looks for its token in the wrong folder).
+          const foreignDatabase = isQms && isForeignDatabaseForDevMode(data);
+          if (foreignDatabase) {
+            logMsg(`🛑 [DEV ISOLATION] The QMS server on port ${port} uses database port ${data.db && data.db.port}, not this workspace's development database (${expectedDevDatabasePort()}). It is not reused.`, true);
+          }
           finish({
-            isValid: isQms && (res.statusCode >= 200 && res.statusCode < 500),
+            isValid: isQms && !foreignDatabase && (res.statusCode === 503 || (res.statusCode >= 200 && res.statusCode < 500)),
+            foreignDatabase,
             dbConnected,
+            migrationsReady,
+            initializing,
             statusCode: res.statusCode,
             data
           });
@@ -2244,6 +2673,126 @@ function validateQmsRuntime(port = isolatedDefaultHttpPort(), timeoutMs = 2500) 
 let backendChildProcess = null;
 
 // Auto-start backend Express server as an independent, detached child process
+function readRuntimeEnvDisableCloudSyncFlag(runtimeRoot) {
+  if (!runtimeRoot) return undefined;
+  try {
+    const runtimeEnvPath = path.join(runtimeRoot, '.env');
+    if (!fs.existsSync(runtimeEnvPath)) return undefined;
+    const parsed = require('dotenv').parse(fs.readFileSync(runtimeEnvPath, 'utf8'));
+    if (parsed && Object.prototype.hasOwnProperty.call(parsed, 'QMS_DISABLE_CLOUD_SYNC')) {
+      const val = String(parsed.QMS_DISABLE_CLOUD_SYNC ?? '').trim();
+      return val !== '' ? val : undefined;
+    }
+  } catch (_) {}
+  return undefined;
+}
+
+function buildBackendChildEnv({
+  baseEnv = process.env,
+  portToUse,
+  backendDir,
+  packaged = app.isPackaged,
+  lahoreDev = isLahoreDevMode,
+  peshawarDev = isPeshawarDevMode,
+  universalProduct = isUniversalProduct(baseEnv),
+  explicitOsFlag = explicitOsDisableCloudSync,
+} = {}) {
+  const isolatedDev = Boolean(lahoreDev || peshawarDev);
+  const childEnv = {
+    ...baseEnv,
+    PORT: String(portToUse),
+    ELECTRON_RUN_AS_NODE: '1',
+    NODE_ENV: baseEnv.NODE_ENV || (isolatedDev ? 'development' : 'production'),
+    // Prefer packaged modules; do not inherit workspace/dev NODE_PATH overrides
+    NODE_PATH: path.join(backendDir, 'node_modules')
+  };
+  // Server mode must accept LAN clients. Loopback-only HOST breaks counters/displays on Wi-Fi.
+  // PostgreSQL remains bound to 127.0.0.1 separately and is never exposed here.
+  const requestedHost = String(baseEnv.HOST || '').trim();
+  if (!requestedHost || requestedHost === '127.0.0.1' || requestedHost === 'localhost' || requestedHost === '::1') {
+    childEnv.HOST = '0.0.0.0';
+  } else {
+    childEnv.HOST = requestedHost;
+  }
+  if (lahoreDev) {
+    childEnv.QMS_DEV = '1';
+    childEnv.QMS_LAHORE_DEV = '1';
+    childEnv.QMS_UNIVERSAL_PRODUCT = '1';
+    childEnv.QMS_BRANCH_KEY = baseEnv.QMS_BRANCH_KEY || 'qms-dev';
+    const freshRuntimeFlag = explicitOsFlag === undefined
+      ? readRuntimeEnvDisableCloudSyncFlag(baseEnv.QMS_RUNTIME_ROOT)
+      : undefined;
+    const fallbackFlag = baseEnv.QMS_DISABLE_CLOUD_SYNC !== undefined
+      ? String(baseEnv.QMS_DISABLE_CLOUD_SYNC).trim()
+      : '';
+    const resolvedDevSyncFlag = explicitOsFlag !== undefined
+      ? explicitOsFlag
+      : (freshRuntimeFlag !== undefined ? freshRuntimeFlag : fallbackFlag);
+    childEnv.QMS_DISABLE_CLOUD_SYNC = resolvedDevSyncFlag !== '' ? resolvedDevSyncFlag : '1';
+    // Tell the backend whether this value is a real OS/administrator override or just the
+    // persisted runtime .env setting (which Connect / Always On are allowed to change).
+    if (explicitOsFlag === undefined) {
+      childEnv.QMS_DISABLE_CLOUD_SYNC_SOURCE = 'runtime-env';
+    } else {
+      delete childEnv.QMS_DISABLE_CLOUD_SYNC_SOURCE;
+    }
+    childEnv.HOST = '0.0.0.0';
+  } else if (packaged && universalProduct) {
+    // Production HitzQMS Universal: C:\ProgramData\HitzQMS, never dev directories
+    childEnv.QMS_UNIVERSAL_PRODUCT = '1';
+    childEnv.QMS_BRANCH_KEY = baseEnv.QMS_BRANCH_KEY || 'qms-universal';
+    delete childEnv.QMS_DEV;
+    delete childEnv.QMS_LAHORE_DEV;
+    delete childEnv.QMS_LAHORE_PRODUCT;
+    delete childEnv.QMS_PESHAWAR_DEV;
+    delete childEnv.QMS_RUNTIME_ROOT;
+    delete childEnv.LOCAL_PG_HOST;
+    delete childEnv.LOCAL_PG_PORT;
+    delete childEnv.LOCAL_PG_DATABASE;
+    delete childEnv.LOCAL_PG_USER;
+    delete childEnv.LOCAL_PG_PASSWORD;
+    // Never synthesize QMS_DISABLE_CLOUD_SYNC=1 for packaged production spawns;
+    // preserve an explicit Windows environment override ('0' or '1') and otherwise
+    // leave unset so backend/server.js loads persisted C:\ProgramData\HitzQMS\.env.
+    if (childEnv.QMS_DISABLE_CLOUD_SYNC !== undefined) {
+      const trimmedProdFlag = String(childEnv.QMS_DISABLE_CLOUD_SYNC).trim();
+      if (trimmedProdFlag === '') {
+        delete childEnv.QMS_DISABLE_CLOUD_SYNC;
+      } else {
+        childEnv.QMS_DISABLE_CLOUD_SYNC = trimmedProdFlag;
+      }
+    }
+    childEnv.HOST = '0.0.0.0';
+    childEnv.NODE_ENV = 'production';
+  } else if (peshawarDev) {
+    childEnv.QMS_PESHAWAR_DEV = '1';
+    const peshSyncFlag = baseEnv.QMS_DISABLE_CLOUD_SYNC !== undefined
+      ? String(baseEnv.QMS_DISABLE_CLOUD_SYNC).trim()
+      : '';
+    childEnv.QMS_DISABLE_CLOUD_SYNC = peshSyncFlag !== '' ? peshSyncFlag : '1';
+    // Peshawar always advertises/binds for LAN multi-PC use on port 5100.
+    childEnv.HOST = '0.0.0.0';
+  } else if (childEnv.QMS_DISABLE_CLOUD_SYNC !== undefined) {
+    // Non-isolated unpackaged / legacy spawn: never synthesize '1'; strip empty strings
+    // so backend/server.js loads the persisted .env file cleanly.
+    const trimmedOtherFlag = String(childEnv.QMS_DISABLE_CLOUD_SYNC).trim();
+    if (trimmedOtherFlag === '') {
+      delete childEnv.QMS_DISABLE_CLOUD_SYNC;
+    } else {
+      childEnv.QMS_DISABLE_CLOUD_SYNC = trimmedOtherFlag;
+    }
+  }
+  // Unconditionally scrub all legacy SUPABASE_* env vars across every launch mode —
+  // branch operates on local PostgreSQL and communicates only via the Head Office HTTPS publisher.
+  scrubSupabaseEnv(childEnv);
+  // Strip frontend/dev overrides that must not affect packaged backend
+  delete childEnv.REACT_APP_API_URL;
+  delete childEnv.REACT_APP_SOCKET_URL;
+  delete childEnv.BROWSER;
+  delete childEnv.ELECTRON_START_URL;
+  return childEnv;
+}
+
 function startBackend(customPort) {
   // Belt-and-suspenders: packaged Client Workstation must never spawn Express/PostgreSQL.
   if (isClientPackageBuild()) {
@@ -2266,7 +2815,7 @@ function startBackend(customPort) {
   if (isPackagedSystemBackendRequired()) {
     systemServiceUnavailable = true;
     logMsg(
-      '🛑 [SYSTEM VAULT GUARD] Packaged production server prohibits interactive-user backend fallback. Start the "HospitalQMS-IBCC-Lahore-Backend" Scheduled Task (NT AUTHORITY\\SYSTEM).',
+      `🛑 [SYSTEM VAULT GUARD] Packaged production server prohibits interactive-user backend fallback. Start the "${getUniversalBackendTaskName()}" Scheduled Task (NT AUTHORITY\\SYSTEM).`,
       true
     );
     return false;
@@ -2277,8 +2826,8 @@ function startBackend(customPort) {
   const config = modeCfg;
   const requestedPort = customPort || config.serverPort || isolatedDefaultHttpPort();
   let portToUse = lahoreServerPort(requestedPort);
-  if (app.isPackaged && isLahoreProduct() && Number(portToUse) !== Number(requestedPort)) {
-    logMsg(`Refusing HTTP port ${requestedPort} for the Lahore installation. Using port ${portToUse}.`);
+  if (app.isPackaged && isUniversalProduct() && Number(portToUse) !== Number(requestedPort)) {
+    logMsg(`Refusing legacy HTTP port ${requestedPort} for HitzQMS Universal. Using port ${portToUse}.`);
   }
   if (isIsolatedDevMode) {
     assertIsolatedHttpPort(portToUse);
@@ -2309,60 +2858,16 @@ function startBackend(customPort) {
       }
     }
 
-    const childEnv = {
-      ...process.env,
-      PORT: String(portToUse),
-      ELECTRON_RUN_AS_NODE: '1',
-      NODE_ENV: process.env.NODE_ENV || (isIsolatedDevMode ? 'development' : 'production'),
-      // Prefer packaged modules; do not inherit workspace/dev NODE_PATH overrides
-      NODE_PATH: path.join(backendDir, 'node_modules')
-    };
-    // Server mode must accept LAN clients. Loopback-only HOST breaks counters/displays on Wi-Fi.
-    // PostgreSQL remains bound to 127.0.0.1 separately and is never exposed here.
-    const requestedHost = String(process.env.HOST || '').trim();
-    if (!requestedHost || requestedHost === '127.0.0.1' || requestedHost === 'localhost' || requestedHost === '::1') {
-      childEnv.HOST = '0.0.0.0';
-    } else {
-      childEnv.HOST = requestedHost;
-    }
-    if (isLahoreDevMode) {
-      childEnv.QMS_LAHORE_DEV = '1';
-      childEnv.QMS_LAHORE_PRODUCT = '1';
-      childEnv.QMS_BRANCH_KEY = process.env.QMS_BRANCH_KEY || 'ibcc-lahore-dev';
-      childEnv.QMS_DISABLE_CLOUD_SYNC = process.env.QMS_DISABLE_CLOUD_SYNC || '1';
-      // Lahore always advertises/binds for LAN multi-PC use on isolated port 5200.
-      childEnv.HOST = '0.0.0.0';
-    } else if (app.isPackaged && isLahoreProduct()) {
-      // Production IBCC Lahore: ProgramData\HospitalQMS-IBCC-Lahore, never .lahore-dev
-      childEnv.QMS_LAHORE_PRODUCT = '1';
-      childEnv.QMS_BRANCH_KEY = 'ibcc-lahore';
-      delete childEnv.QMS_LAHORE_DEV;
-      delete childEnv.QMS_PESHAWAR_DEV;
-      delete childEnv.QMS_RUNTIME_ROOT;
-      delete childEnv.LOCAL_PG_HOST;
-      delete childEnv.LOCAL_PG_PORT;
-      delete childEnv.LOCAL_PG_DATABASE;
-      delete childEnv.LOCAL_PG_USER;
-      delete childEnv.LOCAL_PG_PASSWORD;
-      if (childEnv.QMS_DISABLE_CLOUD_SYNC === undefined || childEnv.QMS_DISABLE_CLOUD_SYNC === '') {
-        childEnv.QMS_DISABLE_CLOUD_SYNC = '1';
-      }
-      childEnv.HOST = '0.0.0.0';
-      childEnv.NODE_ENV = 'production';
-    } else if (isPeshawarDevMode) {
-      childEnv.QMS_PESHAWAR_DEV = '1';
-      childEnv.QMS_DISABLE_CLOUD_SYNC = process.env.QMS_DISABLE_CLOUD_SYNC || '1';
-      // Peshawar always advertises/binds for LAN multi-PC use on port 5100.
-      childEnv.HOST = '0.0.0.0';
-    }
-    // Unconditionally scrub all legacy SUPABASE_* env vars across every launch mode —
-    // branch operates on local PostgreSQL and communicates only via the Head Office HTTPS publisher.
-    scrubSupabaseEnv(childEnv);
-    // Strip frontend/dev overrides that must not affect packaged backend
-    delete childEnv.REACT_APP_API_URL;
-    delete childEnv.REACT_APP_SOCKET_URL;
-    delete childEnv.BROWSER;
-    delete childEnv.ELECTRON_START_URL;
+    const childEnv = buildBackendChildEnv({
+      baseEnv: process.env,
+      portToUse,
+      backendDir,
+      packaged: app.isPackaged,
+      lahoreDev: isLahoreDevMode,
+      peshawarDev: isPeshawarDevMode,
+      universalProduct: isUniversalProduct(),
+      explicitOsFlag: explicitOsDisableCloudSync
+    });
 
     let childStdio = 'ignore';
     let backendLogFd = null;
@@ -2457,12 +2962,27 @@ function probeSocketIo(baseUrl, timeoutMs = 4000) {
   });
 }
 
+/**
+ * Installation id the LOCAL backend must report, or null when no check applies
+ * (default identity, remote Main Server, development).
+ */
+function expectedLocalInstallationId(url) {
+  if (!app.isPackaged || isIsolatedDevMode) return null;
+  let host = '';
+  try { host = new URL(url).hostname; } catch (_) { return null; }
+  if (!isLoopbackHost(host)) return null;
+  const inst = resolveActiveInstance();
+  if (!inst.isolated) return null;
+  return inst.valid ? inst.instanceId : 'unresolved';
+}
+
 function waitForServer(url, timeoutMs = 60000) {
   const startTime = Date.now();
   const retryDelayMs = 1000;
   const maxAttempts = Math.max(1, Math.ceil(timeoutMs / retryDelayMs));
   return new Promise((resolve) => {
     let attempt = 0;
+    let consecutivePersistentErrors = 0;
 
     const windowClosed = () => attempt >= maxAttempts || (Date.now() - startTime) >= timeoutMs;
 
@@ -2477,12 +2997,13 @@ function waitForServer(url, timeoutMs = 60000) {
     const check = () => {
       attempt += 1;
       let settled = false;
-      const finish = (result, ready) => {
+      const finish = (result, ready, abortEarly = false) => {
         if (settled) return;
         settled = true;
-        if (ready) return resolve(result);
+        if (ready || abortEarly) return resolve(result);
         const elapsedSec = Math.round((Date.now() - startTime) / 1000);
-        logMsg(`⏳ Backend readiness retry ${attempt}/${maxAttempts} (elapsed: ${elapsedSec}s)`);
+        const phaseNote = result.healthStatus ? ` status=${result.healthStatus}` : '';
+        logMsg(`⏳ Backend readiness retry ${attempt}/${maxAttempts} (elapsed: ${elapsedSec}s${phaseNote})`);
         retryOrFinish(result);
       };
 
@@ -2499,17 +3020,160 @@ function waitForServer(url, timeoutMs = 60000) {
             data.productName === 'HitzQMS' ||
             data.databaseProvider === 'local_postgresql'
           ));
-          const dbConnected = isQms && (data.database === 'Connected' || data.database === 'connected' || data.databaseStatus === 'CONNECTED' || Boolean(data.db && data.db.connected) || Boolean(data.localDatabase && data.localDatabase.connected));
-          if (dbConnected) {
-            logMsg(`✅ Backend health check passed — verified HitzQMS database connected`);
-            return finish({ reachable: true, dbConnected: true, isQms: true }, true);
+          const dbConnected = Boolean(isQms && (
+            data.database === 'Connected' ||
+            data.database === 'connected' ||
+            data.databaseStatus === 'CONNECTED' ||
+            (data.db && data.db.connected) ||
+            (data.localDatabase && data.localDatabase.connected)
+          ));
+          const migrationsReady = Boolean(
+            isQms && (data.migrationsReady === undefined ? true : Boolean(data.migrationsReady))
+          );
+          const dbState = (data && data.db && data.db.state) || (dbConnected ? 'CONNECTED' : 'UNKNOWN');
+          const healthStatus = (data && data.status) || '';
+          const hasExplicitInitFlag = typeof data.initializing === 'boolean' || (data.db && typeof data.db.initializing === 'boolean');
+          const isInitializing = Boolean(isQms && (
+            data.initializing === true ||
+            healthStatus === 'starting' ||
+            healthStatus === 'migrating' ||
+            (data.db && data.db.initializing === true) ||
+            (!hasExplicitInitFlag && dbState === 'CONNECTING')
+          ));
+          const isAuthFailure = Boolean(data && data.db && data.db.isAuthFailure);
+          const lastError = (data && ((data.localDatabase && data.localDatabase.lastError) || (data.db && data.db.lastError) || (data.migration && data.migration.error))) || null;
+
+          const expectedInstallationId = expectedLocalInstallationId(url);
+          if (isQms && expectedInstallationId && data.installationId !== expectedInstallationId) {
+            logMsg(`🛑 ${url} answered as installation "${data.installationId || 'default'}", expected "${expectedInstallationId}". Not using another installation's backend.`, true);
+            return finish({
+              reachable: false,
+              dbConnected: false,
+              migrationsReady: false,
+              healthStatus: 'wrong_installation',
+              lastError: `Port answered by another HitzQMS installation (${data.installationId || 'default'})`
+            }, false);
           }
-          finish(isQms
-            ? { reachable: true, dbConnected: false, isQms: true }
-            : { reachable: false, dbConnected: false, isQms: false }, false);
+
+          if (isQms && isForeignDatabaseForDevMode(data)) {
+            logMsg(`🛑 ${url} is a QMS server on database port ${data.db && data.db.port}, not this workspace's development database (${expectedDevDatabasePort()}). Not using it.`, true);
+            return finish({
+              reachable: false,
+              dbConnected: false,
+              migrationsReady: false,
+              healthStatus: 'wrong_installation',
+              lastError: `Port answered by another HitzQMS server (database port ${data.db && data.db.port})`
+            }, false);
+          }
+
+          if (dbConnected && migrationsReady) {
+            logMsg(`✅ Backend health check passed — verified HitzQMS database connected and migrations ready`);
+            return finish({
+              reachable: true,
+              dbConnected: true,
+              migrationsReady: true,
+              isQms: true,
+              initializing: false,
+              persistentFailure: false,
+              healthStatus: healthStatus || 'ok',
+              dbState,
+              lastError: null,
+              message: data.message || null
+            }, true);
+          }
+
+          if (!isQms) {
+            consecutivePersistentErrors = 0;
+            return finish({
+              reachable: false,
+              dbConnected: false,
+              migrationsReady: false,
+              isQms: false,
+              initializing: false,
+              persistentFailure: false,
+              healthStatus: '',
+              dbState: 'UNKNOWN',
+              lastError: null,
+              message: null
+            }, false);
+          }
+
+          const isImmediateFatal =
+            healthStatus === 'incompatible_schema' ||
+            isAuthFailure ||
+            dbState === 'NOT_CONFIGURED';
+
+          const isConfirmedPersistentDbFailure =
+            (!dbConnected && !isInitializing && (dbState === 'ERROR' || dbState === 'DISCONNECTED')) ||
+            (dbConnected && !migrationsReady && healthStatus === 'migration_failed');
+
+          if (isImmediateFatal) {
+            logMsg(`❌ Backend reported fatal startup error (status=${healthStatus}, dbState=${dbState}): ${lastError || data.message || 'unknown'}`, true);
+            return finish({
+              reachable: true,
+              dbConnected,
+              migrationsReady,
+              isQms: true,
+              initializing: false,
+              persistentFailure: true,
+              healthStatus,
+              dbState,
+              lastError: lastError || data.message || null,
+              message: data.message || null
+            }, false, true);
+          }
+
+          if (isConfirmedPersistentDbFailure) {
+            consecutivePersistentErrors += 1;
+            const threshold = healthStatus === 'migration_failed' ? 3 : 2;
+            if (consecutivePersistentErrors >= threshold) {
+              logMsg(`❌ Backend confirmed persistent database failure after startup grace (status=${healthStatus}, dbState=${dbState}): ${lastError || data.message || 'unavailable'}`, true);
+              return finish({
+                reachable: true,
+                dbConnected,
+                migrationsReady,
+                isQms: true,
+                initializing: false,
+                persistentFailure: true,
+                healthStatus,
+                dbState,
+                lastError: lastError || data.message || null,
+                message: data.message || null
+              }, false, true);
+            }
+          } else {
+            consecutivePersistentErrors = 0;
+          }
+
+          finish({
+            reachable: true,
+            dbConnected,
+            migrationsReady,
+            isQms: true,
+            initializing: isInitializing,
+            persistentFailure: false,
+            healthStatus,
+            dbState,
+            lastError,
+            message: data.message || null
+          }, false);
         });
       });
-      req.on('error', () => finish({ reachable: false, dbConnected: false, isQms: false }, false));
+      req.on('error', () => {
+        consecutivePersistentErrors = 0;
+        finish({
+          reachable: false,
+          dbConnected: false,
+          migrationsReady: false,
+          isQms: false,
+          initializing: false,
+          persistentFailure: false,
+          healthStatus: '',
+          dbState: 'UNKNOWN',
+          lastError: null,
+          message: null
+        }, false);
+      });
       req.on('timeout', () => req.destroy());
     };
 
@@ -2560,7 +3224,7 @@ function createWindow(portConflictDetails = null) {
   }
 
   // Keep display/session alive for unattended dispenser and TV displays
-  if (!global.__qmsPowerSaveBlockerId && powerSaveBlocker && typeof powerSaveBlocker.start === 'function') {
+  if (typeof global.__qmsPowerSaveBlockerId !== 'number' && powerSaveBlocker && typeof powerSaveBlocker.start === 'function') {
     try {
       global.__qmsPowerSaveBlockerId = powerSaveBlocker.start('prevent-display-sleep');
       logMsg(`💡 powerSaveBlocker started (id=${global.__qmsPowerSaveBlockerId})`);
@@ -2633,7 +3297,7 @@ function createWindow(portConflictDetails = null) {
             preload: path.join(__dirname, 'preload.js'),
             contextIsolation: true,
             nodeIntegration: false,
-            sandbox: false,
+            sandbox: true,
             webSecurity: true,
             backgroundThrottling: false,
             autoplayPolicy: 'no-user-gesture-required'
@@ -2643,6 +3307,30 @@ function createWindow(portConflictDetails = null) {
     }
     logMsg(`🛑 Denied unauthorized popup window creation to: ${url}`, true);
     return { action: 'deny' };
+  });
+
+  // Trust internal child windows allowed by setWindowOpenHandler so kiosk IPC works reliably
+  mainWindow.webContents.on('did-create-window', (childWin) => {
+    try {
+      if (childWin && !childWin.isDestroyed()) {
+        trustedKioskWindows.add(childWin);
+        childWin.on('closed', () => trustedKioskWindows.delete(childWin));
+      }
+    } catch (_) { }
+  });
+
+  // Prewarm hidden receipt print window asynchronously once UI loads so first print is instant
+  mainWindow.webContents.once('did-finish-load', () => {
+    cancelReceiptPrintWindowPrewarm();
+    if (isAppQuitting) return;
+    _receiptPrintPrewarmTimer = setTimeout(() => {
+      _receiptPrintPrewarmTimer = null;
+      if (isAppQuitting || !mainWindow || mainWindow.isDestroyed()) return;
+      prewarmReceiptPrintWindow();
+    }, 1200);
+    if (typeof _receiptPrintPrewarmTimer.unref === 'function') {
+      _receiptPrintPrewarmTimer.unref();
+    }
   });
 
   const config = loadAppConfig();
@@ -2703,11 +3391,30 @@ function createWindow(portConflictDetails = null) {
       }
     }
 
-    // SERVER MODE: Wait for local backend and database initialization
-    const initialHealthWaitMs = systemServiceUnavailable ? 10000 : 60000;
+    // SERVER MODE: Display a clear non-error startup status screen while waiting for
+    // local backend, PostgreSQL, and schema migrations to become genuinely ready.
+    const dbErrorPageStartup = path.join(__dirname, 'db-error.html');
+    if (fs.existsSync(dbErrorPageStartup)) {
+      mainWindow.loadFile(dbErrorPageStartup, {
+        query: {
+          mode: 'starting',
+          role: 'server',
+          port: String(port)
+        }
+      });
+    }
+
+    // On cold Windows boot, the AtStartup SYSTEM task (HitzQMS-Backend) may still be
+    // starting PostgreSQL and Express when the user signs in, so give it a full 45s grace window.
+    const initialHealthWaitMs = Number(process.env.QMS_SERVER_READY_WAIT_MS) ||
+      Number(process.env.QMS_SYSTEM_BOOT_WAIT_MS) ||
+      (systemServiceUnavailable
+        ? (String(process.env.NODE_ENV || '').toLowerCase() === 'test' ? 5000 : 45000)
+        : 60000);
     waitForServer(`${targetServerUrl}/api/health`, initialHealthWaitMs).then(async (result) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
-        if (result.reachable && result.dbConnected) {
+        if (result.reachable && result.dbConnected && result.migrationsReady !== false) {
+          systemServiceUnavailable = false;
           // Read authoritative setup status directly from central database
           let resolvedStartUrl = targetServerUrl;
           if (targetDispCode) {
@@ -2748,8 +3455,8 @@ function createWindow(portConflictDetails = null) {
           }
           logMsg(`🌐 [SERVER MODE] Loading main application URL: ${resolvedStartUrl}`);
           mainWindow.loadURL(resolvedStartUrl);
-        } else if (result.reachable && !result.dbConnected) {
-          logMsg(`⚠️ [SERVER MODE] Server reachable but database not connected. Showing connection status screen.`, true);
+        } else if (result.reachable && (!result.dbConnected || result.migrationsReady === false)) {
+          logMsg(`⚠️ [SERVER MODE] Server reachable but database is unavailable or startup failed (status=${result.healthStatus || 'degraded'}, dbState=${result.dbState || 'UNKNOWN'}). Showing error status screen.`, true);
           const dbErrorPage = path.join(__dirname, 'db-error.html');
           if (fs.existsSync(dbErrorPage)) {
             let stageName = '';
@@ -2759,8 +3466,11 @@ function createWindow(portConflictDetails = null) {
             if (fs.existsSync(stageFile)) {
               try { stageName = fs.readFileSync(stageFile, 'utf8').trim(); } catch (_) { }
             }
+            const errQuery = { server: targetServerUrl, role: 'server', stage: stageName, logPath: logPath };
+            if (result.healthStatus) errQuery.healthStatus = result.healthStatus;
+            if (result.lastError) errQuery.errorDetail = String(result.lastError).slice(0, 300);
             mainWindow.loadFile(dbErrorPage, {
-              query: { server: targetServerUrl, role: 'server', stage: stageName, logPath: logPath }
+              query: errQuery
             });
           } else {
             mainWindow.loadURL(targetServerUrl);
@@ -2768,7 +3478,7 @@ function createWindow(portConflictDetails = null) {
         } else {
           logMsg(
             systemServiceUnavailable
-              ? '❌ [SERVER MODE] Required NT AUTHORITY\\SYSTEM background backend service (HospitalQMS-IBCC-Lahore-Backend) is unavailable.'
+              ? `❌ [SERVER MODE] Required NT AUTHORITY\\SYSTEM background backend service (${getUniversalBackendTaskName()}) is unavailable.`
               : '❌ [SERVER MODE] Local backend failed to start or respond.',
             true
           );
@@ -2784,7 +3494,8 @@ function createWindow(portConflictDetails = null) {
             const errorQuery = { server: targetServerUrl, role: 'server', stage: stageName, logPath: logPath };
             if (systemServiceUnavailable) {
               errorQuery.serviceUnavailable = '1';
-              errorQuery.taskName = 'HospitalQMS-IBCC-Lahore-Backend';
+              errorQuery.taskName = getUniversalBackendTaskName();
+              errorQuery.serviceName = getUniversalPgServiceName();
             }
             mainWindow.loadFile(dbErrorPage, {
               query: errorQuery
@@ -2987,6 +3698,15 @@ function createWindow(portConflictDetails = null) {
   mainWindow.on('closed', () => {
     trustedKioskWindows.delete(mainWindow);
     mainWindow = null;
+    cancelReceiptPrintWindowPrewarm();
+    // Destroy the hidden receipt print helper window when no visible app windows remain
+    // so closing the main window never strands an invisible Electron process.
+    const hasOtherVisibleWindows = BrowserWindow.getAllWindows().some(
+      (win) => win && !win.isDestroyed() && win !== _receiptPrintWin
+    );
+    if (!hasOtherVisibleWindows) {
+      resetReceiptPrintWindow();
+    }
   });
 }
 
@@ -3007,7 +3727,7 @@ if (!gotTheLock) {
     if (isServerMode(config)) {
       const port = lahoreServerPort(process.env.PORT || config.serverPort || isolatedDefaultHttpPort());
       const isAlive = await probeBackendHealth(port, 1000);
-      if (!isAlive.alive) {
+      if (!isAlive) {
         if (isPackagedSystemBackendRequired()) {
           systemServiceUnavailable = true;
           logMsg('❌ [SYSTEM VAULT GUARD] Backend not responsive during second-instance wakeup; interactive fallback blocked in packaged production.', true);
@@ -3129,11 +3849,16 @@ if (!gotTheLock) {
           }
         } else {
           // Port is occupied by a process that was NOT stopped.
-          // Validate QMS application identity and compatible runtime before reusing port:
-          const qmsValidation = await validateQmsRuntime(port);
+          // Validate QMS application identity and compatible runtime before reusing port,
+          // retrying briefly if the backend socket just started accepting connections:
+          let qmsValidation = await validateQmsRuntime(port);
+          for (let vAttempt = 1; vAttempt < 3 && !qmsValidation.isValid && qmsValidation.statusCode === 0; vAttempt++) {
+            await new Promise((r) => setTimeout(r, 500));
+            qmsValidation = await validateQmsRuntime(port);
+          }
           if (qmsValidation.isValid) {
             serverStarted = true;
-            logMsg(`ℹ️ [SERVER MODE] Compatible QMS application runtime verified on port ${port}. Connecting directly without starting duplicate.`);
+            logMsg(`ℹ️ [SERVER MODE] Compatible QMS application runtime verified on port ${port}${qmsValidation.initializing ? ' (initializing)' : ''}. Connecting directly without starting duplicate.`);
           } else {
             // Unhealthy occupant: if it is still our workspace script, reclaim; else conflict.
             let reclaimedUnhealthy = false;
@@ -3182,7 +3907,7 @@ if (!gotTheLock) {
       } else if (isPackagedSystemBackendRequired()) {
         systemServiceUnavailable = true;
         logMsg(
-          `❌ [SYSTEM VAULT GUARD] Background service "HospitalQMS-IBCC-Lahore-Backend" (NT AUTHORITY\\SYSTEM) is not running on port ${port}. Interactive user backend fallback is disabled to protect DPAPI CurrentUser credentials.`,
+          `⏳ [SYSTEM VAULT GUARD] Background service "${getUniversalBackendTaskName()}" (NT AUTHORITY\\SYSTEM) is not listening yet on port ${port}; waiting for startup before showing recovery UI (interactive user fallback remains disabled).`,
           true
         );
       } else {
@@ -3196,7 +3921,24 @@ if (!gotTheLock) {
 }
 
 app.on('before-quit', async () => {
+  isAppQuitting = true;
+  cancelReceiptPrintWindowPrewarm();
+  resetReceiptPrintWindow();
+  if (_beforeQuitHandled) return;
+  _beforeQuitHandled = true;
+
   logMsg('🛑 Application shutting down...');
+  if (
+    typeof global.__qmsPowerSaveBlockerId === 'number' &&
+    powerSaveBlocker &&
+    typeof powerSaveBlocker.isStarted === 'function' &&
+    powerSaveBlocker.isStarted(global.__qmsPowerSaveBlockerId)
+  ) {
+    try {
+      powerSaveBlocker.stop(global.__qmsPowerSaveBlockerId);
+    } catch (_) { }
+    global.__qmsPowerSaveBlockerId = null;
+  }
   if (!app.isPackaged && !isSetupPreview && backendChildProcess && backendChildProcess.pid) {
     const procDetails = getProcessFullIdentity(backendChildProcess.pid);
     if (isExactWorkspaceDevBackend(backendChildProcess.pid, procDetails)) {
@@ -3263,7 +4005,11 @@ if (typeof module !== 'undefined' && module.exports) {
     normalizeDeviceRole,
     isPackagedSystemBackendRequired,
     scrubSupabaseEnv,
+    buildBackendChildEnv,
     startBackend,
+    waitForServer,
+    validateQmsRuntime,
+    probeBackendHealth,
     WORKSTATION_DEVICE_ROLES
   };
 }

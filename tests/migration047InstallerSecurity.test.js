@@ -665,7 +665,15 @@ async function verifyM23H2SecurityModel({ superPool, appPool, appRoleName, unexp
         await applyPre047AsAppRole(appPool);
         const migRes = await new Migrator(superPool, MIGRATIONS_DIR).migrate();
         assert.deepStrictEqual(migRes.errors, [], `Mixed-role migration failed for ${t.db}: ${JSON.stringify(migRes.errors)}`);
-        assert.deepStrictEqual(migRes.applied, ['047_privileged_authorization_cryptographic_trust.sql']);
+        assert.strictEqual(
+          migRes.applied[0],
+          '047_privileged_authorization_cryptographic_trust.sql',
+          `Expected 047 to apply first on pre-047 DB ${t.db}, got: ${JSON.stringify(migRes.applied)}`
+        );
+        assert.ok(
+          migRes.applied.every((f) => parseInt(f.slice(0, 3), 10) >= 47),
+          `Unexpected pre-047 migration re-applied on ${t.db}: ${JSON.stringify(migRes.applied)}`
+        );
 
         await verifyM23H2SecurityModel({
           superPool,

@@ -42,7 +42,15 @@ function deriveFeedbackPullEndpoint(ingestEndpoint) {
   if (trimmed.endsWith('/branch-sync-ingest')) {
     return trimmed.replace(/\/branch-sync-ingest$/, '/branch-feedback-sync');
   }
-  return `${trimmed}/feedback-sync`;
+  if (trimmed.endsWith('/functions/v1')) {
+    return `${trimmed}/branch-feedback-sync`;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return `${parsed.origin}/functions/v1/branch-feedback-sync`;
+  } catch (_) {
+    return `${trimmed}/functions/v1/branch-feedback-sync`;
+  }
 }
 
 class HeadOfficeFeedbackSyncWorker {
@@ -52,10 +60,25 @@ class HeadOfficeFeedbackSyncWorker {
     this._timer = null;
     this._isPulling = false;
     this._isStopping = false;
+    this._isRevoked = false;
+    this._isSuspended = false;
+    this._isPermanentlyRevoked = false;
+    this._lifecycleState = 'active';
+    this._isAuthError = false;
     this._inFlightPromise = null;
     this._consecutiveErrors = 0;
     this._lastError = null;
     this._lastPullAt = null;
+  }
+
+  clearRevocationState() {
+    this._isRevoked = false;
+    this._isSuspended = false;
+    this._isPermanentlyRevoked = false;
+    this._lifecycleState = 'active';
+    this._isAuthError = false;
+    this._consecutiveErrors = 0;
+    this._lastError = null;
   }
 
   setPool(pool) {
@@ -74,8 +97,64 @@ class HeadOfficeFeedbackSyncWorker {
     return this._pool;
   }
 
+  _isOsKillSwitchActive() {
+    try {
+      const publisher = require('./headOfficeSyncPublisher');
+      if (publisher && typeof publisher.isOsKillSwitchActive === 'function') {
+        return Boolean(publisher.isOsKillSwitchActive());
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  _isExecutionBlocked({ ignoreNonOsPause = false } = {}) {
+    if (this._isOsKillSwitchActive()) return true;
+    if (typeof branchVault.hasDurablePauseIntent === 'function' && branchVault.hasDurablePauseIntent()) {
+      return true;
+    }
+    if (typeof branchVault.inspectSecurityStateForWorkers === 'function') {
+      const secState = branchVault.inspectSecurityStateForWorkers();
+      if (secState && secState.blocked) return true;
+    }
+    if (ignoreNonOsPause) return false;
+    try {
+      const publisher = require('./headOfficeSyncPublisher');
+      if (publisher && typeof publisher.isPolicyBlocked === 'function' && publisher.isPolicyBlocked()) {
+        return true;
+      }
+    } catch (_) {}
+    return process.env.QMS_DISABLE_CLOUD_SYNC === '1';
+  }
+
+  get isRunning() {
+    return Boolean(this._timer);
+  }
+
+  /**
+   * Wave 2.5B: Head Office reactivated a suspended / inactive installation.
+   * Clears the temporary hold and restarts pulling (subject to the same
+   * fail-closed execution checks as a normal start). A permanent revocation is
+   * never resumed here; only new credentials (re-activation) clear it.
+   */
+  resumeAfterReactivation() {
+    if (this._isPermanentlyRevoked) return false;
+    this.clearRevocationState();
+    this.start(this._intervalMs);
+    return this.isRunning;
+  }
+
+  /** Pause pulling for a Head Office lifecycle hold detected by the publisher. */
+  holdForLifecycle({ state = 'suspended', permanent = false, reason = null } = {}) {
+    this._isRevoked = true;
+    this._isSuspended = !permanent;
+    this._isPermanentlyRevoked = Boolean(permanent);
+    this._lifecycleState = state;
+    if (reason) this._lastError = redactSensitiveError(reason);
+    this.stop();
+  }
+
   start(intervalMs = DEFAULT_PULL_INTERVAL_MS) {
-    if (process.env.QMS_DISABLE_CLOUD_SYNC === '1') return;
+    if (this._isExecutionBlocked()) return;
     if (this._timer) return;
     this._intervalMs = intervalMs;
     this._isStopping = false;
@@ -98,14 +177,16 @@ class HeadOfficeFeedbackSyncWorker {
   }
 
   _scheduleNext(delayMs) {
-    if (this._isStopping || process.env.QMS_DISABLE_CLOUD_SYNC === '1') return;
+    if (this._isRevoked) return;
+    if (this._isStopping || this._isExecutionBlocked()) return;
     if (this._timer) clearTimeout(this._timer);
     this._timer = setTimeout(async () => {
       this._timer = null;
-      if (this._isStopping || process.env.QMS_DISABLE_CLOUD_SYNC === '1') return;
+      if (this._isStopping || this._isRevoked || this._isExecutionBlocked()) return;
       try {
         await this.pullOnce();
       } catch (_) {}
+      if (this._isStopping || this._isRevoked || this._isExecutionBlocked()) return;
       const nextDelay = this._consecutiveErrors > 0
         ? Math.min(MAX_BACKOFF_MS, Math.pow(2, Math.min(this._consecutiveErrors, 6)) * 5000)
         : this._intervalMs;
@@ -118,7 +199,30 @@ class HeadOfficeFeedbackSyncWorker {
 
   async pullOnce(options = {}) {
     if (this._isPulling) return { status: 'already_pulling' };
-    if (process.env.QMS_DISABLE_CLOUD_SYNC === '1' && !options.force) {
+    if (this._isOsKillSwitchActive()) {
+      return { status: 'paused', reason: 'os_disabled' };
+    }
+    if (typeof branchVault.readDurablePauseIntent === 'function') {
+      const pauseIntent = branchVault.readDurablePauseIntent();
+      if (pauseIntent && pauseIntent.active) {
+        return {
+          status: 'paused',
+          reason: pauseIntent.indeterminate
+            ? 'pause_intent_indeterminate'
+            : (pauseIntent.corrupted ? 'corrupted_pause_intent' : 'pending_pause_reconciliation')
+        };
+      }
+    }
+    if (typeof branchVault.inspectSecurityStateForWorkers === 'function') {
+      const secState = branchVault.inspectSecurityStateForWorkers();
+      if (secState && secState.blocked) {
+        return {
+          status: 'paused',
+          reason: secState.reason || 'migration_anchor_indeterminate'
+        };
+      }
+    }
+    if (this._isExecutionBlocked() && !options.force) {
       return { status: 'paused' };
     }
     this._ensurePool();
@@ -137,7 +241,10 @@ class HeadOfficeFeedbackSyncWorker {
       }
     }
 
-    const pullBaseUrl = options.endpointOverride || deriveFeedbackPullEndpoint(creds.endpoint);
+    if (this._isRevoked && !options.force) {
+      return { status: 'revoked', error: this._lastError };
+    }
+    const pullBaseUrl = options.endpointOverride || creds.feedbackSyncEndpoint || deriveFeedbackPullEndpoint(creds.endpoint);
     if (!pullBaseUrl) {
       return { status: 'unconfigured' };
     }
@@ -177,6 +284,7 @@ class HeadOfficeFeedbackSyncWorker {
         },
         timeoutMs: options.timeoutMs || 15000,
         allowTestLoopback: options.allowTestLoopback,
+        allowDiscoveredSupabaseHost: Boolean(creds.discoveredViaPortal || options.allowDiscoveredSupabaseHost),
         forceProduction: options.forceProduction,
         lookup: options.lookup
       });
@@ -190,12 +298,61 @@ class HeadOfficeFeedbackSyncWorker {
         }, this._pool);
 
         this._consecutiveErrors = 0;
+        this._isRevoked = false;
+        this._isAuthError = false;
         this._lastError = null;
         this._lastPullAt = new Date().toISOString();
         return {
           status: 'success',
           ...result
         };
+      }
+
+      let lifecycle = null;
+      try {
+        const publisherModule = require('./headOfficeSyncPublisher');
+        if (publisherModule && typeof publisherModule.classifyHeadOfficeLifecycleResponse === 'function') {
+          lifecycle = publisherModule.classifyHeadOfficeLifecycleResponse(res.statusCode, res.body);
+        }
+      } catch (_) {}
+      if (!lifecycle) {
+        const errLower = String(res.body?.error || '').toLowerCase();
+        if (res.statusCode === 403 && !res.body?.code && (errLower.includes('revoked') || errLower.includes('suspended'))) {
+          lifecycle = { state: errLower.includes('suspended') ? 'suspended' : 'revoked', permanent: !errLower.includes('suspended'), code: null };
+        }
+      }
+      if (lifecycle) {
+        const errMsg = redactSensitiveError(res.body?.error || 'Installation revoked or suspended by Head Office');
+        this._isRevoked = true;
+        this._isSuspended = !lifecycle.permanent;
+        this._isPermanentlyRevoked = Boolean(lifecycle.permanent);
+        this._lifecycleState = lifecycle.state;
+        this._isAuthError = false;
+        this._lastError = errMsg;
+        this.stop();
+        await this._pool.query(
+          `UPDATE head_office_feedback_sync_state SET last_error = $1, updated_at = NOW() WHERE id = 1`,
+          [errMsg]
+        ).catch(() => {});
+        return {
+          status: lifecycle.permanent ? 'revoked' : 'suspended',
+          lifecycleState: lifecycle.state,
+          code: lifecycle.code || null,
+          httpStatus: 403,
+          error: errMsg
+        };
+      }
+
+      if (res.statusCode === 401 || res.statusCode === 403) {
+        const errMsg = redactSensitiveError(res.body?.error || `Head Office feedback sync unauthorized (HTTP ${res.statusCode})`);
+        this._isAuthError = true;
+        this._lastError = errMsg;
+        this.stop();
+        await this._pool.query(
+          `UPDATE head_office_feedback_sync_state SET last_error = $1, updated_at = NOW() WHERE id = 1`,
+          [errMsg]
+        ).catch(() => {});
+        return { status: 'auth_error', httpStatus: res.statusCode, error: errMsg };
       }
 
       const errMsg = redactSensitiveError(res.body?.error || `Head Office feedback pull returned HTTP ${res.statusCode}`);
@@ -234,13 +391,18 @@ class HeadOfficeFeedbackSyncWorker {
     try {
       if (branchVault.hasCredentials()) {
         const creds = branchVault.getCredentials();
-        maskedEndpoint = redactEndpointForDisplay(deriveFeedbackPullEndpoint(creds.endpoint));
+        maskedEndpoint = redactEndpointForDisplay(creds.feedbackSyncEndpoint || deriveFeedbackPullEndpoint(creds.endpoint));
       }
     } catch (_) {}
 
     return {
       configured: branchVault.hasCredentials(),
       isPulling: this._isPulling,
+      isRevoked: this._isRevoked,
+      isSuspended: this._isSuspended,
+      isPermanentlyRevoked: this._isPermanentlyRevoked,
+      lifecycleState: this._lifecycleState,
+      isAuthError: this._isAuthError,
       maskedEndpoint,
       lastPullAt: this._lastPullAt,
       lastTemplatesSyncAt: dbState.last_templates_sync_at || null,

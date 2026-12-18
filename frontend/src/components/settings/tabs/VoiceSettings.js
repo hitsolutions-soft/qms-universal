@@ -53,6 +53,9 @@ const VoiceSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMessa
       }
 
       if (universalVoiceService && typeof universalVoiceService.processAnnouncement === 'function') {
+        if (typeof universalVoiceService.unlockAudioPipeline === 'function') {
+          await universalVoiceService.unlockAudioPipeline().catch(() => {});
+        }
         const result = await universalVoiceService.processAnnouncement({
           ticketNumber: 'A101',
           counterNumber: 1,
@@ -63,9 +66,9 @@ const VoiceSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMessa
           announcementId: `settings-voice-test-${Date.now()}`
         });
         if (result && result.queued === false && result.reason && result.reason !== 'duplicate_announcement') {
-          setMessage(`Voice test could not play (${result.reason}). Check volume and announcement enablement.`);
+          setMessage(`Voice test could not play (${result.reason}). Check volume, voice pack, and browser audio permissions.`);
         } else {
-          setMessage('Voice test queued through the live announcement pipeline.');
+          setMessage(`Voice test triggered (${voiceSettings.language || 'english'} mode) through the live announcement pipeline.`);
         }
         setTimeout(() => setMessage(''), 4000);
         setIsPlayingTest(false);
@@ -73,25 +76,33 @@ const VoiceSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMessa
       }
 
       // Fallback: browser speech synthesis when voice service is unavailable
-      const sampleTextUrdu = "ٹوکن نمبر A101، کاؤنٹر نمبر 1 پر تشریف لائیں";
-      const sampleTextEnglish = "Token Number A-101, please proceed to Counter 1";
+      const sampleTextUrdu = "ٹکٹ نمبر A101، کاؤنٹر نمبر 1 پر تشریف لائیں";
+      const sampleTextEnglish = "Ticket Number A-101, please proceed to Counter 1";
       const lang = voiceSettings.language || 'english';
-      const speechText = lang === 'urdu' ? sampleTextUrdu : sampleTextEnglish;
 
       if (window.speechSynthesis) {
         window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(speechText);
-        utterance.volume = voiceSettings.volume ?? 1.0;
-        utterance.rate = voiceSettings.rate ?? 0.85;
-        utterance.pitch = voiceSettings.pitch ?? 1.1;
-        utterance.lang = lang === 'urdu' ? 'ur-PK' : 'en-US';
-        utterance.onend = () => {
-          setIsPlayingTest(false);
-          setMessage('Voice test completed (browser speech fallback)!');
-          setTimeout(() => setMessage(''), 3000);
-        };
-        utterance.onerror = () => setIsPlayingTest(false);
-        window.speechSynthesis.speak(utterance);
+        const speakSingle = (text, bcp47) => new Promise((resolve) => {
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.volume = voiceSettings.volume ?? 1.0;
+          utterance.rate = voiceSettings.rate ?? 0.85;
+          utterance.pitch = voiceSettings.pitch ?? 1.1;
+          utterance.lang = bcp47;
+          utterance.onend = resolve;
+          utterance.onerror = resolve;
+          window.speechSynthesis.speak(utterance);
+        });
+        if (lang === 'both') {
+          await speakSingle(sampleTextEnglish, 'en-US');
+          await speakSingle(sampleTextUrdu, 'ur-PK');
+        } else if (lang === 'urdu') {
+          await speakSingle(sampleTextUrdu, 'ur-PK');
+        } else {
+          await speakSingle(sampleTextEnglish, 'en-US');
+        }
+        setIsPlayingTest(false);
+        setMessage('Voice test completed (browser speech fallback)!');
+        setTimeout(() => setMessage(''), 3000);
       } else {
         setIsPlayingTest(false);
         setMessage('No voice announcement engine available in this environment');
@@ -135,8 +146,8 @@ const VoiceSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMessa
                 value={voiceSettings.language || 'english'}
                 onChange={(e) => handleVoiceChange('language', e.target.value)}
               >
-                <option value="english">English (Token Number A-101, Counter 1)</option>
-                <option value="urdu">Urdu (ٹوکن نمبر A101، کاؤنٹر 1)</option>
+                <option value="english">English (Ticket Number A-101, Counter 1)</option>
+                <option value="urdu">Urdu (ٹکٹ نمبر A101، کاؤنٹر 1)</option>
                 <option value="both">Bilingual (English + Urdu Sequential)</option>
               </select>
               <div className="setting-field-desc">
@@ -209,7 +220,7 @@ const VoiceSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMessa
                 />
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: '#94a3b8' }}>
                   <span>0.5x (Slow)</span>
-                  <span>0.85x (Optimal Clinic)</span>
+                  <span>0.85x (Recommended)</span>
                   <span>1.5x (Fast)</span>
                 </div>
               </div>
@@ -279,8 +290,8 @@ const VoiceSettings = ({ settings, onInputChange, setHasUnsavedChanges, setMessa
               <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0f172a' }}>
                 Test Applicant Call Announcement
               </div>
-              <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: 2 }}>
-                Plays sample announcement: <em>"Token Number A-101, please proceed to Counter 1"</em>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted, #64748b)', marginTop: 2 }}>
+                Plays sample announcement: <em>&ldquo;Ticket Number A-101, please proceed to Counter 1&rdquo;</em> / <span lang="ur">&ldquo;ٹکٹ نمبر A101، کاؤنٹر نمبر 1 پر تشریف لائیں&rdquo;</span>
               </div>
             </div>
           </div>

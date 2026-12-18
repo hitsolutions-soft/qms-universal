@@ -1,0 +1,209 @@
+/* ==========================================================================
+   UI POLISH LAYER (loaded last)
+   Visual-only refinements on top of the shared tokens in index.css:
+   consistent focus rings, disabled states, table cell alignment and a few
+   per-screen layout fixes. No behaviour, ids or JS-referenced classes change.
+   Colours use the shared tokens so the light / dark / navy / teal appearance
+   themes keep working.
+   ========================================================================== */
+
+:root {
+  --focus-ring-color: var(--primary, #0284C7);
+  --focus-ring-glow: var(--primary-glow, rgba(2, 132, 199, 0.15));
+}
+
+/* ── 1. Interaction states (low specificity so component styles still win) ── */
+:where(button, [role="button"], a, summary, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+
+:where(textarea):focus {
+  border-color: var(--focus-ring-color);
+  box-shadow: 0 0 0 3px var(--focus-ring-glow);
+}
+
+:where(button:disabled, button[aria-disabled="true"]) {
+  cursor: not-allowed;
+}
+
+::placeholder {
+  color: var(--text-placeholder, #94A3B8);
+  opacity: 1;
+}
+
+/* Tabular figures keep counts and times aligned in every table. */
+:where(table) :where(td, th) {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 2. Table cells must stay table cells ─────────────────────────────────
+   A few first-column <td>s were display:flex, so they did not stretch to the
+   row height: their bottom border and hover/stripe background stopped short
+   of the other cells. Restore table-cell layout and lay the contents inline. */
+.dept-data-table td.dept-cell-identity {
+  display: table-cell;
+  white-space: nowrap;
+}
+.dept-data-table td.dept-cell-identity > .dept-color-box {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-end: 8px;
+}
+.dept-data-table td.dept-cell-identity > .dept-identity-meta {
+  display: inline-flex;
+  vertical-align: middle;
+  white-space: normal;
+}
+
+.qms-clinical-table td.dept-name-cell {
+  display: table-cell;
+}
+
+/* Queue Control waiting / held tables: the header strip and the rows now
+   share one column grid, so labels sit above their values. */
+.qc-queue-table td.qc-ticket-col {
+  display: table-cell;
+}
+.qc-queue-table td.qc-ticket-col > * {
+  display: block;
+}
+.qc-table-header-strip {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+.qc-col-ticket { width: 30%; }
+.qc-col-priority { width: 25%; }
+.qc-col-waiting { width: 25%; text-align: left; }
+.qc-col-dept { width: 30%; }
+.qc-col-held-time { width: 22%; }
+.qc-col-action { width: 18%; }
+.qc-queue-table { table-layout: fixed; }
+.qc-queue-table td.qc-ticket-col { width: 30%; }
+.qc-queue-table td.qc-priority-col { width: 25%; }
+.qc-queue-table td.qc-wait-col { width: 25%; text-align: left; }
+.qc-queue-table td.qc-dept-col { width: 30%; }
+.qc-queue-table td.qc-held-col { width: 22%; }
+.qc-queue-table td.qc-action-col { text-align: right; }
+
+/* ── 3. Screen Connections: "Issue pairing code" is a labelled button ───── */
+.toolbar-actions-group .btn-quiet-refresh:has(span) {
+  width: auto;
+  padding: 0 12px;
+  gap: 0;
+  white-space: nowrap;
+  font-size: var(--text-sm, 13px);
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+/* ── 4. Login: recovery link matches the brand colour ─────────────────── */
+.login-forgot-link {
+  color: var(--primary, #0284C7);
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: var(--radius-xs, 4px);
+  padding: 4px 6px;
+}
+.login-forgot-link:hover {
+  color: var(--primary-hover, #0369A1);
+  text-decoration: underline;
+}
+
+/* ── 5. Staff & Users: keep the table inside 1366px screens ─────────────── */
+@media (max-width: 1599px) {
+  .um-table th,
+  .um-table td {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .um-access-url-text {
+    max-width: 170px;
+  }
+}
+
+/* ── 6. Counters: one row of actions on wide screens (shorter rows) ─────── */
+@media (min-width: 1280px) {
+  .counter-action-grid-2x2 {
+    grid-template-columns: repeat(4, 40px);
+  }
+}
+
+/* ── 7. Feedback admin: primary actions use the shared primary colour ───── */
+.admin-panel-theme .fb-btn-primary {
+  background: var(--primary, #0284C7);
+  box-shadow: var(--shadow-xs);
+}
+.admin-panel-theme .fb-btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover, #0369A1);
+  filter: none;
+}
+.admin-panel-theme .fb-subtabs button.active,
+.admin-panel-theme .fb-sidebar-filters button.active,
+.admin-panel-theme .fb-preview-viewport-toggle button.active {
+  background: var(--primary, #0284C7);
+  border-color: var(--primary, #0284C7);
+  color: #FFFFFF;
+  box-shadow: var(--shadow-xs);
+}
+.admin-panel-theme .fb-device-check-pill.selected {
+  border-color: var(--primary, #0284C7);
+}
+
+/* ── 8. Loading states ───────────────────────────────────────────────── */
+.counter-selection-page .selection-loading-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 60vh;
+  color: var(--qms-text-secondary, #CBD5E1);
+  font-size: var(--text-md, 16px);
+  font-weight: 500;
+}
+
+#tab-panel-security > p:only-child {
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+/* ── 9. Ticket Dispenser kiosk ─────────────────────────────────────────
+   Centre the department grid with auto margins only: centring with
+   justify-content clipped the first row when the list was taller than the
+   screen (tablet portrait). */
+.ticket-dispenser-kiosk-root .dispenser-content-viewport {
+  justify-content: flex-start !important;
+}
+
+/* Portrait kiosks and tablets: use the full width for larger touch cards. */
+@media (orientation: portrait) and (min-width: 700px) {
+  .ticket-dispenser-kiosk-root .dispenser-adaptive-grid {
+    width: 100% !important;
+    max-width: 980px !important;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)) !important;
+    gap: clamp(16px, 2vw, 28px) !important;
+  }
+}
+@media (orientation: portrait) and (min-width: 1000px) and (min-height: 1500px) {
+  .ticket-dispenser-kiosk-root .dispenser-adaptive-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)) !important;
+    grid-auto-rows: minmax(260px, auto) !important;
+  }
+  .ticket-dispenser-kiosk-root .dept-touch-card {
+    min-height: 260px !important;
+  }
+  .ticket-dispenser-kiosk-root .dept-card-name {
+    font-size: clamp(32px, 3.4vw, 44px) !important;
+  }
+}
+
+/* ── 10. Reduced motion ──────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

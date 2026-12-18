@@ -556,7 +556,7 @@ const DepartmentManagement = () => {
           <div className="dept-loading-view">
             <div className="dept-spinner"></div>
             <div className="dept-loading-text">
-              <strong>Loading Clinical Departments...</strong>
+              <strong>Loading Service Departments...</strong>
               <span>Fetching live department counts and queue status</span>
             </div>
           </div>
@@ -761,7 +761,7 @@ const DepartmentManagement = () => {
                         <p className="empty-desc">
                           {searchTerm || statusFilter !== 'all' || queueStatusFilter !== 'all'
                             ? 'No departments match your current filter criteria. Try clearing search or resetting filters.'
-                            : 'No clinical departments configured. Click "Add Department" above to create your first unit.'}
+                            : 'No service departments configured. Click "Add Department" above to create your first department.'}
                         </p>
                         {(searchTerm || statusFilter !== 'all' || queueStatusFilter !== 'all') ? (
                           <button

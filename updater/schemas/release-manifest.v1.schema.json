@@ -86,6 +86,11 @@
       "type": "string",
       "enum": ["optional", "mandatory"],
       "description": "Whether the update is mandatory or optional."
+    },
+    "maxSupportedMigration": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "description": "Optional highest database migration number supported by this release for schema-aware downgrade protection."
     }
   }
 }

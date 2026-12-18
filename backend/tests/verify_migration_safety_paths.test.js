@@ -3,8 +3,16 @@ const path = require('path');
 const { Pool } = require('pg');
 const Migrator = require('../db/migrator');
 
-// Load isolated credentials
+// Load isolated credentials (prefer explicit LOCAL_PG_* env overrides for ephemeral test clusters)
 function getDbCredentials() {
+  if (process.env.LOCAL_PG_PORT || process.env.LOCAL_PG_USER || process.env.LOCAL_PG_HOST) {
+    return {
+      host: process.env.LOCAL_PG_HOST || '127.0.0.1',
+      port: parseInt(process.env.LOCAL_PG_PORT || '5433', 10),
+      user: process.env.LOCAL_PG_USER || 'qms_app',
+      password: process.env.LOCAL_PG_PASSWORD !== undefined ? process.env.LOCAL_PG_PASSWORD : ''
+    };
+  }
   const candidatePaths = [
     path.join(process.env.ALLUSERSPROFILE || 'C:\\ProgramData', 'HospitalQMS', 'credentials.json'),
     path.join(__dirname, '..', 'data', 'pg-credentials.json')

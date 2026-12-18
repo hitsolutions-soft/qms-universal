@@ -1,7 +1,7 @@
 /**
- * HitzQMS Universal Version 2.0.0 Windows NSIS installer build.
+ * HitzQMS Universal Version 2.0.3 Windows NSIS installer build.
  * Acquires build lock, runs preflight checks, builds frontend, runs electron-builder,
- * verifies HitzQMS-Setup-v2.0.0-x64.exe artifact, writes manifest, and releases lock.
+ * verifies HitzQMS-Setup-v2.0.3-x64.exe artifact, writes manifest, and releases lock.
  */
 'use strict';
 
@@ -14,7 +14,7 @@ const { spawnSync } = require('child_process');
 const root = path.resolve(__dirname, '..');
 const lockPath = path.join(root, 'scratch', 'universal-build.lock');
 const outDir = path.join(root, 'dist-installer-v2');
-const expectedName = 'HitzQMS-Setup-v2.0.0-x64.exe';
+const expectedName = 'HitzQMS-Setup-v2.0.3-x64.exe';
 const FORBIDDEN_PESHAWAR_REF = 'gyfhbulsjpzbretqykjy';
 
 function die(msg, code = 1) {
@@ -53,7 +53,7 @@ function acquireLock() {
         pid: process.pid,
         host: os.hostname(),
         startedAt: new Date().toISOString(),
-        version: '2.0.0',
+        version: '2.0.3',
         branch: 'universal',
       },
       null,
@@ -88,10 +88,84 @@ function sha256File(filePath) {
   return hash.digest('hex').toUpperCase();
 }
 
+/**
+ * Packaging inputs must be real directories inside this project folder. electron-builder silently
+ * skips a missing extraResources source, and afterPack fails late on junctioned node_modules, so
+ * an absent updater publish or a symlinked dependency tree would otherwise ship an incomplete installer.
+ */
+function preflightPackagingInputs() {
+  const realRoot = fs.realpathSync(root);
+  console.log(`Building from project folder: ${realRoot}`);
+
+  const realDirs = [
+    'node_modules',
+    'backend/node_modules',
+    'frontend/node_modules',
+    'installer/postgresql/pgsql',
+    'installer/updater/bin/win-x64'
+  ];
+  for (const rel of realDirs) {
+    const p = path.join(root, rel);
+    let st;
+    try {
+      st = fs.lstatSync(p);
+    } catch (_) {
+      die(`Packaging input missing: ${rel}`);
+    }
+    if (st.isSymbolicLink() || !st.isDirectory()) {
+      die(`Packaging input must be a real directory, not a symlink/junction: ${rel}`);
+    }
+    const real = fs.realpathSync(p);
+    if (path.relative(realRoot, real).startsWith('..')) {
+      die(`Packaging input resolves outside the project folder: ${rel} -> ${real}`);
+    }
+  }
+
+  const requiredFiles = [
+    'backend/node_modules/express/package.json',
+    'backend/node_modules/pg/package.json',
+    'installer/postgresql/pgsql/bin/postgres.exe',
+    'installer/postgresql/pgsql/bin/initdb.exe',
+    'installer/postgresql/pgsql/bin/pg_ctl.exe',
+    // backup-before-upgrade.ps1: pg_dump, and pg_controldata for the clean-shutdown check
+    'installer/postgresql/pgsql/bin/pg_dump.exe',
+    'installer/postgresql/pgsql/bin/pg_controldata.exe',
+    // install-pg.ps1 dot-sources lahore-port.ps1; the orchestrator needs migrate-legacy-v1.ps1 for v1 servers
+    'installer/postgresql/lahore-port.ps1',
+    'installer/postgresql/backup-before-upgrade.ps1',
+    'installer/postgresql/migrate-legacy-v1.ps1',
+    'installer/backend/start-backend-service.bat',
+    'installer/backend/install-backend-service.ps1',
+    'installer/updater/bin/win-x64/HitzQMS.Updater.Service.exe',
+    'installer/updater/bin/win-x64/HitzQMS.Updater.Service.dll',
+    'installer/updater/bin/win-x64/HitzQMS.Updater.Service.deps.json',
+    'installer/updater/bin/win-x64/HitzQMS.Updater.Service.runtimeconfig.json',
+    'installer/updater/install-updater-service.ps1'
+  ];
+  const missing = requiredFiles.filter((rel) => !fs.existsSync(path.join(root, rel)));
+  if (missing.length) {
+    die(
+      `Packaging inputs missing:\n  ${missing.join('\n  ')}\n` +
+      'Publish the updater first: dotnet publish updater/src/HitzQMS.Updater.Service/HitzQMS.Updater.Service.csproj ' +
+      '--configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=false --output installer/updater/bin/win-x64'
+    );
+  }
+
+  for (const top of ['node_modules', 'backend/node_modules']) {
+    const dir = path.join(root, top);
+    for (const name of fs.readdirSync(dir)) {
+      const p = path.join(dir, name);
+      if (fs.lstatSync(p).isSymbolicLink()) {
+        die(`Packaging input contains a symlinked dependency: ${top}/${name}`);
+      }
+    }
+  }
+}
+
 function preflight() {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   if (pkg.name !== 'queue-management-system') die(`package.json name must be queue-management-system (got ${pkg.name})`);
-  if (pkg.version !== '2.0.0') die('package.json version must be 2.0.0');
+  if (pkg.version !== '2.0.3') die('package.json version must be 2.0.3');
   if (pkg.qmsBranch !== 'universal') die(`package.json qmsBranch must be universal (got ${pkg.qmsBranch})`);
   if (!pkg.build || pkg.build.appId !== 'com.hitzqms.universal') {
     die(`package.json build.appId must be com.hitzqms.universal (got ${pkg.build && pkg.build.appId})`);
@@ -141,7 +215,11 @@ function preflight() {
   }
 
   const startBat = fs.readFileSync(path.join(root, 'installer', 'backend', 'start-backend-service.bat'), 'utf8');
-  if (!startBat.includes('C:\\ProgramData\\HitzQMS') || /HospitalQMS-IBCC-Lahore|ibcc-lahore|QMS_LAHORE_PRODUCT/i.test(startBat)) {
+  if (
+    !startBat.includes('C:\\ProgramData\\HitzQMS') ||
+    !startBat.includes('QMS_UNIVERSAL_PRODUCT=1') ||
+    /HospitalQMS-IBCC-Lahore|ibcc-lahore|QMS_LAHORE_PRODUCT=[^\s"]/i.test(startBat)
+  ) {
     die('start-backend-service.bat must use universal C:\\ProgramData\\HitzQMS and contain no Lahore references');
   }
 
@@ -149,6 +227,8 @@ function preflight() {
   if (blob.toLowerCase().includes(FORBIDDEN_PESHAWAR_REF)) {
     die('Forbidden branch Supabase project ref present in build inputs');
   }
+
+  preflightPackagingInputs();
 
   console.log('QMS Universal build preflight OK');
   return pkg;
@@ -239,7 +319,7 @@ const digest = sha256File(artifact);
 const manifest = {
   product: 'HitzQMS',
   packageName: 'queue-management-system',
-  version: '2.0.0',
+  version: '2.0.3',
   displayVersion: 'Version 2',
   branch: 'universal',
   appId: 'com.hitzqms.universal',

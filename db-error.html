@@ -340,9 +340,9 @@
       </div>
       <div class="form-help" style="color:#cbd5e1; line-height:1.55;">
         1. Open an <strong>Administrator PowerShell / Command Prompt</strong>.<br/>
-        2. Verify PostgreSQL service is running: <code>sc query HospitalQMS-IBCC-Lahore-PostgreSQL</code><br/>
-        3. Start the SYSTEM backend task: <code id="recoveryTaskCmd">schtasks /run /tn "HospitalQMS-IBCC-Lahore-Backend"</code><br/>
-        4. Or run <code>HitzQMS_Database_Repair.ps1</code>, then click <strong>Retry Connection</strong> above.
+        2. Verify PostgreSQL service is running: <code id="recoveryServiceCmd">sc query HitzQMS-PostgreSQL</code><br/>
+        3. Start the SYSTEM backend task: <code id="recoveryTaskCmd">schtasks /run /tn "HitzQMS-Backend"</code><br/>
+        4. Or re-run <strong>HitzQMS Setup</strong> (Repair) or <code>HitzQMS_Database_Repair.ps1</code>, then click <strong>Retry Connection</strong> above.
       </div>
     </div>
 
@@ -404,6 +404,8 @@
   <script>
     const params = new URLSearchParams(window.location.search);
     const isClientRole = String(params.get('role') || '').toLowerCase() === 'client';
+    // Starting-mode splash (server role only). Navigation targets always come from the trusted registry, never query params.
+    const isStartingMode = !isClientRole && String(params.get('mode') || '').toLowerCase() === 'starting';
     const DEFAULT_LOCAL_SERVER_URL = 'http://localhost:5000';
     const BLOCKED_URL_SCHEMES = new Set([
       'javascript', 'data', 'file', 'vbscript', 'blob',
@@ -1134,8 +1136,11 @@
 
     function updateUI(data) {
       if (data.reachable) {
-        document.getElementById('serverStatus').textContent = 'Reachable';
+        document.getElementById('serverStatus').textContent = isStartingMode ? 'Running' : 'Reachable';
         document.getElementById('serverStatus').className = 'status-value ok';
+      } else if (isStartingMode) {
+        document.getElementById('serverStatus').textContent = 'Starting...';
+        document.getElementById('serverStatus').className = 'status-value warn';
       } else {
         document.getElementById('serverStatus').textContent = 'Not Reachable';
         document.getElementById('serverStatus').className = 'status-value error';
@@ -1146,11 +1151,18 @@
         if (!isClientRole) currentProjectUrl = data.host;
       }
 
-      if (data.dbConnected) {
+      if (data.dbConnected && data.migrationsReady !== false) {
         document.getElementById('dbStatus').textContent = isClientRole ? 'Connected on Main Server' : 'Connected';
         document.getElementById('dbStatus').className = 'status-value ok';
-      } else if (data.dbState === 'CONNECTING') {
-        document.getElementById('dbStatus').textContent = 'Connecting...';
+      } else if (data.dbConnected && data.migrationsReady === false) {
+        document.getElementById('dbStatus').textContent = data.healthStatus === 'incompatible_schema'
+          ? 'Schema Incompatible'
+          : (data.healthStatus === 'migration_failed' ? 'Migration Failed' : 'Preparing Database...');
+        document.getElementById('dbStatus').className = (data.healthStatus === 'incompatible_schema' || data.healthStatus === 'migration_failed')
+          ? 'status-value error'
+          : 'status-value warn';
+      } else if (data.isInitializing || data.dbState === 'CONNECTING' || isStartingMode) {
+        document.getElementById('dbStatus').textContent = data.reachable ? 'Starting PostgreSQL...' : 'Initializing...';
         document.getElementById('dbStatus').className = 'status-value warn';
       } else if (!data.reachable) {
         // Express down does not prove PostgreSQL is down — only that API health was not checked
@@ -1194,11 +1206,11 @@
           document.getElementById('dbMode').className = 'status-value warn';
         }
       } else {
-        document.getElementById('dbMode').textContent = data.isOfflineMode ? 'Local Only' : 'Cloud Sync Idle';
+        document.getElementById('dbMode').textContent = isStartingMode ? 'Local-First' : (data.isOfflineMode ? 'Local Only' : 'Cloud Sync Idle');
         document.getElementById('dbMode').className = 'status-value';
       }
 
-      if (data.lastError) {
+      if (!isStartingMode && !data.isInitializing && data.lastError) {
         document.getElementById('errorDetail').style.display = 'block';
         document.getElementById('errorText').textContent = data.lastError;
       } else {
@@ -1282,8 +1294,19 @@
         const data = await res.json();
 
         const dbConnected = data.database === 'Connected' || data.database === 'connected' || data.databaseStatus === 'CONNECTED' || Boolean(data.db && data.db.connected) || Boolean(data.localDatabase && data.localDatabase.connected);
+        const migrationsReady = data.migrationsReady === undefined ? true : Boolean(data.migrationsReady);
+        const healthStatus = data.status || '';
         const dbState = data.db ? data.db.state : (dbConnected ? 'CONNECTED' : 'ERROR');
-        const lastError = (data.localDatabase && data.localDatabase.lastError) || (data.db ? data.db.lastError : null);
+        const isInitializing = Boolean(
+          data.initializing ||
+          healthStatus === 'starting' ||
+          healthStatus === 'migrating' ||
+          (data.db && data.db.initializing) ||
+          dbState === 'CONNECTING'
+        );
+        const lastError = isInitializing
+          ? null
+          : ((data.localDatabase && data.localDatabase.lastError) || (data.db ? data.db.lastError : null) || (data.migration && data.migration.error) || null);
         const isOffline = Boolean(data.db && data.db.isOfflineMode);
         const host = isClientRole
           ? trustedTarget
@@ -1292,6 +1315,9 @@
         updateUI({
           reachable: true,
           dbConnected,
+          migrationsReady,
+          healthStatus,
+          isInitializing,
           dbState,
           lastError,
           isOfflineMode: isOffline,
@@ -1300,26 +1326,54 @@
           socketAvailable: isClientRole ? null : true
         });
 
-        if (dbConnected) {
-          isRedirecting = true;
+        if (dbConnected && migrationsReady) {
           setIcon('connected');
-          document.getElementById('title').textContent = isClientRole ? 'Connected to QMS Server' : 'Local Database Ready!';
-          document.getElementById('subtitle').textContent = 'Loading Hospital Queue Management System...';
-          document.getElementById('autoRetryText').innerHTML = 'Redirecting to application...';
+          document.getElementById('title').textContent = isClientRole ? 'Connected to QMS Server' : (isStartingMode ? 'HitzQMS Ready' : 'Local Database Ready!');
+          document.getElementById('subtitle').textContent = 'Loading HitzQMS...';
+          document.getElementById('autoRetryText').innerHTML = 'Opening application...';
           if (checkInterval) clearInterval(checkInterval);
-          setTimeout(() => {
-            navigateToTrustedServer(trustedTarget, { allowLoopback });
-          }, 1000);
-        } else if (dbState === 'CONNECTING') {
+          // In starting mode, Electron main.js performs the authoritative setup-vs-login navigation.
+          if (!isStartingMode) {
+            isRedirecting = true;
+            setTimeout(() => {
+              navigateToTrustedServer(trustedTarget, { allowLoopback });
+            }, 1000);
+          }
+        } else if (isStartingMode || isInitializing) {
           setIcon('connecting');
-          document.getElementById('title').textContent = isClientRole ? 'Waiting for Main Server Database...' : 'Connecting to Local Database...';
+          document.getElementById('title').textContent = isClientRole
+            ? 'Waiting for Main Server Database...'
+            : (dbConnected && !migrationsReady ? 'Preparing HitzQMS Database...' : 'Starting HitzQMS Main Server');
+          if (!isClientRole) {
+            document.getElementById('subtitle').textContent = dbConnected && !migrationsReady
+              ? 'Local PostgreSQL is connected. Preparing database schema and startup routines...'
+              : 'Waiting for local PostgreSQL and backend services to finish initializing...';
+          }
         } else {
           setIcon('error');
         }
       } catch (err) {
+        if (isStartingMode) {
+          updateUI({
+            reachable: false,
+            dbConnected: false,
+            migrationsReady: false,
+            isInitializing: true,
+            dbState: 'CONNECTING',
+            lastError: null,
+            host: '127.0.0.1',
+            socketAvailable: null
+          });
+          setIcon('connecting');
+          document.getElementById('title').textContent = 'Starting HitzQMS Main Server';
+          document.getElementById('subtitle').textContent = 'Starting local backend and PostgreSQL services. Please wait...';
+          return;
+        }
         updateUI({
           reachable: false,
           dbConnected: false,
+          migrationsReady: false,
+          isInitializing: false,
           dbState: 'UNKNOWN',
           lastError: isClientRole
             ? ('Cannot reach QMS server at ' + (trustedTarget || '(not set)') + '. Check LAN connectivity and that the Main Server is running.')
@@ -1489,32 +1543,57 @@
     function checkNow() { checkHealth(); }
 
     const isServiceUnavailable = params.get('serviceUnavailable') === '1';
-    const recoveryTaskName = params.get('taskName') || 'HospitalQMS-IBCC-Lahore-Backend';
+    const recoveryTaskName = params.get('taskName') || 'HitzQMS-Backend';
+    const recoveryServiceName = params.get('serviceName') || 'HitzQMS-PostgreSQL';
 
     if (isClientRole) {
       applyClientUiDefaults();
       document.getElementById('hintBox').innerHTML =
-        'This client never asks for PostgreSQL or Supabase credentials. Use Search Network or enter only the Main Server HTTP address and port.';
+        'This client never asks for PostgreSQL or cloud credentials. Use Search Network or enter only the Main Server HTTP address and port.';
+    } else if (isStartingMode) {
+      document.title = 'Starting HitzQMS';
+      setIcon('connecting');
+      document.getElementById('title').textContent = 'Starting HitzQMS Main Server';
+      document.getElementById('subtitle').textContent =
+        'Initializing the local PostgreSQL database and backend services. This usually takes a few seconds.';
+      document.getElementById('serverStatus').textContent = 'Starting...';
+      document.getElementById('serverStatus').className = 'status-value warn';
+      document.getElementById('dbStatus').textContent = 'Initializing...';
+      document.getElementById('dbStatus').className = 'status-value warn';
+      document.getElementById('dbHost').textContent = '127.0.0.1';
+      document.getElementById('dbMode').textContent = 'Local-First';
+      document.getElementById('errorDetail').style.display = 'none';
+      document.getElementById('serverButtons').style.display = 'none';
+      document.getElementById('clientConfigCard').style.display = 'none';
+      document.getElementById('autoRetryText').innerHTML =
+        '<span class="spinner"></span> Waiting for local database and backend readiness...';
     } else if (isServiceUnavailable) {
       document.getElementById('title').textContent = 'Background Backend Service Not Running';
       document.getElementById('subtitle').textContent =
         'The HitzQMS Main Server background service running as NT AUTHORITY\\SYSTEM is currently stopped or unreachable.';
       document.getElementById('serviceRecoveryCard').classList.add('visible');
       document.getElementById('serviceRecoveryCard').style.display = 'block';
+      const svcEl = document.getElementById('recoveryServiceCmd');
+      if (svcEl) svcEl.textContent = `sc query ${recoveryServiceName}`;
       document.getElementById('recoveryTaskCmd').textContent = `schtasks /run /tn "${recoveryTaskName}"`;
       document.getElementById('hintBox').textContent =
-        `Interactive user backend launch is disabled to protect the SYSTEM-owned credential vault. Start ${recoveryTaskName} as Administrator or run HitzQMS_Database_Repair.ps1. Logs: C:\\ProgramData\\HospitalQMS-IBCC-Lahore\\backend-service.log`;
+        `Interactive user backend launch is disabled to protect the SYSTEM-owned credential vault. Start ${recoveryTaskName} as Administrator or re-run HitzQMS Setup (Repair). Logs: C:\\ProgramData\\HitzQMS\\backend-service.log`;
       document.getElementById('clientConfigCard').style.display = 'none';
     } else {
+      const initialErrDetail = params.get('errorDetail');
+      if (initialErrDetail) {
+        document.getElementById('errorDetail').style.display = 'block';
+        document.getElementById('errorText').textContent = initialErrDetail;
+      }
       document.getElementById('hintBox').innerHTML =
-        'Local PostgreSQL is required before the application can run. Offline mode cannot create or repair the local database. Re-run HitzQMS Setup and choose Main Server. Logs: C:\\ProgramData\\HitzQMS\\InstallerLogs and C:\\ProgramData\\HospitalQMS-IBCC-Lahore\\pg-install.log';
+        'Local PostgreSQL is required before the application can run. Offline mode cannot create or repair the local database. Re-run HitzQMS Setup and choose Main Server. Logs: C:\\ProgramData\\HitzQMS\\InstallerLogs and C:\\ProgramData\\HitzQMS\\pg-install.log';
       document.getElementById('clientConfigCard').style.display = 'none';
     }
 
     async function startConnectionMonitor() {
       await initializeTrustedServerOrigin();
       await checkHealth();
-      checkInterval = setInterval(checkHealth, 5000);
+      checkInterval = setInterval(checkHealth, isStartingMode ? 1000 : 5000);
     }
 
     startConnectionMonitor();

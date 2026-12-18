@@ -15,8 +15,25 @@ param(
     [string]$MigrationsDir = "",
     [string]$LogPath = "C:\ProgramData\HitzQMS\pg-install.log",
     [string]$InstallerVersion = "",
-    [switch]$AllowNonAdmin
+    [switch]$AllowNonAdmin,
+    # Fresh Isolated Environment identity (iso-YYYYMMDD-hex). Empty = default installation.
+    # Set: the cluster gets an identity marker the backend verifies on every connection, and
+    # an existing cluster in DataDir is only accepted if it carries this same identity.
+    [string]$InstanceId = "",
+    # Port range for a NEW cluster. Isolated instances use 5450-5499 so they never take the
+    # default installation's 5435-5445 ports.
+    [int]$PortRangeStart = 5435,
+    [int]$PortRangeEnd = 5445
 )
+
+if ($InstanceId -and $InstanceId -cnotmatch '^iso-[0-9]{8}-[0-9a-f]{6,12}$') {
+    Write-Error "Invalid HitzQMS instance id '$InstanceId'."
+    exit 30
+}
+if ($PortRangeStart -lt 1024 -or $PortRangeEnd -gt 65535 -or $PortRangeEnd -lt $PortRangeStart) {
+    Write-Error "Invalid database port range $PortRangeStart..$PortRangeEnd."
+    exit 30
+}
 
 $ErrorActionPreference = "Stop"
 
@@ -39,6 +56,10 @@ if (Test-Path $endpointScript) {
 $portScript = Join-Path $scriptDir "lahore-port.ps1"
 if (Test-Path $portScript) {
     . $portScript
+} else {
+    # Port selection lives there; without it every later stage fails with "term not recognized".
+    Write-Output "FATAL: $portScript is missing. The installer package is incomplete (install-pg.ps1 needs lahore-port.ps1 beside it). Nothing was changed; use a complete installer."
+    exit 11
 }
 
 # Ensure log parent directories exist early for logging
@@ -105,6 +126,7 @@ $script:BackendUser = $BackendUser
 $script:realVersion = $null
 $script:isAdmin = $false
 $script:CurrentStageName = "Pre-Execution Preflight"
+$script:ServiceDisplayName = if ($InstanceId) { "HitzQMS PostgreSQL Service ($InstanceId)" } else { "HitzQMS PostgreSQL Service" }
 $script:CurrentStageCode = 11
 
 function Invoke-NativeCommand {
@@ -127,6 +149,68 @@ function Invoke-NativeCommand {
     }
 }
 
+function Write-QmsTextNoBom([string]$Path, [string]$Content) {
+    # The NSIS dialog reads these files byte-for-byte: a UTF-8 BOM shows up as "(BOM junk characters)".
+    [System.IO.File]::WriteAllText($Path, $Content, (New-Object System.Text.UTF8Encoding $false))
+}
+
+# Returns the cluster's "Database system identifier" (unique per initdb), or $null.
+function Get-QmsClusterSystemId([string]$Dir) {
+    try {
+        $ctl = Join-Path $script:PgBinDir "pg_controldata.exe"
+        if (-not $script:PgBinDir -or -not (Test-Path -LiteralPath $ctl)) { $ctl = Join-Path $PgBinDir "pg_controldata.exe" }
+        if (-not (Test-Path -LiteralPath $ctl) -or -not (Test-Path -LiteralPath (Join-Path $Dir "global\pg_control"))) { return $null }
+        $res = Invoke-NativeCommand { & $ctl -D "$Dir" }
+        foreach ($line in @($res.Output)) {
+            if ([string]$line -match 'Database system identifier:\s+(\d+)') { return $Matches[1] }
+        }
+    } catch {}
+    return $null
+}
+
+# Evidence that THIS ProgramData folder belonged to a real, initialised HitzQMS database.
+# Used when pgdata has no PG_VERSION: a missing cluster with this evidence means the database
+# was deleted, moved or lost - never a reason to create a new empty one silently in its place.
+function Get-QmsPriorDatabaseEvidence([string]$ProgramDataRoot, [string]$DataDirPath) {
+    $evidence = @()
+    if (-not $ProgramDataRoot -or -not (Test-Path -LiteralPath $ProgramDataRoot)) { return $evidence }
+    $ub = Join-Path $ProgramDataRoot "upgrade-backups"
+    if (Test-Path -LiteralPath $ub) {
+        $markers = @(Get-ChildItem -LiteralPath $ub -Directory -ErrorAction SilentlyContinue | Where-Object {
+            Test-Path -LiteralPath (Join-Path $_.FullName "pgdata-marker\PG_VERSION")
+        })
+        if ($markers.Count -gt 0) { $evidence += "pre-upgrade backups of an earlier database: $((@($markers | ForEach-Object { $_.FullName })) -join ', ')" }
+        $dumps = @(Get-ChildItem -LiteralPath $ub -Recurse -File -Filter "*.sql" -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 })
+        if ($dumps.Count -gt 0) { $evidence += "database dumps: $((@($dumps | ForEach-Object { $_.FullName })) -join ', ')" }
+    }
+    $credFile = Join-Path $ProgramDataRoot "credentials.json"
+    if (Test-Path -LiteralPath $credFile) {
+        try {
+            $c = Get-Content -LiteralPath $credFile -Raw | ConvertFrom-Json
+            if ($c.status -eq 'active' -or $c.clusterSystemIdentifier) {
+                $evidence += "credentials.json belongs to an initialised database (cluster id $($c.clusterSystemIdentifier))"
+            }
+        } catch {}
+    }
+    $rtFile = Join-Path $ProgramDataRoot "qms-runtime.json"
+    if (Test-Path -LiteralPath $rtFile) {
+        try {
+            $r = Get-Content -LiteralPath $rtFile -Raw | ConvertFrom-Json
+            $n = 0
+            if ($null -ne $r.highestAppliedMigrationNumber) { [void][int]::TryParse([string]$r.highestAppliedMigrationNumber, [ref]$n) }
+            if ($n -gt 0) { $evidence += "qms-runtime.json records database migrations up to #$n" }
+            if ($r.setupCompleted -eq $true) { $evidence += "qms-runtime.json records a completed first-time setup" }
+        } catch {}
+    }
+    $binding = Join-Path $ProgramDataRoot "vault\cluster-binding.json"
+    if (Test-Path -LiteralPath $binding) { $evidence += "vault\cluster-binding.json ties the vault to an earlier database" }
+    else {
+        $secrets = @(Get-ChildItem -LiteralPath (Join-Path $ProgramDataRoot "vault") -Filter "*.dpapi" -File -ErrorAction SilentlyContinue)
+        if ($secrets.Count -gt 0) { $evidence += "the vault holds secrets created by a backend that ran against an earlier database ($((@($secrets | ForEach-Object { $_.Name })) -join ', '))" }
+    }
+    return ,$evidence
+}
+
 function Record-StageFailure([string]$StageName, [int]$StageCode, [System.Exception]$Exception, $InvocationInfo, [string]$StackTrace) {
     $errLoc = if ($InvocationInfo) { "$($InvocationInfo.ScriptName):$($InvocationInfo.ScriptLineNumber)" } else { "Unknown" }
     Log-Message "FATAL ERROR in ${StageName}: $($Exception.Message)" -IsError
@@ -137,14 +221,14 @@ function Record-StageFailure([string]$StageName, [int]$StageCode, [System.Except
     try {
         $diagDir = Split-Path -Parent $RuntimeConfigPath
         if (-not (Test-Path $diagDir)) { New-Item -ItemType Directory -Force -Path $diagDir | Out-Null }
-        Set-Content -Path (Join-Path $diagDir "last-install-stage.txt") -Value $StageName -Force
-        @{
+        Write-QmsTextNoBom -Path (Join-Path $diagDir "last-install-stage.txt") -Content $StageName
+        Write-QmsTextNoBom -Path (Join-Path $diagDir "last-install-error.json") -Content (@{
             stage     = $StageName
             exitCode  = $StageCode
             error     = $Exception.Message
             logPath   = $LogPath
             timestamp = (Get-Date).ToString("o")
-        } | ConvertTo-Json -Compress | Set-Content -Path (Join-Path $diagDir "last-install-error.json") -Force
+        } | ConvertTo-Json -Compress)
     }
     catch {}
 }
@@ -494,8 +578,21 @@ Invoke-ScriptStage -StageName "Stage 2: Detect Existing QMS Installation Safely"
             }
         }
     }
-    elseif ($existingConfiguredPort) {
-        Log-Message "Ignoring saved database port $existingConfiguredPort because $DataDir has no PG_VERSION. A new HitzQMS cluster will be created and will not attach to another PostgreSQL."
+    else {
+        # No PG_VERSION. Before anything creates a new cluster, make sure this folder never held a
+        # real database (deleted/moved pgdata, restored-but-not-yet-copied backup, ...).
+        $priorEvidence = Get-QmsPriorDatabaseEvidence -ProgramDataRoot (Split-Path -Parent $CredentialsPath) -DataDirPath $DataDir
+        if ($priorEvidence.Count -gt 0) {
+            $err = "EXISTING_DATABASE_MISSING: '$DataDir' has no PG_VERSION, but this installation previously had a HitzQMS database: $($priorEvidence -join '; '). " +
+                "Setup stopped and did NOT create a new empty database in its place. " +
+                "To recover: restore the database folder (from the Recycle Bin, a copy, or with installer\postgresql\restore-verified-backup.ps1 and a backup listed above) and run Setup again. " +
+                "Only if you are certain the old data is not needed: move '$(Split-Path -Parent $CredentialsPath)' to another location, then run Setup again for a new empty database. Log: $LogPath"
+            Log-Message $err -IsError
+            throw $err
+        }
+        if ($existingConfiguredPort) {
+            Log-Message "Ignoring saved database port $existingConfiguredPort because $DataDir has no PG_VERSION and no earlier database is recorded for this folder. A new HitzQMS cluster will be created and will not attach to another PostgreSQL."
+        }
         $script:existingConfiguredPort = $null
         $script:isExistingCluster = $false
     }
@@ -714,10 +811,10 @@ Invoke-ScriptStage -StageName "Stage 3: Port Selection & Clean Handover" -StageC
     # Stop only this installation's restart helpers before choosing a port.
     Stop-QmsRestartMechanismsAndOwners
 
-    $preferredPort = if ($Port -gt 0) { [int]$Port } else { 5435 }
+    $preferredPort = if ($Port -gt 0) { [int]$Port } else { $PortRangeStart }
     $savedPort = if ($existingConfiguredPort) { [int]$existingConfiguredPort } else { 0 }
     try {
-        $script:SelectedPort = Resolve-QmsDatabasePortSelection -PreferredPort $preferredPort -SavedPort $savedPort -HasCluster ([bool]$isExistingCluster) -LogPath $LogPath -GetState { param($p) Get-LahorePortState -testPort $p }
+        $script:SelectedPort = Resolve-QmsDatabasePortSelection -PreferredPort $preferredPort -SavedPort $savedPort -HasCluster ([bool]$isExistingCluster) -RangeStart $PortRangeStart -RangeEnd $PortRangeEnd -LogPath $LogPath -GetState { param($p) Get-LahorePortState -testPort $p }
     }
     catch {
         Log-Message $_.Exception.Message -IsError
@@ -736,17 +833,28 @@ Invoke-ScriptStage -StageName "Stage 4: Database Credentials Resolution" -StageC
     }
 
     $script:appPassword = $null
-    if (Test-Path $CredentialsPath) {
+    $script:existingClusterSystemId = $null
+    if ($isExistingCluster -and (Test-Path $CredentialsPath)) {
         try {
             $existingCreds = Get-Content $CredentialsPath -Raw | ConvertFrom-Json
             if ($existingCreds -and $existingCreds.password) {
                 $script:appPassword = $existingCreds.password
-                Log-Message "Preserving existing database credentials from $CredentialsPath (upgrade/repair mode)."
+                $script:existingClusterSystemId = [string]$existingCreds.clusterSystemIdentifier
+                Log-Message "Preserving existing database credentials from $CredentialsPath (existing cluster in $DataDir)."
             }
         }
         catch {
             Log-Message "Could not parse existing credentials file: $_" -IsWarning
         }
+    }
+    elseif (Test-Path $CredentialsPath) {
+        # A credentials.json without a cluster was left by an earlier FAILED run (Stage 2 already
+        # refused to continue if it belonged to a real database). v2.0.2 "preserved" such files and
+        # paired them with a brand-new cluster. Keep the file for reference, never reuse it.
+        $orphanName = "credentials.json.orphaned-{0}" -f (Get-Date -Format "yyyyMMdd-HHmmss")
+        $orphanPath = Join-Path (Split-Path -Parent $CredentialsPath) $orphanName
+        Move-Item -LiteralPath $CredentialsPath -Destination $orphanPath -Force
+        Log-Message "credentials.json existed without a database (left by an earlier failed run). Moved it to $orphanPath; new credentials will be generated for the new cluster."
     }
 
     # If an existing cluster was detected, credentials MUST be preserved and valid
@@ -769,6 +877,8 @@ Invoke-ScriptStage -StageName "Stage 4: Database Credentials Resolution" -StageC
 
     # Persist the password before initdb/service start so an interrupted run can resume
     # without generating a second password or touching another cluster.
+    # status: 'pending-initdb' until the cluster is created AND verified (Stage 12 sets 'active' and
+    # the cluster's system identifier). A later run treats a pending file as a leftover, not a database.
     $earlyCreds = [ordered]@{
         host        = "127.0.0.1"
         port        = [int]$SelectedPort
@@ -777,7 +887,9 @@ Invoke-ScriptStage -StageName "Stage 4: Database Credentials Resolution" -StageC
         password    = $appPassword
         serviceName = $ServiceName
         installedAt = (Get-Date).ToString("o")
+        status      = $(if ($isExistingCluster) { 'active' } else { 'pending-initdb' })
     }
+    if ($isExistingCluster -and $existingClusterSystemId) { $earlyCreds['clusterSystemIdentifier'] = $existingClusterSystemId }
     if (-not (Get-Command Write-QmsUtf8NoBom -ErrorAction SilentlyContinue)) {
         function Write-QmsUtf8NoBom([string]$Path, [string]$Content) {
             $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -818,6 +930,32 @@ Invoke-ScriptStage -StageName "Stage 5: Cluster Initialization" -StageCode 15 -A
             New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
         }
 
+        # initdb.exe and postgres.exe drop Administrator rights (restricted token) before touching
+        # the data directory, so the installing account itself needs access to the NEW, empty
+        # pgdata folder. Default installs get this through inherited ProgramData permissions; a
+        # Fresh Isolated Environment lives under the locked-down HitzQMS-Instances root and does not.
+        # This applies to EVERY path that creates a cluster (fresh, isolated, repair of an empty
+        # folder): ProgramData\HitzQMS is created with inheritance removed (Users: read only), so
+        # without this grant initdb fails with "could not create directory ... File exists" or
+        # "could not change permissions of directory ...: Permission denied" (v2.0.1/v2.0.2 logs).
+        # The grant is revoked again in Stage 12 once the service account owns the cluster.
+        $installerSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $grant = Invoke-NativeCommand { & icacls.exe "$DataDir" /grant "*${installerSid}:(OI)(CI)F" /C /Q }
+        $granted = $false
+        try {
+            $granted = [bool](@((Get-Acl -LiteralPath $DataDir).Access) | Where-Object {
+                $_.AccessControlType -eq 'Allow' -and $_.FileSystemRights.ToString() -match 'FullControl' -and
+                (($_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier])).Value -eq $installerSid)
+            })
+        } catch {}
+        if ($grant.ExitCode -ne 0 -or -not $granted) {
+            $err = "INITDB_ACCESS_NOT_GRANTED: could not give the installing account ($installerSid) access to '$DataDir' before initdb (icacls exit $($grant.ExitCode): $(($grant.Output | Out-String).Trim())). initdb runs with a restricted token and would fail with 'Permission denied'. Check that no other program (antivirus, Controlled Folder Access) is locking '$DataDir', then run Setup again. Nothing was created. Log: $LogPath"
+            Log-Message $err -IsError
+            throw $err
+        }
+        $script:TemporaryInstallerSid = $installerSid
+        Log-Message "Granted the installing account access to the new data directory for initdb ($installerSid); it is removed again after the service account takes over."
+
         if (-not (Test-Path $initDbExe)) {
             $err = "Cannot initialize a new cluster: initdb.exe is missing from '$PgBinDir'. Restore a complete installer/postgresql/pgsql tree (bin+lib+share) and retry."
             Log-Message $err -IsError
@@ -850,7 +988,29 @@ Invoke-ScriptStage -StageName "Stage 5: Cluster Initialization" -StageCode 15 -A
             $proc.WaitForExit()
 
             if ($proc.ExitCode -ne 0) {
-                $fatal = "initdb.exe failed with exit code $($proc.ExitCode). Error: $(Redact-Secrets $err) | Output: $(Redact-Secrets $out)"
+                # The folder was empty or absent before this run (checked above), so whatever initdb
+                # left is ours: label it instead of leaving a half-made cluster that blocks the next run.
+                $leftover = "nothing was left behind"
+                try {
+                    $left = @(Get-ChildItem -LiteralPath $DataDir -Force -ErrorAction SilentlyContinue)
+                    if ($left.Count -eq 0) {
+                        Remove-Item -LiteralPath $DataDir -Force -ErrorAction Stop
+                        $leftover = "the empty data folder created by this run was removed"
+                    } else {
+                        $failedName = "pgdata.failed-initdb-{0}" -f (Get-Date -Format "yyyyMMdd-HHmmss")
+                        Rename-Item -LiteralPath $DataDir -NewName $failedName -ErrorAction Stop
+                        $leftover = "the partial cluster created by this run was renamed to $failedName (it never held data and can be deleted)"
+                    }
+                } catch { $leftover = "could not tidy '$DataDir': $($_.Exception.Message)" }
+                if ((Test-Path -LiteralPath $CredentialsPath)) {
+                    try {
+                        $pc = Get-Content -LiteralPath $CredentialsPath -Raw | ConvertFrom-Json
+                        if ($pc.status -eq 'pending-initdb') {
+                            Move-Item -LiteralPath $CredentialsPath -Destination ("{0}.failed-initdb-{1}" -f $CredentialsPath, (Get-Date -Format "yyyyMMdd-HHmmss")) -Force
+                        }
+                    } catch {}
+                }
+                $fatal = "initdb.exe failed with exit code $($proc.ExitCode). Error: $(Redact-Secrets $err) | Output: $(Redact-Secrets $out) | Cleanup: $leftover. No existing data was involved. Log: $LogPath"
                 Log-Message $fatal -IsError
                 throw $fatal
             }
@@ -1059,7 +1219,7 @@ Invoke-ScriptStage -StageName "Stage 7: Windows Service Registration" -StageCode
             if ($regCode -ne 0 -and -not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) {
                 Log-Message "pg_ctl register returned code $regCode. Trying sc.exe create..." -IsWarning
                 $binPathStr = "`"$servicePgCtl`" runservice -N `"$ServiceName`" -D `"$DataDir`" -w -o `"-p $SelectedPort`""
-                $scRes = Invoke-NativeCommand { & sc.exe create $ServiceName binPath= $binPathStr start= auto DisplayName= "HitzQMS PostgreSQL Service" }
+                $scRes = Invoke-NativeCommand { & sc.exe create $ServiceName binPath= $binPathStr start= auto DisplayName= $script:ServiceDisplayName }
                 $scOut = $scRes.Output
                 $scCode = $scRes.ExitCode
                 Log-Message "sc.exe create output: $(Redact-Secrets ($scOut | Out-String))"
@@ -1074,7 +1234,7 @@ Invoke-ScriptStage -StageName "Stage 7: Windows Service Registration" -StageCode
         }
 
         # Enforce Automatic startup (never leave Disabled/Manual) and Failure Recovery (auto-restart)
-        $cfgRes = Invoke-NativeCommand { & sc.exe config $ServiceName start= auto DisplayName= "HitzQMS PostgreSQL Service" }
+        $cfgRes = Invoke-NativeCommand { & sc.exe config $ServiceName start= auto DisplayName= $script:ServiceDisplayName }
         if ($cfgRes.ExitCode -ne 0) {
             $fatal = "Failed to configure service '$ServiceName' for Automatic startup (sc.exe config exit=$($cfgRes.ExitCode)): $(Redact-Secrets ($cfgRes.Output | Out-String))"
             Log-Message $fatal -IsError
@@ -1285,6 +1445,15 @@ Invoke-ScriptStage -StageName "Stage 8: Server Readiness & Connection Verificati
 # 9. Save Authoritative Runtime & Credential Configurations
 # -----------------------------------------------------------------------------
 Invoke-ScriptStage -StageName "Stage 9: Runtime Configuration & Credentials" -StageCode 19 -Action {
+    # Bind credentials.json to THIS cluster (system identifier changes with every initdb). A
+    # credentials file recorded for another cluster means the data folder was swapped or restored
+    # without its credentials: stop instead of letting the app open the wrong database.
+    $script:clusterSystemId = Get-QmsClusterSystemId -Dir $DataDir
+    if ($existingClusterSystemId -and $clusterSystemId -and ($existingClusterSystemId -ne $clusterSystemId)) {
+        $err = "CREDENTIALS_CLUSTER_MISMATCH: $CredentialsPath was written for database cluster $existingClusterSystemId, but '$DataDir' is cluster $clusterSystemId. The data folder was replaced or restored without its matching credentials. Nothing was changed. Restore the credentials.json that belongs to this data folder (upgrade-backups\*\credentials.json), or restore the matching data folder, then run Setup again. Log: $LogPath"
+        Log-Message $err -IsError
+        throw $err
+    }
     $credsObj = [ordered]@{
         host        = "127.0.0.1"
         port        = $SelectedPort
@@ -1293,7 +1462,9 @@ Invoke-ScriptStage -StageName "Stage 9: Runtime Configuration & Credentials" -St
         password    = $appPassword
         serviceName = $ServiceName
         installedAt = (Get-Date).ToString("o")
+        status      = "active"
     }
+    if ($clusterSystemId) { $credsObj['clusterSystemIdentifier'] = $clusterSystemId }
     $credsJson = $credsObj | ConvertTo-Json -Depth 4
 
     try {
@@ -1482,6 +1653,100 @@ Invoke-ScriptStage -StageName "Stage 10: Database Schema Migrations" -StageCode 
                 $_.Name -notmatch '^rollback_' -and $_.Name -notmatch '_rollback' -and $_.Name -notmatch 'preflight'
             } | Sort-Object Name
 
+            # -----------------------------------------------------------------
+            # Schema-aware downgrade & checksum compatibility preflight
+            # Refuses to proceed if the database contains migrations newer than
+            # or unknown to this installer build, or if applied checksums drifted.
+            # -----------------------------------------------------------------
+            $supportedFilesMap = @{}
+            $maxSupportedMigrationNum = 0
+            $maxSupportedMigrationFile = ""
+            foreach ($sf in $sqlFiles) {
+                $supportedFilesMap[$sf.Name] = $sf.FullName
+                if ($sf.Name -match '^(\d+)_') {
+                    $n = [int]$Matches[1]
+                    if ($n -gt $maxSupportedMigrationNum -or ($n -eq $maxSupportedMigrationNum -and $sf.Name -gt $maxSupportedMigrationFile)) {
+                        $maxSupportedMigrationNum = $n
+                        $maxSupportedMigrationFile = $sf.Name
+                    }
+                }
+            }
+
+            $compatibleLegacyChecksums = @{
+                # Earlier v1 1.0.x revision of the seed migration (seed rows only; see backend/db/migrator.js).
+                '005_seed_data.sql' = @('77441aa37fd0bd1146aecf5142cc4f76')
+                '054_sync_outbox_aggregate_sequence.sql' = @(
+                    '678c56f344b927c03d58c07b5830a954',
+                    '152aca3498306f483fe1b56854eb47bb'
+                )
+            }
+
+            $appliedListRes = Invoke-NativeCommand { & $psqlExe -q -t -A -h 127.0.0.1 -p $SelectedPort -U qms_app -d hospital_qms -c "SET client_min_messages = WARNING; SELECT filename || '|' || COALESCE(checksum, '') FROM schema_migrations ORDER BY filename;" }
+            if ($appliedListRes.ExitCode -ne 0) {
+                $fatal = "Failed to inspect applied schema_migrations before upgrade (exit code $($appliedListRes.ExitCode)): $(Redact-Secrets ($appliedListRes.Output | Out-String))"
+                Log-Message $fatal -IsError
+                throw $fatal
+            }
+
+            $unknownApplied = @()
+            $checksumMismatches = @()
+            $dbHighestNum = 0
+            $dbHighestFile = ""
+            foreach ($rawLine in @($appliedListRes.Output)) {
+                $trimmedLine = ([string]$rawLine).Trim()
+                if (-not $trimmedLine -or $trimmedLine -notmatch '\|') { continue }
+                $parts = $trimmedLine.Split('|', 2)
+                $appFile = $parts[0].Trim()
+                $appHash = $parts[1].Trim().ToLowerInvariant()
+                if (-not $appFile) { continue }
+
+                $appNum = 0
+                if ($appFile -match '^(\d+)_') { $appNum = [int]$Matches[1] }
+                if ($appNum -gt $dbHighestNum -or ($appNum -eq $dbHighestNum -and $appFile -gt $dbHighestFile)) {
+                    $dbHighestNum = $appNum
+                    $dbHighestFile = $appFile
+                }
+
+                if (-not $supportedFilesMap.ContainsKey($appFile) -or ($maxSupportedMigrationNum -gt 0 -and $appNum -gt $maxSupportedMigrationNum)) {
+                    $unknownApplied += $appFile
+                    continue
+                }
+
+                if ($appHash) {
+                    $diskFullPath = $supportedFilesMap[$appFile]
+                    $diskContent = [System.IO.File]::ReadAllText($diskFullPath, [System.Text.Encoding]::UTF8)
+                    $lfContent = $diskContent -replace "`r`n", "`n"
+                    $crlfContent = $lfContent -replace "`n", "`r`n"
+                    $md5Alg = [System.Security.Cryptography.MD5]::Create()
+                    try {
+                        $hRaw = ([System.BitConverter]::ToString($md5Alg.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($diskContent)))).Replace('-', '').ToLowerInvariant()
+                        $hLf = ([System.BitConverter]::ToString($md5Alg.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($lfContent)))).Replace('-', '').ToLowerInvariant()
+                        $hCrlf = ([System.BitConverter]::ToString($md5Alg.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($crlfContent)))).Replace('-', '').ToLowerInvariant()
+                    } finally {
+                        $md5Alg.Dispose()
+                    }
+                    $acceptedHashes = @($hRaw, $hLf, $hCrlf)
+                    if ($compatibleLegacyChecksums.ContainsKey($appFile)) {
+                        $acceptedHashes += $compatibleLegacyChecksums[$appFile]
+                    }
+                    if ($acceptedHashes -notcontains $appHash) {
+                        $checksumMismatches += "$appFile (db=$appHash, disk=$hRaw)"
+                    }
+                }
+            }
+
+            if ($unknownApplied.Count -gt 0) {
+                $fatal = "SCHEMA_DOWNGRADE_BLOCKED: Local database contains newer/unsupported migration(s) ($($unknownApplied -join ', '); highest applied: #$dbHighestNum $dbHighestFile) beyond this installer's highest supported migration (#$maxSupportedMigrationNum $maxSupportedMigrationFile). Refusing downgrade; existing data was NOT modified."
+                Log-Message $fatal -IsError
+                throw $fatal
+            }
+
+            if ($checksumMismatches.Count -gt 0) {
+                $fatal = "MIGRATION_CHECKSUM_MISMATCH: Applied migration checksum drift detected ($($checksumMismatches -join '; ')). Refusing upgrade; existing data was NOT modified."
+                Log-Message $fatal -IsError
+                throw $fatal
+            }
+
             foreach ($sqlFile in $sqlFiles) {
                 $migFileName = $sqlFile.Name
                 $chkQuery = "SET client_min_messages = WARNING; SELECT COUNT(*) FROM schema_migrations WHERE filename = '$migFileName';"
@@ -1554,6 +1819,22 @@ Invoke-ScriptStage -StageName "Stage 10: Database Schema Migrations" -StageCode 
                 $fatal = "Migration check failed: $appliedCount of $expect migrations are recorded. Installation is not successful. The data directory was not deleted. Log: $LogPath"
                 Log-Message $fatal -IsError
                 throw $fatal
+            }
+
+            # Persist authoritative highest applied migration marker into qms-runtime.json so pre-copy
+            # installer and updater downgrade checks remain schema-aware even if PostgreSQL is stopped.
+            if ($RuntimeConfigPath -and (Test-Path -LiteralPath $RuntimeConfigPath) -and $maxSupportedMigrationNum -gt 0) {
+                try {
+                    $rtData = Get-Content -LiteralPath $RuntimeConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                    $rtData | Add-Member -NotePropertyName highestAppliedMigration -NotePropertyValue $maxSupportedMigrationFile -Force
+                    $rtData | Add-Member -NotePropertyName highestAppliedMigrationNumber -NotePropertyValue $maxSupportedMigrationNum -Force
+                    $rtData | Add-Member -NotePropertyName schemaUpdatedAt -NotePropertyValue ((Get-Date).ToUniversalTime().ToString('o')) -Force
+                    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+                    [System.IO.File]::WriteAllText($RuntimeConfigPath, ($rtData | ConvertTo-Json -Depth 8), $utf8NoBom)
+                    Log-Message "Updated qms-runtime.json schema marker: highestAppliedMigration=#$maxSupportedMigrationNum ($maxSupportedMigrationFile)"
+                } catch {
+                    Log-Message "Warning: failed to persist schema migration marker to qms-runtime.json: $($_.Exception.Message)" -IsWarning
+                }
             }
 
             # Reconcile and verify M2.3-H2 security-owner privilege model cleanly as postgres
@@ -1700,6 +1981,103 @@ END $$;
         $fatal = "Migrations directory was not found. Installation cannot be declared successful. The data directory was not deleted. Log: $LogPath"
         Log-Message $fatal -IsError
         throw $fatal
+    }
+}
+
+# -----------------------------------------------------------------------------
+# 11. Installation Identity Marker (Fresh Isolated Environment only)
+# -----------------------------------------------------------------------------
+if ($InstanceId) {
+    Invoke-ScriptStage -StageName "Stage 11: Installation Identity Marker" -StageCode 21 -Action {
+        $env:PGPASSWORD = $appPassword
+        try {
+            $dataDirSql = ([System.IO.Path]::GetFullPath($DataDir)).Replace("'", "''")
+            $identitySql = @"
+SET client_min_messages = WARNING;
+CREATE TABLE IF NOT EXISTS public.qms_installation_identity (
+  instance_id    text PRIMARY KEY,
+  data_directory text NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO public.qms_installation_identity (instance_id, data_directory)
+SELECT '$InstanceId', '$dataDirSql'
+WHERE NOT EXISTS (SELECT 1 FROM public.qms_installation_identity);
+"@
+            $identityFile = [System.IO.Path]::GetTempFileName()
+            try {
+                Write-QmsUtf8NoBom -Path $identityFile -Content $identitySql
+                $idRes = Invoke-NativeCommand { & $psqlExe -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p $SelectedPort -U qms_app -d hospital_qms -f $identityFile }
+            }
+            finally {
+                Remove-Item -Force $identityFile -ErrorAction SilentlyContinue
+            }
+            if ($idRes.ExitCode -ne 0) {
+                throw "Could not write the installation identity marker: $(Redact-Secrets ($idRes.Output | Out-String))"
+            }
+            $chk = Invoke-NativeCommand { & $psqlExe -q -t -A -h 127.0.0.1 -p $SelectedPort -U qms_app -d hospital_qms -c "SELECT string_agg(instance_id, ',' ORDER BY instance_id) FROM public.qms_installation_identity;" }
+            $ids = (($chk.Output | Out-String).Trim())
+            if ($chk.ExitCode -ne 0 -or $ids -cne $InstanceId) {
+                throw "Database on port $SelectedPort reports identity '$ids', expected '$InstanceId'. Refusing to continue: this is not the database created for this installation. Nothing was deleted."
+            }
+            Log-Message "Installation identity marker verified: $InstanceId (data directory $DataDir, port $SelectedPort)."
+        }
+        finally {
+            Remove-Item env:PGPASSWORD -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+# -----------------------------------------------------------------------------
+# 12. Consistency verification + final least-privilege ACL
+#     credentials.json, qms-runtime.json, postgresql.conf, the vault binding and the running
+#     cluster must all describe the SAME database, or the app opens with "database/server error".
+# -----------------------------------------------------------------------------
+Invoke-ScriptStage -StageName "Stage 12: Configuration consistency and final permissions" -StageCode 22 -Action {
+    $problems = @()
+    $c = $null; $r = $null
+    try { $c = Get-Content -LiteralPath $CredentialsPath -Raw | ConvertFrom-Json } catch { $problems += "credentials.json unreadable: $($_.Exception.Message)" }
+    try { $r = Get-Content -LiteralPath $RuntimeConfigPath -Raw | ConvertFrom-Json } catch { $problems += "qms-runtime.json unreadable: $($_.Exception.Message)" }
+    if ($c) {
+        if ([int]$c.port -ne [int]$SelectedPort) { $problems += "credentials.json port $($c.port) <> cluster port $SelectedPort" }
+        if ($c.status -ne 'active') { $problems += "credentials.json status is '$($c.status)', expected 'active'" }
+        if ($clusterSystemId -and [string]$c.clusterSystemIdentifier -ne $clusterSystemId) { $problems += "credentials.json cluster id '$($c.clusterSystemIdentifier)' <> actual '$clusterSystemId'" }
+    }
+    if ($r -and $null -ne $r.databasePort -and [int]$r.databasePort -ne [int]$SelectedPort) { $problems += "qms-runtime.json databasePort $($r.databasePort) <> cluster port $SelectedPort" }
+    $confPath = Join-Path $DataDir "postgresql.conf"
+    if (Test-Path -LiteralPath $confPath) {
+        $portLines = @([regex]::Matches((Get-Content -LiteralPath $confPath -Raw), '(?m)^\s*port\s*=\s*(\d+)') | ForEach-Object { [int]$_.Groups[1].Value })
+        if ($portLines.Count -gt 0 -and $portLines[-1] -ne [int]$SelectedPort) { $problems += "postgresql.conf port $($portLines[-1]) <> $SelectedPort" }
+    }
+    # Vault: DPAPI secrets (JWT keys, branch identity, supervisor-override key) belong to one database.
+    $vaultDir = Join-Path (Split-Path -Parent $CredentialsPath) "vault"
+    $bindingPath = Join-Path $vaultDir "cluster-binding.json"
+    if ($clusterSystemId -and (Test-Path -LiteralPath $bindingPath)) {
+        try {
+            $b = Get-Content -LiteralPath $bindingPath -Raw | ConvertFrom-Json
+            if ([string]$b.clusterSystemIdentifier -and [string]$b.clusterSystemIdentifier -ne $clusterSystemId) {
+                $problems += "vault belongs to database cluster $($b.clusterSystemIdentifier), not to $clusterSystemId (restore the matching data folder, or move '$vaultDir' aside if that database is gone)"
+            }
+        } catch { $problems += "vault\cluster-binding.json unreadable: $($_.Exception.Message)" }
+    }
+    if ($problems.Count -gt 0) {
+        throw "CONFIGURATION_INCONSISTENT: the database configuration does not match the running cluster ($DataDir, port $SelectedPort): $($problems -join '; '). Setup stopped before starting the application so it cannot open the wrong database. No data was deleted. Log: $LogPath"
+    }
+    if ($clusterSystemId -and (Test-Path -LiteralPath $vaultDir)) {
+        try {
+            Write-QmsTextNoBom -Path $bindingPath -Content (([ordered]@{ clusterSystemIdentifier = $clusterSystemId; dataDirectory = $DataDir; boundAt = (Get-Date).ToString("o") }) | ConvertTo-Json)
+        } catch { Log-Message "Could not write vault binding: $($_.Exception.Message)" -IsWarning }
+    }
+    Log-Message "Verified: credentials.json, qms-runtime.json and postgresql.conf all describe cluster $clusterSystemId on port $SelectedPort."
+
+    # Least privilege: the installing account needed access only for initdb. The service account
+    # (LocalSystem) owns the cluster from here on. Non-admin sandbox runs keep it (no service there).
+    if ($TemporaryInstallerSid -and $isAdmin) {
+        $rev = Invoke-NativeCommand { & icacls.exe "$DataDir" /remove:g "*$TemporaryInstallerSid" /T /C /Q }
+        if ($rev.ExitCode -eq 0) {
+            Log-Message "Removed the temporary initdb grant for $TemporaryInstallerSid from $DataDir (SYSTEM and Administrators keep access)."
+        } else {
+            Log-Message "Could not remove the temporary initdb grant for $TemporaryInstallerSid (icacls exit $($rev.ExitCode)); the account keeps access to $DataDir." -IsWarning
+        }
     }
 }
 

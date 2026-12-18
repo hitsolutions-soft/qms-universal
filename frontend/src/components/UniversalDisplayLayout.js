@@ -12,6 +12,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { silenceAdvertisementVideo } from '../utils/silenceAdvertisementVideo';
+import { useTranslation } from '../utils/i18n';
 import '../styles/UniversalDisplay.css';
 
 const UniversalDisplayLayout = ({
@@ -45,13 +46,14 @@ const UniversalDisplayLayout = ({
 
   // Settings — organization identity from real configuration only (no demo titles)
   const settings = displayConfig?.settings || {};
+  const { t, dir } = useTranslation(settings.language || null);
   // Prefer explicit displayTitle; otherwise keep Branch org name passed from WaitingArea
   const hospitalName =
     settings.displayTitle
     || organizationName
     || displayConfig?.name
-    || 'Queue Management System';
-  const subtitle = settings.subtitle || 'QUEUE MANAGEMENT SYSTEM';
+    || t('app.title');
+  const subtitle = settings.subtitle || t('app.title').toUpperCase();
 
   // Keep the full organization title on one line by shrinking font size to fit (never truncate/wrap).
   const fitHospitalTitleToWidth = useCallback(() => {
@@ -132,7 +134,15 @@ const UniversalDisplayLayout = ({
   }, [settings.videoUrl, settings.mediaId, settings.mediaVersion]);
 
   useEffect(()=>{setVideoError(false);},[videoSourceUrl]);
-  useEffect(()=>{const v=videoRef.current;if(v)qmsWatchAdvertisement(v,setVideoError);return()=>qmsStopAdvertisement(v);},[videoSourceUrl,videoError===true]);
+  // Automatically recover from a prior video stream failure when live socket connectivity returns
+  const prevSocketLiveRef = useRef(socketLive);
+  useEffect(() => {
+    if (!prevSocketLiveRef.current && socketLive && videoError === true && videoSourceUrl) {
+      setVideoError(false);
+    }
+    prevSocketLiveRef.current = socketLive;
+  }, [socketLive, videoError, videoSourceUrl]);
+  useEffect(()=>{const v=videoRef.current;if(v)qmsWatchAdvertisement(v,setVideoError);return()=>qmsStopAdvertisement(v,true);},[videoSourceUrl,videoError===true]);
   useLayoutEffect(() => {
     silenceAdvertisementVideo(videoRef.current);
   }, [videoSourceUrl, isAnnouncing]);
@@ -255,7 +265,7 @@ const UniversalDisplayLayout = ({
   });
 
   return (
-    <div className="universal-display-root" data-qms-appearance={colorTheme || undefined}>
+    <div className="universal-display-root" dir={dir} data-qms-appearance={colorTheme || undefined}>
       {/* LEFT ~75%: advertisement video */}
       <div className="universal-video-section">
         <div className="universal-video-top-bar">
@@ -314,6 +324,13 @@ const UniversalDisplayLayout = ({
               silenceAdvertisementVideo(e.target);
               try { e.target.loop = true; } catch (_) {}
             }}
+            onCanPlay={(e) => {
+              silenceAdvertisementVideo(e.target);
+              if (e.target.paused && !e.target.ended) {
+                const p = e.target.play();
+                if (p && typeof p.catch === 'function') p.catch(() => {});
+              }
+            }}
             onPlay={(e) => {
               silenceAdvertisementVideo(e.target);
               try { e.target.loop = true; } catch (_) {}
@@ -353,12 +370,12 @@ const UniversalDisplayLayout = ({
               role="status"
             >
               <span className="universal-live-dot"></span>
-              <span>{socketLive ? 'LIVE QUEUE' : 'OFFLINE'}</span>
+              <span>{socketLive ? t('app.live') : t('app.offline')}</span>
             </div>
             <span className="universal-header-clock" aria-live="polite">{clockLabel}</span>
           </div>
           <div className="universal-panel-title-wrap">
-            <h3 className="universal-panel-title">NOW SERVING</h3>
+            <h3 className="universal-panel-title">{t('display.nowServing')}</h3>
             {totalPages > 1 && (
               <span className="universal-pagination-indicator">
                 {currentPage + 1}/{totalPages}
@@ -371,13 +388,19 @@ const UniversalDisplayLayout = ({
           <div
             className="universal-audio-banner"
             onClick={handleEnableAudio}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleEnableAudio && handleEnableAudio();
+              }
+            }}
             role="button"
             tabIndex={0}
-            title="Click to enable sound"
-            aria-label="Enable sound"
+            title={t('display.enableAudio')}
+            aria-label={t('display.enableAudio')}
           >
             <VolumeX size={15} />
-            <span>Enable sound</span>
+            <span>{t('display.enableAudio')}</span>
           </div>
         )}
 
@@ -395,7 +418,7 @@ const UniversalDisplayLayout = ({
                       {item.departmentName}
                     </span>
                     <span className="universal-card-counter-badge">
-                      COUNTER {item.counterNumber}
+                      {t('display.counter')} {item.counterNumber}
                     </span>
                   </div>
 
@@ -406,7 +429,7 @@ const UniversalDisplayLayout = ({
                   {isHighlighted && (
                     <div className="universal-card-footer-alert">
                       <Volume2 size={12} />
-                      <span>Proceed to Counter {item.counterNumber}</span>
+                      <span>{t('display.proceedTo')} {t('display.counter')} {item.counterNumber}</span>
                     </div>
                   )}
                 </div>
@@ -417,19 +440,19 @@ const UniversalDisplayLayout = ({
               <div className="universal-empty-icon-wrap">
                 <Users size={22} />
               </div>
-              <p className="universal-empty-title">Waiting for Next Call</p>
+              <p className="universal-empty-title">{t('display.noActiveCalls')}</p>
               <p className="universal-empty-desc">
-                Counters across all departments are currently preparing for the next ticket.
+                {t('display.pleaseWait')}
               </p>
             </div>
           )}
         </div>
 
         <div className="universal-side-sections">
-          <section className="universal-side-block" aria-label="Upcoming tickets">
+          <section className="universal-side-block" aria-label={t('display.nextInQueue')}>
             <div className="universal-bottom-label">
-              <span>UPCOMING TICKETS</span>
-              <span>{upcomingTickets.length} WAITING</span>
+              <span>{t('display.nextInQueue')}</span>
+              <span>{upcomingTickets.length} {t('display.totalWaiting')}</span>
             </div>
             <div className="universal-upcoming-pills-row">
               {upcomingTickets.length > 0 ? (
@@ -439,7 +462,7 @@ const UniversalDisplayLayout = ({
                   </span>
                 ))
               ) : (
-                <span className="universal-empty-inline">Queue clear</span>
+                <span className="universal-empty-inline">{t('display.noWaiting')}</span>
               )}
             </div>
           </section>

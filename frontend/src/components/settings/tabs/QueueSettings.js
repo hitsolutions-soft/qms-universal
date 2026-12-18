@@ -18,44 +18,44 @@ const QueueSettings = ({ settings, onInputChange }) => {
   const priorityRulesOptions = [
     {
       value: 'emergency,priority,senior,child,normal',
-      label: 'Emergency → Priority → Senior → Child → Normal (Standard Clinical)',
+      label: 'Urgent → Priority → Senior → Family/Child → Standard (Default)',
       tiers: [
-        { name: 'Emergency', cls: 'emergency', icon: ShieldAlert },
+        { name: 'Urgent', cls: 'emergency', icon: ShieldAlert },
         { name: 'Priority', cls: 'priority', icon: Zap },
         { name: 'Senior Citizen', cls: 'senior', icon: UserCheck },
-        { name: 'Pediatric', cls: 'child', icon: Baby },
+        { name: 'Family / Child', cls: 'child', icon: Baby },
         { name: 'Standard', cls: 'normal', icon: Users }
       ]
     },
     {
       value: 'priority,emergency,senior,child,normal',
-      label: 'Priority → Emergency → Senior → Child → Normal',
+      label: 'Priority → Urgent → Senior → Family/Child → Standard',
       tiers: [
         { name: 'Priority', cls: 'priority', icon: Zap },
-        { name: 'Emergency', cls: 'emergency', icon: ShieldAlert },
+        { name: 'Urgent', cls: 'emergency', icon: ShieldAlert },
         { name: 'Senior Citizen', cls: 'senior', icon: UserCheck },
-        { name: 'Pediatric', cls: 'child', icon: Baby },
+        { name: 'Family / Child', cls: 'child', icon: Baby },
         { name: 'Standard', cls: 'normal', icon: Users }
       ]
     },
     {
       value: 'senior,emergency,priority,child,normal',
-      label: 'Senior → Emergency → Priority → Child → Normal (Geriatric Focus)',
+      label: 'Senior → Urgent → Priority → Family/Child → Standard (Senior Priority)',
       tiers: [
         { name: 'Senior Citizen', cls: 'senior', icon: UserCheck },
-        { name: 'Emergency', cls: 'emergency', icon: ShieldAlert },
+        { name: 'Urgent', cls: 'emergency', icon: ShieldAlert },
         { name: 'Priority', cls: 'priority', icon: Zap },
-        { name: 'Pediatric', cls: 'child', icon: Baby },
+        { name: 'Family / Child', cls: 'child', icon: Baby },
         { name: 'Standard', cls: 'normal', icon: Users }
       ]
     },
     {
       value: 'child,senior,emergency,priority,normal',
-      label: 'Child → Senior → Emergency → Priority → Normal (Maternal & Child Focus)',
+      label: 'Family/Child → Senior → Urgent → Priority → Standard (Family Priority)',
       tiers: [
-        { name: 'Pediatric', cls: 'child', icon: Baby },
+        { name: 'Family / Child', cls: 'child', icon: Baby },
         { name: 'Senior Citizen', cls: 'senior', icon: UserCheck },
-        { name: 'Emergency', cls: 'emergency', icon: ShieldAlert },
+        { name: 'Urgent', cls: 'emergency', icon: ShieldAlert },
         { name: 'Priority', cls: 'priority', icon: Zap },
         { name: 'Standard', cls: 'normal', icon: Users }
       ]
@@ -79,25 +79,20 @@ const QueueSettings = ({ settings, onInputChange }) => {
         </div>
 
         <div className="settings-grid-2col">
-          {/* Auto-Call Next Applicant */}
+          {/* Calling Mode Policy (Manual-Call enforced by backend) */}
           <div className="setting-item-card">
             <div className="setting-card-icon accent-emerald">
               <PhoneCall size={18} />
             </div>
             <div className="setting-card-body">
-              <label className="custom-toggle-wrap">
-                <span className="setting-field-label">Auto-Call Next Applicant</span>
-                <span className="custom-switch">
-                  <input
-                    type="checkbox"
-                    checked={!!settings.autoCall}
-                    onChange={(e) => onInputChange('autoCall', e.target.checked)}
-                  />
-                  <span className="custom-slider-round" />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span className="setting-field-label">Manual-Call Policy Active</span>
+                <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#e0f2fe', color: '#0369a1' }}>
+                  Operator Controlled
                 </span>
-              </label>
+              </div>
               <div className="setting-field-desc">
-                When enabled, completing an applicant consultation at any counter automatically pulls and calls the next queued token.
+                Counters call the next waiting ticket explicitly when the operator clicks <strong>Call Next</strong>, preventing premature calls before the counter is ready.
               </div>
             </div>
           </div>
@@ -170,7 +165,7 @@ const QueueSettings = ({ settings, onInputChange }) => {
                 <span className="input-unit-badge">tickets</span>
               </div>
               <div className="setting-field-desc">
-                Maximum number of upcoming waiting tokens visible on individual doctor & counter consoles.
+                Maximum number of upcoming waiting tickets visible on individual counter consoles.
               </div>
             </div>
           </div>
@@ -183,9 +178,9 @@ const QueueSettings = ({ settings, onInputChange }) => {
           <div className="section-title-wrap">
             <h2>
               <ArrowDownUp size={20} color="#0284c7" />
-              Applicant Priority Calling Hierarchy
+              Visitor Priority Calling Hierarchy
             </h2>
-            <p>Control the algorithmic order in which triage and special categories bypass standard queues</p>
+            <p>Control the order in which urgent and special priority categories are called ahead of standard queues</p>
           </div>
         </div>
 

@@ -359,14 +359,14 @@ async function main() {
     const mainSrc = fs.readFileSync(mainPath, 'utf8');
     assert.ok(mainSrc.includes('isPackagedSystemBackendRequired'), 'main.js must define isPackagedSystemBackendRequired');
     assert.ok(mainSrc.includes("serviceUnavailable = '1'"), 'main.js must flag serviceUnavailable on recovery screen');
-    assert.ok(mainSrc.includes('HospitalQMS-IBCC-Lahore-Backend'), 'main.js must pass SYSTEM task name to recovery screen');
+    assert.ok(mainSrc.includes('UNIVERSAL_BACKEND_TASK') || mainSrc.includes('HitzQMS-Backend'), 'main.js must pass SYSTEM task name to recovery screen');
 
     const pkgSimRoot = fs.mkdtempSync(path.join(tmpRoot, 'pkg-sim-'));
     const pkgAppData = path.join(pkgSimRoot, 'appdata');
     const pkgProgramData = path.join(pkgSimRoot, 'programdata');
-    const pkgUserData = path.join(pkgAppData, 'HitzQMS-IBCC-Lahore');
+    const pkgUserData = path.join(pkgAppData, 'HitzQMS');
     fs.mkdirSync(pkgUserData, { recursive: true });
-    fs.mkdirSync(path.join(pkgProgramData, 'HospitalQMS-IBCC-Lahore'), { recursive: true });
+    fs.mkdirSync(path.join(pkgProgramData, 'HitzQMS'), { recursive: true });
     fs.writeFileSync(
       path.join(pkgUserData, 'qms-config.json'),
       JSON.stringify({ installationMode: 'server', deviceRole: 'server', setupCompleted: true, deviceId: 'test-dev-id' }),
@@ -396,6 +396,7 @@ async function main() {
       constructor() {
         this.webContents = {
           on: () => { },
+          once: () => { },
           setWindowOpenHandler: () => { },
           session: { webRequest: { onHeadersReceived: () => { } } }
         };
@@ -436,7 +437,7 @@ async function main() {
     process.env.PORT = String(unusedPort);
 
     fs.writeFileSync(
-      path.join(pkgProgramData, 'HospitalQMS-IBCC-Lahore', 'qms-runtime.json'),
+      path.join(pkgProgramData, 'HitzQMS', 'qms-runtime.json'),
       JSON.stringify({ installationMode: 'server', deviceRole: 'server', serverPort: unusedPort }),
       'utf8'
     );
@@ -536,18 +537,21 @@ async function main() {
         await secondInstanceCallbacks[0]();
       }
 
-      // Wait for main.js createWindow() readiness wait loop (~10-12s) to fail closed into db-error.html
+      // main.js first shows a non-error "starting" status screen (db-error.html?mode=starting), then
+      // after its readiness wait fails closed into the SYSTEM recovery variant. Wait for the latter.
+      const isStartingScreen = (f) => Boolean(f && f.opts && f.opts.query && f.opts.query.mode === 'starting');
       const waitDeadline = Date.now() + 20000;
-      while (Date.now() < waitDeadline && loadedFiles.length === 0) {
+      while (Date.now() < waitDeadline && !loadedFiles.some((f) => !isStartingScreen(f))) {
         await new Promise((r) => setTimeout(r, 200));
       }
 
       assert.strictEqual(spawnCount, 0, 'Packaged Lahore UI MUST NOT spawn interactive-user backend child');
+      assert.ok(loadedFiles.length > 0 && isStartingScreen(loadedFiles[0]), `Expected the startup status screen first, got: ${JSON.stringify(loadedFiles)}`);
       assert.ok(
         loadedFiles.some((f) => String(f.file || '').includes('db-error.html')
           && f.opts && f.opts.query
           && f.opts.query.serviceUnavailable === '1'
-          && f.opts.query.taskName === 'HospitalQMS-IBCC-Lahore-Backend'),
+          && f.opts.query.taskName === 'HitzQMS-Backend'),
         `Expected db-error.html with SYSTEM recovery query params, got: ${JSON.stringify(loadedFiles)}`
       );
     } finally {
@@ -576,7 +580,7 @@ async function main() {
     assert.strictEqual(html.includes('/api/system/update-credentials'), false, 'Mode C credential submission must be absent');
     assert.strictEqual(html.includes('supabaseServiceRoleKey'), false, 'Mode C service-role key field must be absent');
     assert.ok(html.includes('serviceRecoveryCard'), 'Service unavailable recovery card required');
-    assert.ok(html.includes('HospitalQMS-IBCC-Lahore-Backend'), 'Recovery instructions must name SYSTEM scheduled task');
+    assert.ok(html.includes('HitzQMS-Backend'), 'Recovery instructions must name SYSTEM scheduled task');
   });
 
   // --------------------------------------------------------------------------
@@ -1093,12 +1097,15 @@ async function main() {
     sessionExpiry: new Date(Date.now() + 8 * 3600 * 1000).toISOString()
   });
   dal.updateUser = async () => { };
-  dal.getHeadOfficeConfig = async () => ({
+  // PostgreSQL is the authoritative, fail-closed store for head_office_config since Phase 1A:
+  // /api/sync/configure must be able to persist the enrollment, so back it with an in-memory row.
+  const { installInMemoryHeadOfficeDal } = require('./helpers/inMemoryHeadOfficeDal');
+  installInMemoryHeadOfficeDal(dal, {
     enabled: false,
-    serviceUrl: '',
-    displayName: 'Test Branch',
-    branchUuid: '22222222-2222-4222-8222-222222222222',
-    pairingStatus: 'unpaired'
+    service_url: '',
+    display_name: 'Test Branch',
+    branch_uuid: '22222222-2222-4222-8222-222222222222',
+    pairing_status: 'unpaired'
   });
   dal.getHeadOfficeMetrics = async () => ({ waiting: 0, serving: 0, completedToday: 0 });
 
@@ -1327,8 +1334,24 @@ async function main() {
       assert.ok(healthBody.cloudSync, 'cloudSync summary must be present');
       assert.strictEqual('lastError' in healthBody.cloudSync, false, 'Public /api/health cloudSync must never expose sync lastError');
       assert.strictEqual('lastSyncAt' in healthBody.cloudSync, false, 'Public /api/health cloudSync must never expose sync lastSyncAt');
-      assert.deepStrictEqual(Object.keys(healthBody.cloudSync).sort(), ['configured', 'disabled', 'online', 'status', 'syncing']);
-      assert.strictEqual(healthBody.cloudSync.configured, true, 'cloudSync.configured must accurately reflect DPAPI vault state');
+      // Public health exposes only booleans, a status enum and a policy reason token (never
+      // identifiers, endpoints, keys or raw error text).
+      assert.deepStrictEqual(Object.keys(healthBody.cloudSync).sort(), [
+        'configured', 'disabled', 'durablePauseActive', 'online', 'osKillSwitchActive',
+        'pauseReason', 'policyEvaluated', 'running', 'status', 'syncing'
+      ]);
+      for (const flag of ['configured', 'disabled', 'durablePauseActive', 'online', 'osKillSwitchActive', 'policyEvaluated', 'running', 'syncing']) {
+        assert.strictEqual(typeof healthBody.cloudSync[flag], 'boolean', `cloudSync.${flag} must be a boolean`);
+      }
+      assert.ok(
+        healthBody.cloudSync.pauseReason === null || /^[a-z][a-z0-9_]{0,63}$/.test(healthBody.cloudSync.pauseReason),
+        `cloudSync.pauseReason must be null or a bare reason token, got ${JSON.stringify(healthBody.cloudSync.pauseReason)}`
+      );
+      // This server runs against a deliberately closed PostgreSQL port, so it is never startupReady.
+      // While degraded, /api/health must not block on synchronous DPAPI/registry vault reads, so it
+      // reports configured=false even though the vault holds credentials (server.js health handler).
+      assert.strictEqual(healthBody.startupReady, false, 'Closed PostgreSQL port must leave the server degraded');
+      assert.strictEqual(healthBody.cloudSync.configured, false, 'Degraded /api/health must not probe the DPAPI vault for configured state');
       assert.strictEqual(healthBody.cloudSync.disabled, true);
       assert.strictEqual(healthBody.cloudSync.status, 'DISABLED');
     } finally {
@@ -1417,6 +1440,10 @@ async function main() {
       }
     });
   }
+
+  // Remove the isolated HKCU\Software\HitzQMS-Isolated\<hash> anchor created by G5 enrollment
+  // (must run before process.env is restored, so the descriptor resolves to this suite's key).
+  try { require('../backend/services/branchVault').deleteTestMigrationAnchorForTest(); } catch (_) { }
 
   // Restore env and clean temp directory
   process.env = savedEnv;

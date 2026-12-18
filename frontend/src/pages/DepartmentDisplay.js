@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
+import { Building2, Maximize2, Minimize2, Volume2, VolumeX, Megaphone, Users } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { useSettings } from '../context/SettingsContext';
 import { departmentService } from '../services/departmentService';
 import { useVoiceService } from '../services/voiceService';
 import { useDeviceConnectionKeepalive } from '../hooks/useDeviceConnectionKeepalive';
+import { useTranslation } from '../utils/i18n';
 import '../styles/DepartmentDisplay.css';
 
 const DepartmentDisplay = () => {
@@ -12,6 +14,7 @@ const DepartmentDisplay = () => {
   const socket = useSocket();
   const { ensureConnected } = socket;
   const { settings } = useSettings();
+  const { t, dir, resolveLocalizedName } = useTranslation();
   const { voiceService, voiceStatus, processAnnouncement } = useVoiceService();
   const [department, setDepartment] = useState(null);
   const [currentTicket, setCurrentTicket] = useState(null);
@@ -483,17 +486,17 @@ const DepartmentDisplay = () => {
     };
   }, [socket, deptCode]);
 
-  const deptDisplayName = department?.name || deptCode?.toUpperCase() || 'DEPARTMENT';
-  const hospitalName = settings?.hospitalName || 'Queue Management System';
+  const deptDisplayName = resolveLocalizedName(department) || deptCode?.toUpperCase() || t('display.department');
+  const hospitalName = settings?.hospitalName || t('app.title');
 
   return (
-    <div className="department-display">
+    <div className="department-display" dir={dir}>
       <div className="dept-header">
         <div className="dept-branding">
-          <i className={`fas fa-${getDepartmentIcon(deptCode)}`}></i>
+          <Building2 size={32} aria-hidden="true" />
           <div className="dept-info">
             <h1>{deptDisplayName}</h1>
-            <p>{hospitalName} • QUEUE DISPLAY</p>
+            <p>{hospitalName}</p>
           </div>
         </div>
 
@@ -501,7 +504,7 @@ const DepartmentDisplay = () => {
           <div className={`dept-connection-pill status-${socket?.connected || socket?.isConnected ? 'connected' : (socket?.connectionStatus === 'reconnecting' ? 'reconnecting' : 'disconnected')}`}>
             <span className="status-dot"></span>
             <span className="status-text">
-              {socket?.connected || socket?.isConnected ? 'LIVE' : socket?.connectionStatus === 'reconnecting' ? 'RECONNECTING' : 'OFFLINE'}
+              {socket?.connected || socket?.isConnected ? t('app.live') : socket?.connectionStatus === 'reconnecting' ? t('app.reconnecting') : t('app.offline')}
             </span>
           </div>
 
@@ -512,7 +515,7 @@ const DepartmentDisplay = () => {
             title="Toggle Fullscreen (F)"
             aria-label="Toggle Fullscreen"
           >
-            <i className={`fas ${isFullscreen ? 'fa-compress' : 'fa-expand'}`}></i>
+            {isFullscreen ? <Minimize2 size={18} aria-hidden="true" /> : <Maximize2 size={18} aria-hidden="true" />}
           </button>
 
           <div className="dept-time-text">
@@ -538,10 +541,9 @@ const DepartmentDisplay = () => {
           role="alert"
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <i className="fas fa-volume-mute" style={{ fontSize: '20px' }}></i>
+            <VolumeX size={20} aria-hidden="true" />
             <div>
-              <strong style={{ display: 'block', fontSize: '15px' }}>Audio Announcements Blocked by Browser</strong>
-              <span style={{ fontSize: '13px', opacity: 0.9 }}>Click the button to enable Urdu voice announcements for this display.</span>
+              <strong style={{ display: 'block', fontSize: '15px' }}>{t('display.enableAudio')}</strong>
             </div>
           </div>
           <button
@@ -561,52 +563,52 @@ const DepartmentDisplay = () => {
               gap: '8px'
             }}
           >
-            <i className="fas fa-volume-up"></i>
-            <span>Enable sound</span>
+            <Volume2 size={16} aria-hidden="true" />
+            <span>{t('display.audioReady')}</span>
           </button>
         </div>
       )}
 
       <div className="dept-content">
         <div className={`current-serving ${isAnnouncing ? 'dept-announcing-flash' : ''}`}>
-          <h2 className="serving-title">
-            <i className="fas fa-bullhorn" style={{ marginRight: '10px' }}></i>
-            NOW SERVING
+          <h2 className="serving-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
+            <Megaphone size={24} aria-hidden="true" />
+            {t('display.nowServing')}
           </h2>
           {currentTicket ? (
             <div className="serving-ticket-large">
               <div className="ticket-number-xlarge">{currentTicket.ticketNumber}</div>
               <div className="ticket-counter">
-                COUNTER {currentTicket.assignedCounter?.counterNumber || currentTicket.assignedCounterNumber || 1}
+                {t('display.counter')} {currentTicket.assignedCounter?.counterNumber || currentTicket.assignedCounterNumber || 1}
               </div>
               {currentTicket.patientName && (
-                <div className="patient-name">Applicant: {currentTicket.patientName}</div>
+                <div className="patient-name">{currentTicket.patientName}</div>
               )}
             </div>
           ) : (
             <div className="no-serving">
               <div className="placeholder-xlarge">---</div>
-              <div className="subtext">Waiting for next applicant</div>
+              <div className="subtext">{t('display.pleaseWait')}</div>
             </div>
           )}
         </div>
 
         <div className="upcoming-queue">
-          <h3 className="queue-title">
-            <i className="fas fa-users" style={{ marginRight: '8px' }}></i>
-            Next in Line
+          <h3 className="queue-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Users size={20} aria-hidden="true" />
+            {t('display.nextInQueue')}
           </h3>
           <div className="queue-list">
             {queue.slice(0, 6).map(ticket => (
-              <div key={ticket._id} className="queue-item">
+              <div key={ticket._id || ticket.id} className="queue-item">
                 <span className="queue-number">{ticket.ticketNumber}</span>
                 <span className="queue-time">
-                  {ticket.generatedAt ? new Date(ticket.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Waiting'}
+                  {ticket.generatedAt ? new Date(ticket.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : t('dashboard.waiting')}
                 </span>
               </div>
             ))}
             {queue.length === 0 && (
-              <div className="empty-queue">No applicants waiting in queue</div>
+              <div className="empty-queue">{t('display.noWaiting')}</div>
             )}
           </div>
         </div>
@@ -614,35 +616,16 @@ const DepartmentDisplay = () => {
         <div className="dept-stats">
           <div className="stat-card">
             <div className="stat-value">{queue.length}</div>
-            <div className="stat-label">Waiting</div>
+            <div className="stat-label">{t('dashboard.waiting')}</div>
           </div>
           <div className="stat-card">
             <div className="stat-value">{department?.estimatedWaitTime || 15}m</div>
-            <div className="stat-label">Avg. Wait</div>
+            <div className="stat-label">{t('dashboard.avgWait')}</div>
           </div>
         </div>
       </div>
     </div>
   );
-};
-
-const getDepartmentIcon = (code) => {
-  if (!code) return 'user-md';
-  const c = code.toLowerCase();
-  const icons = {
-    general: 'user-md',
-    cardiology: 'heartbeat',
-    ortho: 'bone',
-    pediatrics: 'baby',
-    dental: 'tooth',
-    eye: 'eye',
-    emergency: 'ambulance',
-    lab: 'flask',
-    laboratory: 'flask',
-    pharmacy: 'pills',
-    radiology: 'x-ray'
-  };
-  return icons[c] || 'user-md';
 };
 
 export default DepartmentDisplay;

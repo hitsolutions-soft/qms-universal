@@ -29,6 +29,10 @@ public sealed class InstalledVersionProvider : IInstalledVersionProvider
     {
         var opts = _options.Value;
         var cloudSyncDisabled = await IsOperationalCloudSyncDisabledAsync(opts.QmsEnvFilePath, cancellationToken).ConfigureAwait(false);
+        var (highestMigrationNum, highestMigrationFile) = await TryReadRuntimeSchemaMarkerAsync(
+            opts.QmsRuntimeConfigPath,
+            opts.QmsPgDataDirectory,
+            cancellationToken).ConfigureAwait(false);
 
         if (!string.IsNullOrWhiteSpace(opts.InstalledVersionOverrideForTesting))
         {
@@ -39,7 +43,9 @@ public sealed class InstalledVersionProvider : IInstalledVersionProvider
                 opts.UpdaterVersion,
                 null,
                 "override:testing",
-                cloudSyncDisabled);
+                cloudSyncDisabled,
+                highestMigrationNum,
+                highestMigrationFile);
         }
 
         // 1. Authoritative Windows Uninstall Registry entries backed by genuine executable on disk.
@@ -53,7 +59,9 @@ public sealed class InstalledVersionProvider : IInstalledVersionProvider
                 opts.UpdaterVersion,
                 fromRegistry.Value.InstallPath,
                 fromRegistry.Value.Source,
-                cloudSyncDisabled);
+                cloudSyncDisabled,
+                highestMigrationNum,
+                highestMigrationFile);
         }
 
         // 2. Check standard packaged install locations.
@@ -73,7 +81,9 @@ public sealed class InstalledVersionProvider : IInstalledVersionProvider
                         opts.UpdaterVersion,
                         dir,
                         $"exe:{exePath}",
-                        cloudSyncDisabled);
+                        cloudSyncDisabled,
+                        highestMigrationNum,
+                        highestMigrationFile);
                 }
             }
         }
@@ -87,7 +97,9 @@ public sealed class InstalledVersionProvider : IInstalledVersionProvider
             opts.UpdaterVersion,
             null,
             fromRuntime is not null ? "runtime-json" : "uninstalled",
-            cloudSyncDisabled);
+            cloudSyncDisabled,
+            highestMigrationNum,
+            highestMigrationFile);
     }
 
     public static async Task<bool> IsOperationalCloudSyncDisabledAsync(string envFilePath, CancellationToken cancellationToken)
@@ -263,6 +275,44 @@ public sealed class InstalledVersionProvider : IInstalledVersionProvider
         }
 
         return string.Join('.', parts);
+    }
+
+    private static async Task<(int? HighestNumber, string? HighestFilename)> TryReadRuntimeSchemaMarkerAsync(
+        string runtimePath,
+        string pgDataDir,
+        CancellationToken cancellationToken)
+    {
+        var hasPgData = !string.IsNullOrWhiteSpace(pgDataDir) &&
+                        File.Exists(Path.Combine(pgDataDir, "PG_VERSION"));
+        if (!hasPgData || string.IsNullOrWhiteSpace(runtimePath) || !File.Exists(runtimePath))
+        {
+            return (null, null);
+        }
+
+        try
+        {
+            var json = await File.ReadAllTextAsync(runtimePath, cancellationToken).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            int? num = null;
+            string? file = null;
+            if (doc.RootElement.TryGetProperty("highestAppliedMigrationNumber", out var numProp) &&
+                numProp.ValueKind == JsonValueKind.Number &&
+                numProp.TryGetInt32(out var parsedNum) &&
+                parsedNum > 0)
+            {
+                num = parsedNum;
+            }
+            if (doc.RootElement.TryGetProperty("highestAppliedMigration", out var fileProp) &&
+                fileProp.ValueKind == JsonValueKind.String)
+            {
+                file = fileProp.GetString()?.Trim();
+            }
+            return (num, file);
+        }
+        catch
+        {
+            return (null, null);
+        }
     }
 
     private static async Task<string?> TryReadRuntimeJsonVersionAsync(string runtimePath, CancellationToken cancellationToken)

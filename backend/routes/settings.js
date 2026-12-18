@@ -517,6 +517,14 @@ router.get('/setup-status', async (req, res) => {
       settings
     });
   } catch (error) {
+    const isTransientUnavailable = error && (error.status === 503 || error.code === 'SERVICE_UNAVAILABLE');
+    if (isTransientUnavailable) {
+      return res.status(503).json({
+        success: false,
+        code: 'SERVICE_UNAVAILABLE',
+        error: 'Database is still initializing. Please retry shortly.'
+      });
+    }
     console.error('❌ Error checking setup status:', error);
     res.status(500).json({ success: false, error: error.message });
   }

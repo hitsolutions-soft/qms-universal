@@ -175,11 +175,21 @@ function persistJwtSecrets(secretBundle) {
     throw err;
   }
 
+  let ownerSid = null;
+  if (isWindows) {
+    try {
+      ownerSid = branchVault.getCurrentWindowsSid();
+    } catch (_) {
+      ownerSid = null;
+    }
+  }
+
   const envelope = {
     version: '1.0.0',
     type: 'jwt_secrets',
     mode,
     ...(scope ? { scope } : {}),
+    ...(ownerSid ? { ownerSid } : {}),
     ciphertext: encryptedPayload,
     savedAt: new Date().toISOString()
   };
@@ -338,15 +348,46 @@ function loadPersistedJwtSecrets() {
 }
 
 /**
+ * Determines whether a DPAPI decryption error under NT AUTHORITY\SYSTEM reflects
+ * an unreadable pre-SYSTEM / foreign-user-profile DPAPI envelope (e.g., sealed by
+ * an interactive user prior to migrating the backend service to SYSTEM).
+ */
+function isRecoverableSystemDpapiMismatch(loadErr, filePath) {
+  if (process.platform !== 'win32') return false;
+  if (!loadErr || loadErr.code !== 'JWT_DECRYPTION_FAILED') return false;
+  if (typeof branchVault.isRunningAsSystem !== 'function' || !branchVault.isRunningAsSystem()) {
+    return false;
+  }
+  const msg = String(loadErr.message || '');
+  const looksLikeDpapiPrincipalError =
+    /CryptographicException|cannot find the path specified|Key not valid for use in specified state|Data is invalid|The parameter is incorrect/i.test(msg);
+  if (!looksLikeDpapiPrincipalError) return false;
+  try {
+    if (!fs.existsSync(filePath)) return false;
+    const envObj = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (!envObj || envObj.mode !== 'windows_dpapi' || !envObj.ciphertext) return false;
+    // If envelope was already sealed by SYSTEM (S-1-5-18), do not silently mask tampering.
+    if (envObj.ownerSid && String(envObj.ownerSid).toUpperCase() === branchVault.SYSTEM_SID) {
+      return false;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
  * Initializes and retrieves the authoritative JWT secrets for the running application.
  *
  * LIFECYCLE:
  * 1. Checks in-memory cache.
  * 2. Checks explicit high-entropy test environment injection (e.g. CI runs).
  * 3. Reads existing DPAPI-encrypted secrets from disk (ensuring persistence across restarts).
- * 4. If missing (first run), generates 256-bit cryptographic keys and encrypts via DPAPI.
- * 5. Synchronizes process.env.JWT_SECRET and process.env.JWT_REFRESH_SECRET.
- * 6. Fails closed if secrets cannot be established or if default strings are detected.
+ * 4. If running as NT AUTHORITY\SYSTEM and a legacy pre-SYSTEM DPAPI file cannot be decrypted,
+ *    archives the legacy file safely and generates fresh SYSTEM-sealed 256-bit keys.
+ * 5. If missing (first run), generates 256-bit cryptographic keys and encrypts via DPAPI.
+ * 6. Synchronizes process.env.JWT_SECRET and process.env.JWT_REFRESH_SECRET.
+ * 7. Fails closed if secrets are tampered/corrupted/downgraded or if default strings are detected.
  *
  * @param {Object} [options]
  * @param {boolean} [options.forceReload=false]
@@ -379,12 +420,29 @@ function initJwtSecrets(options = {}) {
 
   // Attempt to load existing persistent secret
   let storedSecrets = null;
+  const jwtVaultPath = resolveJwtVaultFilePath();
   try {
     storedSecrets = loadPersistedJwtSecrets();
   } catch (loadErr) {
-    // If vault file is corrupted or unreadable, fail closed immediately
-    console.error(`🛑 [JWT Security] Failed to load persisted JWT secrets: ${loadErr.message}`);
-    throw loadErr;
+    if (isRecoverableSystemDpapiMismatch(loadErr, jwtVaultPath)) {
+      const archivePath = `${jwtVaultPath}.pre-system-migration.${Date.now()}.bak`;
+      try {
+        fs.renameSync(jwtVaultPath, archivePath);
+        branchVault.hardenWindowsAcl(archivePath);
+        console.warn(
+          `⚠️ [JWT Security] Existing jwt_secrets.dpapi was sealed under a non-SYSTEM Windows account and cannot be decrypted by NT AUTHORITY\\SYSTEM. ` +
+          `Archived legacy file to ${archivePath} and regenerating SYSTEM-sealed 256-bit JWT signing keys (existing browser sessions will sign in again; database records are untouched).`
+        );
+        storedSecrets = null;
+      } catch (archiveErr) {
+        console.error(`🛑 [JWT Security] Failed to archive legacy jwt_secrets.dpapi: ${archiveErr.message}`);
+        throw loadErr;
+      }
+    } else {
+      // If vault file is corrupted, tampered, downgraded, or caller is non-SYSTEM in production, fail closed
+      console.error(`🛑 [JWT Security] Failed to load persisted JWT secrets: ${loadErr.message}`);
+      throw loadErr;
+    }
   }
 
   if (storedSecrets) {

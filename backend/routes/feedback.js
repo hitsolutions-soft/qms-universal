@@ -334,7 +334,7 @@ router.get('/questionnaires/:id/qr-poster/pdf', authenticateToken, requireAdmin,
 // FEEDBACK DEVICE INVENTORY & QUESTIONNAIRE-TO-DEVICE ASSIGNMENT
 // ============================================================================
 
-// GET /api/feedback/devices - List dispensers configured for feedback (feedback or hybrid)
+// GET /api/feedback/devices - List all active dispensers (every dispenser supports Feedback Mode)
 router.get('/devices', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const ip = getPrimaryServerIp(req);
@@ -343,7 +343,6 @@ router.get('/devices', authenticateToken, requireAdmin, async (req, res) => {
       `SELECT id, dispenser_id, name, location, device_mode, feedback_settings, enabled, status, device_login_token, last_ping
        FROM dispensers
        WHERE is_deleted = FALSE
-         AND COALESCE(device_mode, 'ticket') IN ('feedback', 'hybrid')
        ORDER BY created_at ASC`
     );
 
@@ -358,7 +357,7 @@ router.get('/devices', authenticateToken, requireAdmin, async (req, res) => {
         dispenserId: code,
         name: row.name,
         location: row.location || '',
-        deviceMode: row.device_mode || 'feedback',
+        deviceMode: row.device_mode || 'ticket',
         enabled: row.enabled !== false,
         status: row.status || 'offline',
         lastPing: row.last_ping || null,
@@ -400,25 +399,23 @@ router.put('/questionnaires/:id/assign-devices', authenticateToken, requireAdmin
       return res.status(404).json({ success: false, code: 'NOT_FOUND', error: 'Questionnaire not found.' });
     }
 
-    // Remove this questionnaire from feedback/hybrid devices that were deselected
+    // Remove this questionnaire from dispensers that were deselected
     if (selectedIds.length > 0) {
       await client.query(
         `UPDATE dispensers
          SET feedback_settings = COALESCE(feedback_settings, '{}'::jsonb) - 'questionnaireId',
              updated_at = NOW()
          WHERE is_deleted = FALSE
-           AND COALESCE(device_mode, 'ticket') IN ('feedback', 'hybrid')
            AND feedback_settings->>'questionnaireId' = $1
            AND NOT (id = ANY($2::uuid[]))`,
         [questionnaireId, selectedIds]
       );
-      // Assign this questionnaire to selected feedback/hybrid devices
+      // Assign this questionnaire to selected dispensers (ticket, hybrid, or feedback)
       await client.query(
         `UPDATE dispensers
          SET feedback_settings = jsonb_set(COALESCE(feedback_settings, '{}'::jsonb), '{questionnaireId}', to_jsonb($1::text), TRUE),
              updated_at = NOW()
          WHERE is_deleted = FALSE
-           AND COALESCE(device_mode, 'ticket') IN ('feedback', 'hybrid')
            AND id = ANY($2::uuid[])`,
         [questionnaireId, selectedIds]
       );
@@ -428,7 +425,6 @@ router.put('/questionnaires/:id/assign-devices', authenticateToken, requireAdmin
          SET feedback_settings = COALESCE(feedback_settings, '{}'::jsonb) - 'questionnaireId',
              updated_at = NOW()
          WHERE is_deleted = FALSE
-           AND COALESCE(device_mode, 'ticket') IN ('feedback', 'hybrid')
            AND feedback_settings->>'questionnaireId' = $1`,
         [questionnaireId]
       );

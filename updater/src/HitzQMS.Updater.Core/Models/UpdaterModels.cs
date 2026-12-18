@@ -29,7 +29,9 @@ public sealed record InstalledInstallationInfo(
     string UpdaterVersion,
     string? InstallPath,
     string VersionSource,
-    bool OperationalCloudSyncDisabled);
+    bool OperationalCloudSyncDisabled,
+    int? HighestAppliedMigrationNumber = null,
+    string? HighestAppliedMigration = null);
 
 public sealed record InstallationAuthorizationRequest(
     string InstallationId,

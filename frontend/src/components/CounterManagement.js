@@ -854,7 +854,7 @@ const CounterManagement = ({ counters: initialCounters }) => {
 ==============================
 Counter: ${credsData.counterName || `Counter ${credsData.counterNumber}`}
 Counter ID: ${credsData.counterCode || `C-${String(credsData.counterNumber || 1).padStart(2, '0')}`}
-Department: ${credsData.departmentName || 'General Medicine'}
+Department: ${credsData.departmentName || 'General Service'}
 
 Username: ${credsData.username || ''}
 ${passwordLine}
@@ -1958,7 +1958,7 @@ Counter Login: ${credsData.loginUrl || ''}
                     type="text"
                     readOnly
                     className="creds-readonly-input"
-                    value={credsData.departmentName || 'General Medicine'}
+                    value={credsData.departmentName || 'General Service'}
                   />
                 </div>
               </div>

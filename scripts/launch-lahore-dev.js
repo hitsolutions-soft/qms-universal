@@ -14,6 +14,13 @@
 
 'use strict';
 
+// A real Windows/OS QMS_DISABLE_CLOUD_SYNC override, captured before any module (e.g.
+// provision-supervisor-key.js) loads the runtime .env into this process.
+const OS_DISABLE_CLOUD_SYNC = (process.env.QMS_DISABLE_CLOUD_SYNC !== undefined &&
+  String(process.env.QMS_DISABLE_CLOUD_SYNC).trim() !== '')
+  ? String(process.env.QMS_DISABLE_CLOUD_SYNC).trim()
+  : undefined;
+
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
@@ -110,7 +117,12 @@ function resolveCloudLaunchEnv(envMap = {}, options = {}) {
   };
 }
 
-const HTTP_PORT = parseInt(process.env.QMS_DEV_HTTP_PORT || process.env.LAHORE_HTTP_PORT || String(defaults.httpPort), 10);
+const HTTP_PORT_EXPLICIT = Boolean(process.env.QMS_DEV_HTTP_PORT || process.env.LAHORE_HTTP_PORT);
+let HTTP_PORT = parseInt(process.env.QMS_DEV_HTTP_PORT || process.env.LAHORE_HTTP_PORT || String(defaults.httpPort), 10);
+// When the default port is held by another program (typically an installed HitzQMS on this
+// PC, which also uses 5200), development moves to a free port here. 5200-5215 belong to
+// installed servers and 5220-5299 to Fresh Isolated Environments, so 5300+ never clashes.
+const DEV_FALLBACK_HTTP_PORTS = [5300, 5301, 5302, 5303, 5304, 5305, 5306, 5307, 5308, 5309];
 const DB_PORT = parseInt(process.env.QMS_DEV_DB_PORT || process.env.LAHORE_DB_PORT || String(defaults.dbPort), 10);
 const DB_NAME = process.env.QMS_DEV_DB_NAME || process.env.LAHORE_DB_NAME || defaults.database;
 const DB_USER = process.env.QMS_DEV_DB_USER || process.env.LAHORE_DB_USER || defaults.user;
@@ -514,7 +526,29 @@ async function ensureIsolatedPostgres(creds, pgBin) {
   return { pgCtl, psql };
 }
 
-async function runMigrations(creds) {
+// Same rule as installer/postgresql/install-pg.ps1: only these vetted security-owner
+// migrations run as the postgres superuser; qms_app stays unprivileged for all others.
+const PRIVILEGED_SECURITY_MIGRATIONS = ['047_privileged_authorization_cryptographic_trust.sql'];
+
+function applyPrivilegedMigration(file, creds, psql) {
+  const full = path.join(MIGRATIONS_DIR, file);
+  const content = fs.readFileSync(full, 'utf8');
+  const checksum = require('crypto').createHash('md5').update(fs.readFileSync(full)).digest('hex');
+  const tmp = path.join(require('os').tmpdir(), `qms-dev-${process.pid}-${file}`);
+  fs.writeFileSync(tmp, `BEGIN;\n${content}\nINSERT INTO schema_migrations (filename, checksum) VALUES ('${file}', '${checksum}') ON CONFLICT (filename) DO UPDATE SET checksum = EXCLUDED.checksum;\nCOMMIT;\n`, 'utf8');
+  try {
+    console.log(`🔐 Applying privileged security migration ${file} as postgres (qms_app stays unprivileged)...`);
+    execFileSync(psql, ['-q', '-h', '127.0.0.1', '-p', String(creds.port), '-U', 'postgres', '-d', creds.database, '-v', 'ON_ERROR_STOP=1', '-f', tmp], {
+      stdio: 'inherit',
+      windowsHide: true,
+      env: { ...process.env, PGPASSWORD: creds.password, PGOPTIONS: '-c client_min_messages=warning' },
+    });
+  } finally {
+    try { fs.unlinkSync(tmp); } catch (_) { }
+  }
+}
+
+async function runMigrations(creds, pgTools = {}) {
   console.log('🔄 Running migrations on isolated QMS-Dev database...');
   const { Pool } = require(path.join(BACKEND_DIR, 'node_modules', 'pg'));
   const pool = new Pool({
@@ -527,7 +561,13 @@ async function runMigrations(creds) {
   try {
     const Migrator = require(path.join(BACKEND_DIR, 'db', 'migrator'));
     const migrator = new Migrator(pool, MIGRATIONS_DIR);
-    const result = await migrator.migrate();
+    let result = await migrator.migrate();
+    for (let attempt = 0; attempt < PRIVILEGED_SECURITY_MIGRATIONS.length && result.errors && result.errors.length; attempt++) {
+      const privErr = result.errors.find((e) => e && e.code === 'MIGRATION_PRIVILEGE_ERROR' && PRIVILEGED_SECURITY_MIGRATIONS.includes(e.file));
+      if (!privErr || !pgTools.psql) break;
+      applyPrivilegedMigration(privErr.file, creds, pgTools.psql);
+      result = await migrator.migrate();
+    }
     if (result.errors && result.errors.length) {
       console.error(result.errors);
       fail('Migration errors on isolated database.');
@@ -630,8 +670,19 @@ async function main() {
   ensureDir(path.join(UPLOADS_DIR, 'temp'));
   ensureDir(path.join(UPLOADS_DIR, 'logo'));
 
-  const httpFree = await isPortFree(HTTP_PORT, '0.0.0.0');
-  const httpFreeLoopback = httpFree || await isPortFree(HTTP_PORT, '127.0.0.1');
+  const portIsFree = async (p) => (await isPortFree(p, '0.0.0.0')) && (await isPortFree(p, '127.0.0.1'));
+  if (!(await portIsFree(HTTP_PORT)) && !HTTP_PORT_EXPLICIT) {
+    const busyPort = HTTP_PORT;
+    for (const candidate of DEV_FALLBACK_HTTP_PORTS) {
+      if (await portIsFree(candidate)) {
+        HTTP_PORT = candidate;
+        console.log(`ℹ️ Port ${busyPort} is in use by another program (for example the installed HitzQMS on this PC). ` +
+          `QMS-Dev will use port ${HTTP_PORT} instead; the other program is left untouched.`);
+        break;
+      }
+    }
+  }
+  const httpFreeLoopback = await portIsFree(HTTP_PORT);
   if (!httpFreeLoopback) {
     fail(
       `Backend port ${HTTP_PORT} is already in use. Refusing to kill its owner. ` +
@@ -652,8 +703,8 @@ async function main() {
   writeIsolatedEnv(creds);
   writeIsolatedConfig();
 
-  await ensureIsolatedPostgres(creds, pgBin);
-  await runMigrations(creds);
+  const pgTools = await ensureIsolatedPostgres(creds, pgBin);
+  await runMigrations(creds, pgTools);
 
   if (process.argv.includes('--init-only')) {
     console.log('');
@@ -689,7 +740,10 @@ async function main() {
     LOCAL_PG_USER: creds.user,
     LOCAL_PG_PASSWORD: creds.password,
     UPLOADS_DIR: UPLOADS_DIR,
-    QMS_DISABLE_CLOUD_SYNC: cloudEnv.QMS_DISABLE_CLOUD_SYNC,
+    // QMS_DISABLE_CLOUD_SYNC is NOT passed here: it is persisted in the runtime .env (ENV_PATH),
+    // which Electron and the backend load. Passing it as a process variable made the backend treat
+    // the dev "paused" default as the immutable Windows/OS kill-switch, so Connect to Head Office
+    // could never enable synchronization.
     QMS_CLOUD_SCHEMA_READY: cloudEnv.QMS_CLOUD_SCHEMA_READY,
     QMS_SETUP_TOKEN_PATH: path.join(RUNTIME_ROOT, 'setup-token.txt'),
     QMS_PRINT_JOBS_FILE: path.join(RUNTIME_ROOT, 'print_jobs.json'),
@@ -704,6 +758,14 @@ async function main() {
     if (/^SUPABASE_/i.test(envKey)) {
       delete childEnv[envKey];
     }
+  }
+  // Pass QMS_DISABLE_CLOUD_SYNC to Electron only when it is a real OS override. A value that
+  // came from the runtime .env (loaded into this process by helper modules) must not be
+  // forwarded as an environment variable, or the backend treats it as the OS kill-switch.
+  if (OS_DISABLE_CLOUD_SYNC !== undefined) {
+    childEnv.QMS_DISABLE_CLOUD_SYNC = OS_DISABLE_CLOUD_SYNC;
+  } else {
+    delete childEnv.QMS_DISABLE_CLOUD_SYNC;
   }
   // Prefer workspace-local video tools when present (no Branch 1 ProgramData dependency).
   const runtimeFfmpeg = path.join(RUNTIME_ROOT, 'video-tools', 'ffmpeg.exe');

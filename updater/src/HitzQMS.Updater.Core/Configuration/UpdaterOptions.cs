@@ -65,6 +65,30 @@ public sealed class UpdaterOptions
     public string UpdateApiBaseUrl { get; set; } = "https://mock-updates.hitzqms.invalid";
 
     /// <summary>
+    /// Where releases come from: "ControlPlane" (Supabase Edge Functions at UpdateApiBaseUrl) or
+    /// "GitHubReleases" (signed manifests and installers attached to releases of GitHubRepository;
+    /// no account or server is needed, and the Ed25519, SHA-512 and Authenticode checks are unchanged).
+    /// </summary>
+    public string UpdateSource { get; set; } = UpdateSources.ControlPlane;
+
+    /// <summary>GitHub repository ("owner/name") whose releases carry the updates, when UpdateSource is GitHubReleases.</summary>
+    public string GitHubRepository { get; set; } = string.Empty;
+
+    /// <summary>GitHub REST API base URL (overridable for GitHub Enterprise and tests).</summary>
+    public string GitHubApiBaseUrl { get; set; } = "https://api.github.com";
+
+    /// <summary>
+    /// Require a valid Windows Authenticode signature from the manifest's publisher on the installer.
+    /// Set false only while no code-signing certificate exists: the installer must still match the
+    /// SHA-512 and size inside the Ed25519-signed manifest, so it cannot be swapped or altered.
+    /// </summary>
+    public bool RequireAuthenticodeSignature { get; set; } = true;
+
+    [JsonIgnore]
+    public bool UsesGitHubReleases =>
+        string.Equals(UpdateSource, UpdateSources.GitHubReleases, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Local QMS backend base URL (overridden dynamically by qms-runtime.json serverPort when present).
     /// </summary>
     public string LocalBackendBaseUrl { get; set; } = $"http://127.0.0.1:{DefaultBackendPort}";
@@ -172,4 +196,10 @@ public sealed class MaintenanceWindowOptions
     /// If true, refuses installation when local backend status cannot be queried to confirm queue inactivity.
     /// </summary>
     public bool FailClosedWhenQueueStatusUnknown { get; set; } = true;
+}
+
+public static class UpdateSources
+{
+    public const string ControlPlane = "ControlPlane";
+    public const string GitHubReleases = "GitHubReleases";
 }

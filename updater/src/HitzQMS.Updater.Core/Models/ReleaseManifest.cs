@@ -62,6 +62,9 @@ public sealed partial record ReleaseManifest
     [JsonPropertyName("classification")]
     public required UpdateClassification Classification { get; init; }
 
+    [JsonPropertyName("maxSupportedMigration")]
+    public int? MaxSupportedMigration { get; init; }
+
     public IReadOnlyList<string> Validate(
         string expectedProductId,
         string expectedChannel,
@@ -127,6 +130,11 @@ public sealed partial record ReleaseManifest
         if (ReleaseTimestampUtc == default || ReleaseTimestampUtc > nowUtc.AddHours(24))
         {
             errors.Add($"Manifest releaseTimestampUtc '{ReleaseTimestampUtc:O}' is invalid or unreasonably far in the future.");
+        }
+
+        if (MaxSupportedMigration.HasValue && MaxSupportedMigration.Value < 1)
+        {
+            errors.Add($"Manifest maxSupportedMigration ({MaxSupportedMigration.Value}) must be >= 1 when specified.");
         }
 
         return errors;

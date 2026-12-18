@@ -74,6 +74,8 @@ const CounterControl = ({ initialCounterId = null, standalone = true }) => {
   const [resumingTicketIds, setResumingTicketIds] = useState({});
   const [queueActiveTab, setQueueActiveTab] = useState('waiting'); // 'waiting' | 'held'
   const [counterStatus, setCounterStatus] = useState('active'); // 'active' | 'break' | 'offline'
+  const counterStatusRef = useRef('active');
+  counterStatusRef.current = counterStatus;
 
   // Statistics & Live Timing
   const [serviceDuration, setServiceDuration] = useState('00:00');
@@ -596,6 +598,9 @@ const CounterControl = ({ initialCounterId = null, standalone = true }) => {
   // --------------------------------------------------------------------------
   // Counter Workstation Socket Presence Registration
   // --------------------------------------------------------------------------
+  const loadCounterDetailsRef = useRef(null);
+  loadCounterDetailsRef.current = loadCounterDetails;
+
   useEffect(() => {
     if (!socket || !selectedCounterId) return;
 
@@ -608,19 +613,40 @@ const CounterControl = ({ initialCounterId = null, standalone = true }) => {
     const heartbeatTimer = setInterval(() => {
       if (socket.connected) {
         socket.emit('counter-heartbeat', { counterId: selectedCounterId, token: apiService.getToken() });
+        // Self-heal: still shown Offline while connected (e.g. the status read on reconnect
+        // raced the server restoring presence) -> announce presence again; the server then
+        // restores the status and broadcasts counter-status-changed, which re-reads it below.
+        if (counterStatusRef.current === 'offline' && currentCounterRef.current?.enabled !== false) {
+          registerCounterPresence();
+        }
       }
     }, 10000);
 
     const onConnect = () => registerCounterPresence();
     const onReconnect = () => registerCounterPresence();
 
+    // Keep the shown status in step with server presence changes for this counter.
+    const onCounterStatusChanged = (payload) => {
+      const changedId = payload?.counterId || payload?.id;
+      if (!changedId || String(changedId) !== String(selectedCounterId)) return;
+      const liveConnected = Boolean(socket.socket ? socket.socket.connected : socket.connected);
+      if (payload?.online === false && liveConnected) {
+        // A stale offline timer fired for a counter that is connected right now.
+        registerCounterPresence();
+        return;
+      }
+      if (loadCounterDetailsRef.current) loadCounterDetailsRef.current(selectedCounterId);
+    };
+
     socket.on('connect', onConnect);
     socket.on('reconnect', onReconnect);
+    socket.on('counter-status-changed', onCounterStatusChanged);
 
     return () => {
       clearInterval(heartbeatTimer);
       socket.off('connect', onConnect);
       socket.off('reconnect', onReconnect);
+      socket.off('counter-status-changed', onCounterStatusChanged);
     };
   }, [socket, selectedCounterId]);
 
@@ -1771,7 +1797,7 @@ const CounterControl = ({ initialCounterId = null, standalone = true }) => {
   // Identity / Department Displays
   const operatorName = user?.name || user?.username || 'Operator';
   const userRole = user?.role ? user.role.toUpperCase() : 'COUNTER OPERATOR';
-  const deptName = currentCounter?.department?.name || currentCounter?.departmentName || currentCounter?.department || 'Pharmacy';
+  const deptName = currentCounter?.department?.name || currentCounter?.departmentName || currentCounter?.department || 'General Service';
   
   const counterNumberValue = useMemo(() => {
     if (currentCounter?.counterNumber) return String(currentCounter.counterNumber);

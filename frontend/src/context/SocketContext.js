@@ -315,7 +315,13 @@ export const SocketProvider = ({ children }) => {
     };
 
     const handleStorageChange = (e) => {
-      if (e.key === 'qms_access_token' || e.key === 'qms_auth_user') {
+      if (
+        e.key === 'accessToken' ||
+        e.key === 'token' ||
+        e.key === 'user' ||
+        e.key === 'qms_access_token' ||
+        e.key === 'qms_auth_user'
+      ) {
         const token = apiService.getToken();
         const user = apiService.getCurrentUser();
         const userId = user ? (user.id || user._id || user.username) : null;
@@ -427,7 +433,9 @@ export const SocketProvider = ({ children }) => {
   // Enhanced emit function with error handling (stable callback)
   const emit = useCallback((event, data, callback) => {
     const currentSocket = socketRef.current;
-    if (!currentSocket || !isConnectedRef.current) {
+    // Trust the live socket flag too: inside 'connect' handlers the React state ref has not
+    // caught up yet, and refusing here dropped room/presence re-joins after a reconnect.
+    if (!currentSocket || !(currentSocket.connected || isConnectedRef.current)) {
       console.error('❌ Cannot emit event: Socket not connected');
       if (callback) callback(new Error('Socket not connected'));
       return false;

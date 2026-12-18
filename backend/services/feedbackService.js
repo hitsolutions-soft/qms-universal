@@ -1111,7 +1111,13 @@ async function submitFeedbackSubmission(payload = {}, poolOverride = null) {
   let departmentId = payload.departmentId && UUID_REGEX.test(String(payload.departmentId)) ? String(payload.departmentId) : null;
   const serviceId = payload.serviceId && UUID_REGEX.test(String(payload.serviceId)) ? String(payload.serviceId) : null;
   let ticketId = payload.ticketId && UUID_REGEX.test(String(payload.ticketId)) ? String(payload.ticketId) : null;
-  let ticketNumberSnapshot = payload.ticketNumber ? String(payload.ticketNumber).trim().slice(0, 30) : null;
+  const rawTicketIdProvided = payload.ticketId !== undefined && payload.ticketId !== null && String(payload.ticketId).trim() !== '';
+  const rawTicketNumberProvided = typeof payload.ticketNumber === 'string' && payload.ticketNumber.trim().length > 0;
+  let ticketNumberSnapshot = null;
+
+  if (rawTicketIdProvided && !ticketId) {
+    throw createFeedbackError('INVALID_TICKET_ID', 'Invalid ticket identifier format.', 400);
+  }
 
   const client = await pool.connect();
   try {
@@ -1134,7 +1140,8 @@ async function submitFeedbackSubmission(payload = {}, poolOverride = null) {
       };
     }
 
-    // 2. Resolve ticket if qrToken or ticketId supplied
+    // 2. Authoritatively resolve & validate ticket if qrToken, ticketId, or ticketNumber supplied.
+    //    Never persist unverified caller-supplied ticket numbers as verified ticket references.
     let ticketRow = null;
     if (payload.qrToken && typeof payload.qrToken === 'string' && payload.qrToken.trim().length >= 12) {
       const tokenHash = crypto.createHash('sha256').update(payload.qrToken.trim()).digest('hex');
@@ -1157,6 +1164,24 @@ async function submitFeedbackSubmission(payload = {}, poolOverride = null) {
         [ticketId]
       );
       ticketRow = tRows[0] || null;
+      if (!ticketRow) {
+        throw createFeedbackError('TICKET_NOT_FOUND', 'Ticket not found in local branch records.', 404);
+      }
+    } else if (rawTicketNumberProvided) {
+      const normalizedNum = String(payload.ticketNumber).trim().toUpperCase().slice(0, 30);
+      const { rows: tRows } = await client.query(
+        `SELECT id, ticket_number, department_id, status, generated_at, qr_token_revoked_at
+         FROM tickets
+         WHERE UPPER(ticket_number) = $1
+           AND generated_at >= NOW() - INTERVAL '48 hours'
+         ORDER BY generated_at DESC
+         LIMIT 1`,
+        [normalizedNum]
+      );
+      ticketRow = tRows[0] || null;
+      if (!ticketRow) {
+        throw createFeedbackError('TICKET_NOT_FOUND', 'Ticket not found or outside the valid feedback window.', 404);
+      }
     }
 
     if (ticketRow) {
@@ -1423,6 +1448,7 @@ async function updateComplaintStatus(submissionId, { complaintStatus, resolution
 
     await enqueueAtomicOutboxEvent(client, 'feedback_complaint', rows[0].id, 'UPDATE', {
       submission_id: rows[0].id,
+      idempotency_key: rows[0].idempotency_key,
       complaint_status: rows[0].complaint_status,
       resolution_notes: rows[0].resolution_notes,
       resolved_at: rows[0].resolved_at,

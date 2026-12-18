@@ -431,7 +431,8 @@ async function main() {
     const realAdmin = adminRows[0] || { id: '00000000-0000-0000-0000-000000000001', username: 'admin', role: 'admin' };
 
     const jwt = require('../backend/node_modules/jsonwebtoken');
-    const secret = process.env.JWT_SECRET || 'your-secret-key';
+    const { getJwtSecret } = require('../backend/services/jwtSecretService');
+    const secret = getJwtSecret();
     const adminToken = jwt.sign(
       { userId: realAdmin.id, username: realAdmin.username, role: 'admin' },
       secret,
@@ -487,7 +488,7 @@ async function main() {
         });
         assert.strictEqual(res.status, 400);
         assert.strictEqual(res.data.success, false);
-        assert(/embedded credentials/i.test(res.data.error));
+        assert(/embedded\s+(url\s+)?credentials/i.test(res.data.error));
       });
 
       await runTest('15. HTTP Route POST /pair: Rejects unsaved destination with HTTP 400', async () => {

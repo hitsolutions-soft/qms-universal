@@ -8,7 +8,9 @@ import {
   Clock, 
   Volume2, 
   VolumeX,
-  Building2
+  Building2,
+  AlertTriangle,
+  Tv
 } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 import { useSettings } from '../context/SettingsContext';
@@ -19,6 +21,7 @@ import { displayService } from '../services/displayService';
 import UniversalDisplayLayout from '../components/UniversalDisplayLayout';
 import { normalizeDisplayAppearance } from '../utils/appearanceStorage';
 import { useDeviceConnectionKeepalive } from '../hooks/useDeviceConnectionKeepalive';
+import { useTranslation } from '../utils/i18n';
 import '../styles/WaitingArea.css';
 
 const WaitingArea = () => {
@@ -26,6 +29,7 @@ const WaitingArea = () => {
   const socket = useSocket();
   const { ensureConnected } = socket;
   const { settings } = useSettings();
+  const { t, dir, resolveLocalizedName } = useTranslation(settings?.waitingScreen?.language || settings?.language);
   const { voiceService, voiceStatus, queueInfo, processAnnouncement, addAnnouncementListener } = useVoiceService();
 
   // Resolve registered display identity from:
@@ -1563,9 +1567,9 @@ const WaitingArea = () => {
   // Unknown or Deleted Display Screen State
   if (displayNotFound || displayConfig?.status === 'deleted' || displayConfig?.isDeleted) {
     return (
-      <div className="tv-display-paused-screen tv-display-not-found-screen">
+      <div className="tv-display-paused-screen tv-display-not-found-screen" dir={dir}>
         <div className="tv-paused-icon-circle" style={{ borderColor: '#ef4444', background: 'rgba(239, 68, 68, 0.1)' }}>
-          <i className="fas fa-exclamation-triangle" style={{ color: '#ef4444' }}></i>
+          <AlertTriangle size={40} style={{ color: '#ef4444' }} aria-hidden="true" />
         </div>
         <h1 className="tv-paused-title" style={{ color: '#ef4444' }}>
           DISPLAY UNAVAILABLE
@@ -1583,9 +1587,9 @@ const WaitingArea = () => {
   // Disabled Display Screen State
   if (!isDisplayEnabled) {
     return (
-      <div className="tv-display-paused-screen" data-qms-appearance={screenTheme}>
+      <div className="tv-display-paused-screen" dir={dir} data-qms-appearance={screenTheme}>
         <div className="tv-paused-icon-circle">
-          <i className="fas fa-tv"></i>
+          <Tv size={40} aria-hidden="true" />
         </div>
         <h1 className="tv-paused-title">
           DISPLAY PAUSED
@@ -1652,6 +1656,7 @@ const WaitingArea = () => {
   return (
     <div
       className="waiting-area-tv-screen"
+      dir={dir}
       data-qms-appearance={screenTheme}
       style={waitingSettings.backgroundColor ? { backgroundColor: waitingSettings.backgroundColor } : undefined}
     >
@@ -1699,7 +1704,7 @@ const WaitingArea = () => {
           <div className={`tv-connection-pill status-${socket?.socket?.connected || socket?.connected || socket?.isConnected ? 'connected' : (socket?.connectionStatus === 'reconnecting' ? 'reconnecting' : 'disconnected')}`} title={`Socket Status: ${socket?.socket?.connected || socket?.connected || socket?.isConnected ? 'CONNECTED' : (socket?.connectionStatus || 'DISCONNECTED').toUpperCase()}`}>
             <span className="status-dot"></span>
             <span className="status-text">
-              {socket?.socket?.connected || socket?.connected || socket?.isConnected ? 'LIVE' : socket?.connectionStatus === 'reconnecting' ? 'RECONNECTING' : 'OFFLINE'}
+              {socket?.socket?.connected || socket?.connected || socket?.isConnected ? t('app.live') : socket?.connectionStatus === 'reconnecting' ? t('app.reconnecting') : t('app.offline')}
             </span>
           </div>
 
@@ -1816,7 +1821,7 @@ const WaitingArea = () => {
           <div className={`tv-now-serving-card-large ${isAnnouncing ? 'announcing-flash' : ''} ${!hasActiveCall ? 'is-empty-state' : ''}`}>
             <div className="now-serving-top-pill">
               <Volume2 size={16} />
-              <span>{hasActiveCall ? 'NOW SERVING' : 'WAITING AREA'}</span>
+              <span>{hasActiveCall ? t('display.nowServing') : t('display.waitingList')}</span>
             </div>
 
             <div className={`now-serving-token-giant ${!hasActiveCall ? 'token-placeholder' : ''}`}>
@@ -1827,8 +1832,8 @@ const WaitingArea = () => {
               <>
                 {destinationCounter && (
                   <>
-                    <div className="now-serving-counter-at">AT</div>
-                    <div className="now-serving-counter-title">COUNTER {destinationCounter}</div>
+                    <div className="now-serving-counter-at">{t('display.proceedTo')}</div>
+                    <div className="now-serving-counter-title">{t('display.counter')} {destinationCounter}</div>
                   </>
                 )}
                 {destinationDept && (
@@ -1838,21 +1843,19 @@ const WaitingArea = () => {
                   </div>
                 )}
                 <div className="now-serving-bottom-alert">
-                  <Volume2 size={18} className={isAnnouncing ? 'fa-beat' : ''} />
+                  <Volume2 size={18} />
                   <span>
-                    {isAnnouncing 
-                      ? `PLEASE PROCEED TO COUNTER ${destinationCounter || '1'}` 
-                      : `Please proceed to ${destinationCounter ? `Counter ${destinationCounter}` : 'the counter'}. Thank you!`}
+                    {`${t('display.proceedTo')} ${destinationCounter ? `${t('display.counter')} ${destinationCounter}` : t('display.counter')}`}
                   </span>
                 </div>
               </>
             ) : (
               <>
                 {/* Single un-duplicated empty state message */}
-                <div className="now-serving-empty-title">Waiting for the next call</div>
+                <div className="now-serving-empty-title">{t('display.noActiveCalls')}</div>
                 {/* Show destination information only when it represents actual configured context */}
                 {destinationCounter && (
-                  <div className="now-serving-counter-title">COUNTER {destinationCounter}</div>
+                  <div className="now-serving-counter-title">{t('display.counter')} {destinationCounter}</div>
                 )}
                 {destinationDept && (
                   <div className="now-serving-dept-badge">
@@ -1872,7 +1875,7 @@ const WaitingArea = () => {
             <div className="tv-queue-card">
               <div className="card-header-blue-title">
                 <Users size={18} />
-                <span>NEXT IN QUEUE</span>
+                <span>{t('display.nextInQueue')}</span>
               </div>
               <div className="tv-table-wrapper">
                 <table className={`tv-queue-table ${(!nextInQueueTickets || nextInQueueTickets.length === 0) ? 'is-empty' : ''}`}>
@@ -1882,13 +1885,13 @@ const WaitingArea = () => {
                         <tr key={row._id || idx}>
                           <td className="ticket-cell-blue">{safeStr(row.ticketNumber || row.number)}</td>
                           <td>{safeStr(row.deptName || row.department?.name || 'General')}</td>
-                          <td className="right-cell">{row.assignedCounter ? `Counter ${row.assignedCounter.counterNumber || row.assignedCounter}` : 'Waiting'}</td>
+                          <td className="right-cell">{row.assignedCounter ? `${t('display.counter')} ${row.assignedCounter.counterNumber || row.assignedCounter}` : t('dashboard.waiting')}</td>
                         </tr>
                       ))
                     ) : (
                       <tr>
                         <td colSpan="3" className="tv-empty-queue-cell">
-                          No tickets currently in queue
+                          {t('display.noWaiting')}
                         </td>
                       </tr>
                     )}
@@ -1901,7 +1904,7 @@ const WaitingArea = () => {
             <div className="tv-queue-card">
               <div className="card-header-green-title">
                 <CheckCircle2 size={18} />
-                <span>RECENTLY CALLED</span>
+                <span>{t('display.recentlyCalled')}</span>
               </div>
               <div className="tv-table-wrapper">
                 <table className={`tv-queue-table ${(!recentlyServedTickets || recentlyServedTickets.length === 0) ? 'is-empty' : ''}`}>
@@ -1910,11 +1913,11 @@ const WaitingArea = () => {
                       recentlyServedTickets.slice(0, 5).map((row, idx) => {
                         const tNum = safeStr(row.ticketNumber || row.number);
                         const cNum = row.assignedCounter ? (typeof row.assignedCounter === 'object' ? row.assignedCounter.counterNumber : row.assignedCounter) : (row.assignedCounterNumber || '1');
-                        const timeStr = row.calledAt ? new Date(row.calledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just Now';
+                        const timeStr = row.calledAt ? new Date(row.calledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
                         return (
                           <tr key={row._id || idx}>
                             <td className="ticket-cell-green">{tNum}</td>
-                            <td>Counter {cNum}</td>
+                            <td>{t('display.counter')} {cNum}</td>
                             <td className="right-cell muted-text">{timeStr}</td>
                           </tr>
                         );
@@ -1922,7 +1925,7 @@ const WaitingArea = () => {
                     ) : (
                       <tr>
                         <td colSpan="3" className="tv-empty-queue-cell">
-                          No recent calls yet
+                          {t('display.noActiveCalls')}
                         </td>
                       </tr>
                     )}
@@ -1938,7 +1941,7 @@ const WaitingArea = () => {
       <div className="tv-other-departments-section">
         <div className="section-title-small">
           <Building2 size={15} />
-          <span>OTHER DEPARTMENTS</span>
+          <span>{t('nav.departments')}</span>
         </div>
         <div className="other-depts-grid-6">
           {departments && departments.length > 0 ? (
@@ -1951,19 +1954,19 @@ const WaitingArea = () => {
 
               return (
                 <div key={dept._id || idx} className="other-dept-tv-card">
-                  <span className={`other-dept-header-title text-${deptColor}`}>{safeStr(dept.name).toUpperCase()}</span>
+                  <span className={`other-dept-header-title text-${deptColor}`}>{safeStr(resolveLocalizedName(dept)).toUpperCase()}</span>
                   <span className={`other-dept-ticket-bold text-${deptColor}`}>{safeStr(currentTicketNum)}</span>
-                  <span className={`other-dept-counter-pill bg-${deptColor}`}>Active Dept</span>
+                  <span className={`other-dept-counter-pill bg-${deptColor}`}>{t('display.department')}</span>
                   <div className="other-dept-waiting-row">
                     <Users size={13} />
-                    <span><strong>{waitingCount}</strong> Waiting</span>
+                    <span><strong>{waitingCount}</strong> {t('dashboard.waiting')}</span>
                   </div>
                 </div>
               );
             })
           ) : (
             <div style={{ color: '#94a3b8', fontSize: '13px', padding: '6px 10px' }}>
-              No active departments configured
+              {t('dispenser.noDepartments')}
             </div>
           )}
         </div>
@@ -1973,10 +1976,10 @@ const WaitingArea = () => {
       <div className="tv-bottom-navy-ticker-bar">
         <div className="ticker-left-msg">
           <Volume2 size={14} />
-          <span>{safeStr(customMessage || `Welcome to ${hospitalTitle} • Thank you for your patience`)}</span>
+          <span>{safeStr(customMessage || t('display.tickerFallback'))}</span>
         </div>
         <div className="ticker-right-branding">
-          Powered by Queue Management System | Version 2
+          {t('app.title')}
         </div>
       </div>
     </div>

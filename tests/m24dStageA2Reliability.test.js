@@ -123,7 +123,14 @@ function installFakeClock(initialNowMs = 1_700_000_000_000) {
     tasks.set(id, { id, fn, args, runAt: nowMs + safeDelay, intervalMs: null });
     return id;
   };
+  // Fake ids are numbers. A real Timeout object armed before install (e.g. a pg-pool idle-client
+  // timer) must still be cleared for real; ignoring it let that timer end a pooled client mid-query
+  // later ("Connection terminated").
   global.clearTimeout = (id) => {
+    if (id !== null && typeof id === 'object') {
+      origClearTimeout(id);
+      return;
+    }
     tasks.delete(id);
   };
   global.setInterval = (fn, delay = 0, ...args) => {
@@ -133,12 +140,30 @@ function installFakeClock(initialNowMs = 1_700_000_000_000) {
     return id;
   };
   global.clearInterval = (id) => {
+    if (id !== null && typeof id === 'object') {
+      origClearInterval(id);
+      return;
+    }
     tasks.delete(id);
   };
+
+  // Optional busy probe: while it returns true (e.g. a syncOnce still awaiting real PostgreSQL
+  // I/O), keep yielding on the REAL timer, bounded, so assertions never race database latency.
+  let busyProbe = null;
+  function setBusyProbe(fn) { busyProbe = typeof fn === 'function' ? fn : null; }
 
   async function flushMicrotasks(rounds = 8) {
     for (let i = 0; i < rounds; i++) {
       await new Promise((resolve) => origSetTimeout(resolve, 0));
+    }
+    if (busyProbe) {
+      const deadline = origNow() + 5000;
+      while (busyProbe() && origNow() < deadline) {
+        await new Promise((resolve) => origSetTimeout(resolve, 5));
+      }
+      for (let i = 0; i < rounds; i++) {
+        await new Promise((resolve) => origSetTimeout(resolve, 0));
+      }
     }
   }
 
@@ -177,9 +202,11 @@ function installFakeClock(initialNowMs = 1_700_000_000_000) {
     global.setInterval = origSetInterval;
     global.clearInterval = origClearInterval;
     tasks.clear();
+    busyProbe = null;
   }
 
-  return { advanceBy, flushMicrotasks, getNow: () => nowMs, restore };
+  const pendingDelays = () => [...tasks.values()].map((t) => t.runAt - nowMs).sort((a, b) => a - b);
+  return { advanceBy, flushMicrotasks, getNow: () => nowMs, pendingDelays, setBusyProbe, restore };
 }
 
 /**
@@ -294,6 +321,15 @@ async function main() {
     const syncRouter = require('../backend/routes/sync');
 
     branchVault.resetCache();
+
+    // C-4 watermark gating (Universal migrations 054/055) fails closed before any heartbeat or
+    // batch when the local sync schema state is unknown. These publisher-reliability scenarios
+    // mock the transport, not the watermark bootstrap, so treat the branch as reconciled —
+    // the same stub headOfficeHeartbeatLoop / headOfficeLifecycle25b use.
+    HeadOfficeSyncPublisher.prototype._getWatermarkReconciliationState = async () => ({
+      schemaState: 'post_055',
+      reconciled: true
+    });
 
     // ========================================================================
     // GROUP A2-01: Publisher Lifecycle Race Resolution
@@ -775,8 +811,11 @@ async function main() {
       branchVault.hasCredentials = () => true;
       branchVault.getCredentials = () => testCreds;
 
+      let pub = null;
       try {
-        const pub = new HeadOfficeSyncPublisher({ pool });
+        pub = new HeadOfficeSyncPublisher({ pool });
+        const activePub = pub;
+        clock.setBusyProbe(() => Boolean(activePub._isSyncing || activePub._immediateInFlight || activePub._inFlightConnectivityPromise));
         let postAttempts = 0;
         let returnStatus = 503;
 
@@ -791,7 +830,7 @@ async function main() {
 
         pub.start(1000); // 1s polling interval vs >= 2s..10s backoff!
         await clock.flushMicrotasks();
-        assert.strictEqual(postAttempts, 1, 'Initial start probe+sync executes attempt #1');
+        assert.strictEqual(postAttempts, 1, `Initial start probe+sync executes attempt #1 (online=${pub._isOnline}, syncing=${pub._isSyncing}, lastError=${pub._lastError}, pendingFakeTimers=${JSON.stringify(clock.pendingDelays())})`);
         assert.strictEqual(pub._consecutiveErrors, 1);
 
         // Clear per-row next_retry_at once to isolate publisher-level _nextRetryAttemptAt enforcement during attempt #2
@@ -829,9 +868,10 @@ async function main() {
         assert.strictEqual(postAttempts, 3, 'Recovery retry executes immediately after attempt #2 deadline');
         assert.strictEqual(pub._consecutiveErrors, 0);
         assert.strictEqual(pub._nextRetryAttemptAt, null);
-
-        pub.stop();
       } finally {
+        // Always stop, even on failure: a leaked publisher keeps running startup reconciliation
+        // against the shared database and corrupts later tests (A2-04.2).
+        if (pub) pub.stop();
         clock.restore();
         branchVault.getCredentials = origGetCreds;
         branchVault.hasCredentials = origHasCreds;
@@ -967,26 +1007,59 @@ async function main() {
       }
     });
 
-    await runAsyncTest('A2-04.3: Repeated transient failures reach max 10 attempts -> blocked; QMS_DISABLE_CLOUD_SYNC=1 produces zero outbound traffic', async () => {
+    await runAsyncTest('A2-04.3: Transient failures >10 attempts stay pending with prolonged-retry visibility; only confirmed semantic rejections block; QMS_DISABLE_CLOUD_SYNC=1 produces zero outbound traffic', async () => {
       await pool.query('TRUNCATE sync_outbox RESTART IDENTITY CASCADE');
       const retryTicket = crypto.randomUUID();
-      const { rows: [ins] } = await pool.query(
+      const semanticTicket = crypto.randomUUID();
+      const { rows: [ins, semanticIns] } = await pool.query(
         `INSERT INTO sync_outbox (entity_type, entity_id, operation, payload)
-         VALUES ('tickets', $1, 'INSERT', $2::jsonb)
+         VALUES
+           ('tickets', $1, 'INSERT', $3::jsonb),
+           ('tickets', $2, 'INSERT', $4::jsonb)
          RETURNING id, operation_id`,
-        [retryTicket, JSON.stringify({ id: retryTicket, ticket_number: 'MAX10', department_id: dept.id, department_name: 'Cardiology', status: 'waiting', created_at: new Date().toISOString() })]
+        [
+          retryTicket,
+          semanticTicket,
+          JSON.stringify({ id: retryTicket, ticket_number: 'TRAN12', department_id: dept.id, department_name: 'Cardiology', status: 'waiting', created_at: new Date().toISOString() }),
+          JSON.stringify({ id: semanticTicket, ticket_number: 'SEM422', department_id: dept.id, department_name: 'Cardiology', status: 'waiting', created_at: new Date().toISOString() })
+        ]
       );
 
       const pub = new HeadOfficeSyncPublisher({ pool });
-      for (let attempt = 1; attempt <= 10; attempt++) {
+      const prolongedEvents = [];
+      pub.on('prolongedRetry', (ev) => prolongedEvents.push(ev));
+
+      for (let attempt = 1; attempt <= 12; attempt++) {
         await pub.recordEventDeliveryFailure(ins.id, ins.operation_id, `Simulated 503 failure #${attempt}`);
       }
-      const { rows: [blocked] } = await pool.query(
+      const { rows: [retrying] } = await pool.query(
         `SELECT status, attempts, next_retry_at FROM head_office_sync_delivery WHERE outbox_id = $1`,
         [ins.id]
       );
-      assert.strictEqual(blocked.attempts, 10);
-      assert.strictEqual(blocked.status, 'blocked');
+      assert.strictEqual(retrying.attempts, 12);
+      assert.strictEqual(retrying.status, 'pending', 'Transient failures beyond 10 attempts must NEVER permanently block valid events');
+      assert.ok(retrying.next_retry_at !== null && new Date(retrying.next_retry_at).getTime() > Date.now(), 'Transient failures must keep a scheduled future next_retry_at');
+      assert.ok(prolongedEvents.length >= 1, 'Prolonged retry operational event must be emitted once threshold is reached');
+      assert.strictEqual(pub.getStatus().prolongedRetryWarning, true);
+
+      const diagBeforeSemantic = await pub.getDiagnostics();
+      assert.strictEqual(diagBeforeSemantic.prolongedRetryWarning, true);
+      assert.strictEqual(diagBeforeSemantic.outboxStats.prolongedRetryCount, 1);
+      assert.strictEqual(diagBeforeSemantic.outboxStats.blockedCount, 0);
+
+      // Confirmed individual semantic rejection MUST still quarantine immediately to blocked
+      await pub.recordEventDeliveryFailure(
+        semanticIns.id,
+        semanticIns.operation_id,
+        'Cloud 422 Quarantine: PROHIBITED_PII_OR_SECRET',
+        { permanent: true }
+      );
+      const { rows: [blocked] } = await pool.query(
+        `SELECT status, attempts, next_retry_at FROM head_office_sync_delivery WHERE outbox_id = $1`,
+        [semanticIns.id]
+      );
+      assert.strictEqual(blocked.attempts, 1);
+      assert.strictEqual(blocked.status, 'blocked', 'Confirmed individual semantic rejection must quarantine to blocked');
       assert.strictEqual(blocked.next_retry_at, null);
 
       // Pause mode silence verification
@@ -1307,16 +1380,23 @@ async function main() {
       branchVault.getCredentials = () => testCreds;
 
       let resolvePost;
+      let signalPostInFlight;
+      const postInFlight = new Promise((r) => { signalPostInFlight = r; });
       pub._postBatchToEndpoint = (_creds, batch) => {
         if (batch.length === 0) return Promise.resolve({ statusCode: 200, body: { success: true } });
         return new Promise((resolve) => {
           resolvePost = () => resolve({ statusCode: 200, body: { success: true, accepted_ids: batch.map((e) => e.event_id) } });
+          signalPostInFlight();
         });
       };
 
       try {
         const syncPromise = pub.syncOnce();
-        await new Promise((r) => setTimeout(r, 25));
+        // Shut down only once the batch POST is actually in flight (a fixed delay raced under load).
+        await Promise.race([
+          postInFlight,
+          new Promise((_, reject) => setTimeout(() => reject(new Error('syncOnce() never issued the batch POST within 15s')), 15000).unref())
+        ]);
 
         const s1 = pub.shutdown({ drainTimeoutMs: 1500 });
         const s2 = pub.shutdown({ drainTimeoutMs: 1500 });

@@ -113,6 +113,7 @@ const UI_STRINGS = {
     returningIn: 'Returning to welcome screen in',
     seconds: 's',
     doneNow: 'Start New Response',
+    returnToTickets: 'Back to Tickets',
     skipTicket: 'Continue Anonymously',
     ticketLinkedBadge: 'Linked Ticket',
     progressLabel: 'Progress',
@@ -148,6 +149,7 @@ const UI_STRINGS = {
     returningIn: 'مرکزی اسکرین پر واپسی',
     seconds: 'سیکنڈ',
     doneNow: 'نئی رائے دیں',
+    returnToTickets: 'ٹکٹ حاصل کریں',
     skipTicket: 'بغیر ٹکٹ جاری رکھیں',
     ticketLinkedBadge: 'منسلک ٹکٹ',
     progressLabel: 'پیش رفت',
@@ -164,8 +166,9 @@ const UI_STRINGS = {
  *  - mode="kiosk"   (Deployment A): Authenticated Touchscreen Feedback Kiosk (/feedback-kiosk/:dispenserId?)
  *  - mode="station" (Deployment C): Existing Screen / Tablet Feedback-Only URL (/feedback-station/:questionnaireId?)
  */
-const FeedbackDispenser = ({ mode = 'kiosk' }) => {
-  const { dispenserId, questionnaireId: routeQuestionnaireId } = useParams();
+const FeedbackDispenser = ({ mode = 'kiosk', dispenserIdOverride = null, onReturnToTickets = null }) => {
+  const { dispenserId: routeDispenserId, questionnaireId: routeQuestionnaireId } = useParams();
+  const dispenserId = dispenserIdOverride || routeDispenserId || null;
   const [searchParams] = useSearchParams();
   const isStationMode = mode === 'station';
 
@@ -368,7 +371,7 @@ const FeedbackDispenser = ({ mode = 'kiosk' }) => {
     setActiveQuestionnaire(config?.questionnaire || null);
   }, [config, urlDepartmentId, urlServiceId, urlLang]);
 
-  // Automatic return to welcome screen after thank-you countdown
+  // Automatic return to welcome screen (or ticket dispenser) after thank-you countdown
   useEffect(() => {
     if (step !== 'thanks') return undefined;
     setCountdown(autoResetSeconds);
@@ -377,7 +380,11 @@ const FeedbackDispenser = ({ mode = 'kiosk' }) => {
         if (prev <= 1) {
           clearInterval(thanksTimerRef.current);
           thanksTimerRef.current = null;
-          resetToWelcome();
+          if (typeof onReturnToTickets === 'function') {
+            onReturnToTickets();
+          } else {
+            resetToWelcome();
+          }
           return 0;
         }
         return prev - 1;
@@ -389,16 +396,20 @@ const FeedbackDispenser = ({ mode = 'kiosk' }) => {
         thanksTimerRef.current = null;
       }
     };
-  }, [step, autoResetSeconds, resetToWelcome]);
+  }, [step, autoResetSeconds, resetToWelcome, onReturnToTickets]);
 
-  // Inactivity timeout: automatically reset abandoned forms to Welcome screen
+  // Inactivity timeout: automatically reset abandoned forms to Welcome screen (or ticket dispenser)
   const bumpInactivityTimer = useCallback(() => {
     if (inactivityTimerRef.current) clearTimeout(inactivityTimerRef.current);
     if (step === 'welcome' || step === 'thanks') return;
     inactivityTimerRef.current = setTimeout(() => {
-      resetToWelcome();
+      if (typeof onReturnToTickets === 'function') {
+        onReturnToTickets();
+      } else {
+        resetToWelcome();
+      }
     }, inactivityTimeoutSeconds * 1000);
-  }, [step, inactivityTimeoutSeconds, resetToWelcome]);
+  }, [step, inactivityTimeoutSeconds, resetToWelcome, onReturnToTickets]);
 
   useEffect(() => {
     bumpInactivityTimer();
@@ -445,12 +456,22 @@ const FeedbackDispenser = ({ mode = 'kiosk' }) => {
 
   const handleVerifyTicket = async (e) => {
     e.preventDefault();
-    if (!ticketInput.trim()) return;
+    const raw = ticketInput.trim();
+    if (!raw) return;
     setVerifyingTicket(true);
     setTicketError(null);
     try {
+      // Support both typed ticket numbers (e.g. A001) and scanned QR tracking URLs or raw opaque tokens
+      let qrToken = null;
+      const urlTokenMatch = raw.match(/[?&]t=([A-Za-z0-9_-]{12,64})/);
+      if (urlTokenMatch) {
+        qrToken = decodeURIComponent(urlTokenMatch[1]);
+      } else if (/^[A-Za-z0-9_-]{20,64}$/.test(raw) && !/^[A-Z]{1,4}-?\d{1,5}$/i.test(raw)) {
+        qrToken = raw;
+      }
+
       const res = await feedbackService.verifyKioskTicket({
-        ticketNumber: ticketInput.trim(),
+        ...(qrToken ? { qrToken } : { ticketNumber: raw }),
         dispenserId: config?.dispenser?.id || undefined
       });
       if (res.alreadySubmitted && !res.allowMultiplePerTicket) {
@@ -464,7 +485,7 @@ const FeedbackDispenser = ({ mode = 'kiosk' }) => {
       if (res.questionnaire) setActiveQuestionnaire(res.questionnaire);
       setStep('form');
     } catch (err) {
-      setTicketError(err.message || 'Ticket could not be verified.');
+      setTicketError(err.message || (language === 'ur' ? 'ٹکٹ کی تصدیق نہیں ہو سکی۔' : 'Ticket could not be verified.'));
     } finally {
       setVerifyingTicket(false);
     }
@@ -571,10 +592,10 @@ const FeedbackDispenser = ({ mode = 'kiosk' }) => {
 
   if (loading) {
     return (
-      <div className="fb-kiosk-shell fb-kiosk-center">
+      <div className={`fb-kiosk-shell fb-kiosk-center ${rtl ? 'fb-kiosk-rtl' : ''}`} dir={rtl ? 'rtl' : 'ltr'}>
         <div className="fb-loader-card">
           <Loader2 size={44} className="fb-spin" color="#0f766e" />
-          <p>Preparing Feedback Survey...</p>
+          <p>{rtl ? 'رائے فارم لوڈ ہو رہا ہے...' : 'Preparing Feedback Survey...'}</p>
         </div>
       </div>
     );
@@ -582,16 +603,26 @@ const FeedbackDispenser = ({ mode = 'kiosk' }) => {
 
   if (loadError || !activeVersion) {
     return (
-      <div className="fb-kiosk-shell fb-kiosk-center">
+      <div className={`fb-kiosk-shell fb-kiosk-center ${rtl ? 'fb-kiosk-rtl' : ''}`} dir={rtl ? 'rtl' : 'ltr'}>
         <div className="fb-loader-card">
           <AlertCircle size={48} color="#dc2626" />
-          <h2>{loadError || 'No active feedback questionnaire is published yet.'}</h2>
+          <h2>{loadError || (rtl ? 'ابھی تک کوئی فعال سوالنامہ شائع نہیں کیا گیا۔' : 'No active feedback questionnaire is published yet.')}</h2>
           <p className="fb-welcome-sub" style={{ marginBottom: 18 }}>
-            Please publish an active feedback questionnaire in Feedback Management.
+            {rtl
+              ? 'براہ کرم سیٹنگز → فیڈ بیک میں ایک فعال سوالنامہ شائع کریں۔'
+              : 'Please publish an active feedback questionnaire in Settings → Feedback.'}
           </p>
-          <button type="button" className="fb-kiosk-primary-btn" onClick={() => loadConfig()}>
-            Retry
-          </button>
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+            {typeof onReturnToTickets === 'function' && (
+              <button type="button" className="fb-kiosk-secondary-btn" onClick={onReturnToTickets}>
+                <Ticket size={18} />
+                <span>{t.returnToTickets}</span>
+              </button>
+            )}
+            <button type="button" className="fb-kiosk-primary-btn" onClick={() => loadConfig()}>
+              {rtl ? 'دوبارہ کوشش کریں' : 'Retry'}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -617,10 +648,26 @@ const FeedbackDispenser = ({ mode = 'kiosk' }) => {
         </div>
 
         <div className="fb-kiosk-controls">
+          {typeof onReturnToTickets === 'function' && (
+            <button
+              type="button"
+              id="btn-fb-return-to-tickets"
+              className="fb-return-tickets-btn"
+              onClick={onReturnToTickets}
+            >
+              <Ticket size={16} aria-hidden="true" />
+              <span>{t.returnToTickets}</span>
+            </button>
+          )}
+
           {(!isOnline || queuedCount > 0) && (
             <div className="fb-offline-chip" role="status">
               <WifiOff size={15} />
-              <span>{!isOnline ? 'Offline' : `${queuedCount} pending sync`}</span>
+              <span>
+                {!isOnline
+                  ? (rtl ? 'آف لائن' : 'Offline')
+                  : (rtl ? `${queuedCount} مطابقت پذیری کے منتظر` : `${queuedCount} pending sync`)}
+              </span>
             </div>
           )}
 

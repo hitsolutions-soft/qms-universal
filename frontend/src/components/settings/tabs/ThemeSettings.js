@@ -24,16 +24,16 @@ const ThemeSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, onPat
       backgroundColor: '#f8fafc',
       accentColor: '#10b981',
       fontFamily: 'Inter',
-      description: 'Clean medical sky blue theme with crisp high contrast'
+      description: 'Clean modern sky blue theme with crisp high contrast'
     },
     healthcare: {
-      name: 'Healthcare Emerald',
+      name: 'Service Emerald',
       primaryColor: '#059669',
       secondaryColor: '#1e293b',
       backgroundColor: '#f0fdf4',
       accentColor: '#f59e0b',
       fontFamily: 'Inter',
-      description: 'Calming clinical green palette designed for healthcare spaces'
+      description: 'Calming emerald green palette designed for welcoming service centers'
     },
     corporate: {
       name: 'Corporate Navy Slate',
@@ -42,34 +42,34 @@ const ThemeSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, onPat
       backgroundColor: '#f8fafc',
       accentColor: '#0284c7',
       fontFamily: 'Inter',
-      description: 'Authoritative dark slate palette for executive facilities'
+      description: 'Authoritative dark slate palette for executive offices & branches'
     },
     emergency: {
-      name: 'Emergency Crimson',
+      name: 'High-Alert Crimson',
       primaryColor: '#dc2626',
       secondaryColor: '#450a0a',
       backgroundColor: '#fef2f2',
       accentColor: '#ef4444',
       fontFamily: 'Roboto',
-      description: 'High-visibility vibrant alert theme for trauma & emergency centers'
+      description: 'High-visibility crimson palette for urgent & express service desks'
     },
     soothing: {
-      name: 'Soothing Lavender',
+      name: 'Calm Lavender',
       primaryColor: '#7c3aed',
       secondaryColor: '#2e1065',
       backgroundColor: '#faf5ff',
       accentColor: '#06b6d4',
       fontFamily: 'Segoe UI',
-      description: 'Comforting purple tone ideal for pediatric & wellness wings'
+      description: 'Comforting purple palette suited for family & advisory lounges'
     },
     classic: {
-      name: 'Classic Clinical Teal',
+      name: 'Classic Service Teal',
       primaryColor: '#0891b2',
       secondaryColor: '#164e63',
       backgroundColor: '#ecfeff',
       accentColor: '#ea580c',
       fontFamily: 'Arial',
-      description: 'Traditional clinical turquoise theme with strong legibility'
+      description: 'Traditional turquoise palette with strong legibility on large screens'
     }
   };
 
@@ -113,7 +113,7 @@ const ThemeSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, onPat
               <Palette size={20} color="#0284c7" />
               Theme & Visual Styling
             </h2>
-            <p>Select preset clinical color palettes or fine-tune brand typography and elevation</p>
+            <p>Select preset brand color palettes or fine-tune typography and elevation</p>
           </div>
           <button 
             type="button"
@@ -151,7 +151,7 @@ const ThemeSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, onPat
         <div className="settings-section-card">
           <div className="settings-section-header">
             <div className="section-title-wrap">
-              <h2>Professionally Tuned Healthcare Themes</h2>
+              <h2>Professionally Tuned Brand Themes</h2>
               <p>Click any template card below to immediately apply its harmonious palette</p>
             </div>
           </div>
@@ -164,6 +164,15 @@ const ThemeSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, onPat
                   key={key}
                   className={`theme-template-card ${isSelected ? 'active' : ''}`}
                   onClick={() => applyTemplate(t)}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isSelected}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      applyTemplate(t);
+                    }
+                  }}
                 >
                   <div 
                     className="theme-banner-preview"
@@ -320,7 +329,7 @@ const ThemeSettings = ({ settings, onSettingsChange, setHasUnsavedChanges, onPat
                   value={settings.themes?.fontFamily || 'Inter'}
                   onChange={(e) => handleThemeChange('fontFamily', e.target.value)}
                 >
-                  <option value="Inter">Inter (Recommended Clean Medical)</option>
+                  <option value="Inter">Inter (Recommended Clean Modern)</option>
                   <option value="Segoe UI">Segoe UI (Windows Native)</option>
                   <option value="Roboto">Roboto (Google Material)</option>
                   <option value="Open Sans">Open Sans (High Legibility)</option>

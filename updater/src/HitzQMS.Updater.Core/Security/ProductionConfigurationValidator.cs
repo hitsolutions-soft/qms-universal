@@ -17,7 +17,25 @@ public static class ProductionConfigurationValidator
             return errors;
         }
 
-        if (!Uri.TryCreate(options.UpdateApiBaseUrl, UriKind.Absolute, out var apiUri) ||
+        if (options.UsesGitHubReleases)
+        {
+            if (string.IsNullOrWhiteSpace(options.GitHubRepository) ||
+                !System.Text.RegularExpressions.Regex.IsMatch(options.GitHubRepository.Trim(), @"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))
+            {
+                errors.Add("GitHubReleases update source requires GitHubRepository as 'owner/name'.");
+            }
+
+            if (!Uri.TryCreate(options.GitHubApiBaseUrl, UriKind.Absolute, out var ghApi) ||
+                !string.Equals(ghApi.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add("GitHubApiBaseUrl must be a valid HTTPS URI.");
+            }
+        }
+        else if (!string.Equals(options.UpdateSource, UpdateSources.ControlPlane, StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add($"Unknown UpdateSource '{options.UpdateSource}' (use ControlPlane or GitHubReleases).");
+        }
+        else if (!Uri.TryCreate(options.UpdateApiBaseUrl, UriKind.Absolute, out var apiUri) ||
             !string.Equals(apiUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
         {
             errors.Add("Production UpdateApiBaseUrl must be a valid HTTPS URI.");

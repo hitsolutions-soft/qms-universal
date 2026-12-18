@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { getQmsDataDir, getLahoreProgramDataDir } = require('../config/qmsRuntimePaths');
+const { getQmsDataDir, getUniversalProgramDataDir } = require('../config/qmsRuntimePaths');
 const branchVault = require('../services/branchVault');
 
 const ALGORITHM = 'aes-256-gcm';
@@ -15,7 +15,7 @@ let cachedKey = null;
  * Resolves or derives the protected server-side key for authenticated encryption.
  * Priority:
  * 1. Environment variable CREDENTIAL_VAULT_KEY or MASTER_ENCRYPTION_KEY
- * 2. Protected keyfile in ProgramData/HospitalQMS/vault.key (or Lahore vault)
+ * 2. Protected keyfile in ProgramData/HitzQMS/vault/credential_vault.key
  * 3. Independent deterministic key derivation via scrypt (decoupled from JWT secrets)
  */
 function getVaultKey() {
@@ -35,7 +35,7 @@ function getVaultKey() {
   // 2. Protected file system location
   const candidates = [
     path.join(branchVault.resolveVaultDir(), 'credential_vault.key'),
-    path.join(getLahoreProgramDataDir(), 'vault.key'),
+    path.join(getUniversalProgramDataDir(), 'vault.key'),
     path.join(getQmsDataDir(), 'vault.key'),
     path.join(__dirname, '..', 'data', 'vault.key')
   ];

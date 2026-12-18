@@ -18,6 +18,7 @@ import LoginLockoutSettings from './tabs/LoginLockoutSettings';
 import ConnectionCenter from '../ConnectionCenter';
 import HeadOfficeSettings from './tabs/HeadOfficeSettings';
 import ReceiptSettings from './tabs/ReceiptSettings';
+import FeedbackSettingsTab from './tabs/FeedbackSettingsTab';
 
 import { CheckCircle2, AlertCircle, Info, AlertTriangle, X } from 'lucide-react';
 import '../../styles/SystemSettings.css';
@@ -327,6 +328,8 @@ const SystemSettings = () => {
         );
       case 'ads':
         return <AdvertisementSettings {...tabProps} />;
+      case 'feedback':
+        return <FeedbackSettingsTab addToast={addToast} />;
       case 'security':
         return <LoginLockoutSettings setMessage={setLegacyMessage} addToast={addToast} />;
       case 'maintenance':
@@ -396,6 +399,7 @@ const SystemSettings = () => {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         dirtyTabs={dirtyTabs}
+        searchQuery={searchQuery}
       />
 
       {/* Active Tab Content */}
@@ -403,8 +407,8 @@ const SystemSettings = () => {
         {renderActiveTab()}
       </div>
 
-      {/* Action Footer / Compact Status Line */}
-      {activeTab !== 'connections' && activeTab !== 'headOffice' && (
+      {/* Action Footer / Compact Status Line (only for tabs governed by shared settings save) */}
+      {!['connections', 'headOffice', 'feedback', 'receipts', 'security', 'maintenance'].includes(activeTab) && (
         <SettingsFooter
           saving={saving}
           hasUnsavedChanges={hasUnsavedChanges}
