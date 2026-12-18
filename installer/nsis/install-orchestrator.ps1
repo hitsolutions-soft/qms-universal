@@ -591,7 +591,7 @@ if ($InstallRole -eq 'client') {
     if (-not (Test-Path $pd)) { New-Item -ItemType Directory -Force -Path $pd | Out-Null }
     Set-Content -LiteralPath (Join-Path $pd 'installation-mode.txt') -Value 'client' -Encoding ASCII -Force
     $rt = Join-Path $pd 'qms-runtime.json'
-    # v1 client (1.0.x "HitzQMS-IBCC-Peshawar-Client") kept its server address and device role in
+    # v1 client (1.0.x legacy client build) kept its server address and device role in
     # C:\ProgramData\HospitalQMS\qms-runtime.json. Carry it over so the upgraded client keeps
     # talking to the same Main Server instead of starting unconfigured.
     $legacyRt = Join-Path $script:LegacyProgramData 'qms-runtime.json'

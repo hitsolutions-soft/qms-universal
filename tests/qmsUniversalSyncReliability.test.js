@@ -244,6 +244,11 @@ function createMockHeadOfficeGateway() {
           res.end(JSON.stringify({ success: false, error: `Installation ${inst.status} by Head Office` }));
           return;
         }
+        // Like the real branch-sync-ingest, accept the { events: [...], ui_activity } envelope.
+        if (parsed && !Array.isArray(parsed) && Array.isArray(parsed.events)) {
+          state.lastUiActivity = parsed.ui_activity || null;
+          parsed = parsed.events;
+        }
         if (!Array.isArray(parsed)) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ success: false, error: 'Batch must be an array' }));

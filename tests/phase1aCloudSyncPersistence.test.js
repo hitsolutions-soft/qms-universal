@@ -188,6 +188,8 @@ function createMockHeadOfficeGateway() {
           return;
         }
         const nowIso = new Date().toISOString();
+        // Like the real branch-sync-ingest, accept the { events: [...], ui_activity } envelope.
+        if (parsed && !Array.isArray(parsed) && Array.isArray(parsed.events)) parsed = parsed.events;
         if (Array.isArray(parsed) && parsed.length === 0) {
           state.heartbeats.push({ branchId: inst.branchId, installationId: inst.installationId, at: nowIso });
           res.writeHead(200, { 'Content-Type': 'application/json' });
