@@ -11,6 +11,7 @@
     "EnforceSystemIdentity": true,
     "UseMockHttpServices": false,
     "RequireCompletePostgreSqlBackup": true,
+    "RequireAuthenticodeSignature": false,
     "BackupTimeoutSeconds": 300,
     "UpdateSource": "GitHubReleases",
     "GitHubRepository": "hitsolutions-soft/qms-universal",

@@ -93,6 +93,43 @@ public sealed class GitHubReleasesUpdateSourceTests
         Assert.All(gh.Requests, r => Assert.Equal("https", r.RequestUri!.Scheme));
     }
 
+    [Theory]
+    [InlineData(true, UpdateOutcome.FailedAuthenticode)]
+    [InlineData(false, UpdateOutcome.InstalledAndVerified)]
+    public async Task Installer_Without_Code_Signing_Certificate_Installs_Only_When_Allowed(bool requireAuthenticode, UpdateOutcome expected)
+    {
+        using var h = new UpdaterTestHarness(installedVersion: "2.0.0");
+        h.AuthenticodeVerifier.ShouldSucceed = false; // no code-signing certificate on the installer
+        h.Options.RequireAuthenticodeSignature = requireAuthenticode;
+        var installer = h.SeedValidSignedRelease(releaseVersion: "2.1.0");
+        var gh = new FakeGitHub();
+        var assets = PublishSignedRelease(gh, h, "v2.1.0", "stable", installer, "HitzQMS-Setup-v2.1.0-x64.exe");
+        gh.Json($"{Api}/releases/latest", ReleaseJson("v2.1.0", false, false, assets));
+
+        var result = await h.BuildGitHubOrchestrator(gh).RunUpdateCycleAsync(CancellationToken.None);
+
+        Assert.Equal(expected, result.Outcome);
+    }
+
+    [Fact]
+    public async Task Without_Certificate_A_Swapped_Installer_Is_Still_Rejected_By_The_Signed_Checksum()
+    {
+        using var h = new UpdaterTestHarness(installedVersion: "2.0.0");
+        h.AuthenticodeVerifier.ShouldSucceed = false;
+        h.Options.RequireAuthenticodeSignature = false;
+        var installer = h.SeedValidSignedRelease(releaseVersion: "2.1.0");
+        var swapped = (byte[])installer.Clone();
+        swapped[^1] ^= 0xFF; // same size, different content
+        var gh = new FakeGitHub();
+        var assets = PublishSignedRelease(gh, h, "v2.1.0", "stable", swapped, "HitzQMS-Setup-v2.1.0-x64.exe");
+        gh.Json($"{Api}/releases/latest", ReleaseJson("v2.1.0", false, false, assets));
+
+        var result = await h.BuildGitHubOrchestrator(gh).RunUpdateCycleAsync(CancellationToken.None);
+
+        Assert.Equal(UpdateOutcome.FailedPackageIntegrity, result.Outcome);
+        Assert.Empty(h.ProcessRunner.Invocations);
+    }
+
     [Fact]
     public async Task Manifest_Signed_By_Another_Key_Is_Rejected_And_Nothing_Is_Downloaded()
     {
@@ -234,6 +271,8 @@ public sealed class GitHubReleasesUpdateSourceTests
         Assert.True(opts.UsesGitHubReleases);
         Assert.Equal("hitsolutions-soft/qms-universal", opts.GitHubRepository);
         Assert.False(opts.UseMockHttpServices);
+        // No code-signing certificate yet: the Ed25519-signed SHA-512 binds the installer instead.
+        Assert.False(opts.RequireAuthenticodeSignature);
         Assert.Empty(ProductionConfigurationValidator.Validate(opts));
     }
 

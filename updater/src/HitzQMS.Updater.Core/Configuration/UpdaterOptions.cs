@@ -77,6 +77,13 @@ public sealed class UpdaterOptions
     /// <summary>GitHub REST API base URL (overridable for GitHub Enterprise and tests).</summary>
     public string GitHubApiBaseUrl { get; set; } = "https://api.github.com";
 
+    /// <summary>
+    /// Require a valid Windows Authenticode signature from the manifest's publisher on the installer.
+    /// Set false only while no code-signing certificate exists: the installer must still match the
+    /// SHA-512 and size inside the Ed25519-signed manifest, so it cannot be swapped or altered.
+    /// </summary>
+    public bool RequireAuthenticodeSignature { get; set; } = true;
+
     [JsonIgnore]
     public bool UsesGitHubReleases =>
         string.Equals(UpdateSource, UpdateSources.GitHubReleases, StringComparison.OrdinalIgnoreCase);

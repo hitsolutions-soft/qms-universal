@@ -173,13 +173,17 @@ jobs:
           name: hitzqms-release-tool
           path: dist-release-tool
 
+      # Until a code-signing certificate exists (no AUTHENTICODE_SIGN_CMD secret), installers ship without
+      # an Authenticode signature. The Ed25519-signed manifest still pins their exact SHA-512 and size, and
+      # the shipped updater config sets RequireAuthenticodeSignature=false to match.
       - name: Authenticode-sign HitzQMS-Updater binary
         shell: pwsh
         env:
           AUTHENTICODE_SIGN_CMD: ${{ secrets.AUTHENTICODE_SIGN_CMD }}
         run: |
           if (-not $env:AUTHENTICODE_SIGN_CMD) {
-            throw "AUTHENTICODE_SIGN_CMD secret is required in the approval-gated release environment (Azure Trusted Signing or HSM signtool)."
+            Write-Host "::warning::No code-signing certificate configured (AUTHENTICODE_SIGN_CMD); the updater binary is not Authenticode-signed."
+            exit 0
           }
           $updaterExe = "installer/updater/bin/win-x64/HitzQMS.Updater.Service.exe"
           if (-not (Test-Path $updaterExe)) { throw "Missing $updaterExe" }
@@ -259,7 +263,13 @@ jobs:
 
       - name: Authenticode-sign Windows QMS Installer
         shell: pwsh
+        env:
+          AUTHENTICODE_SIGN_CMD: ${{ secrets.AUTHENTICODE_SIGN_CMD }}
         run: |
+          if (-not $env:AUTHENTICODE_SIGN_CMD) {
+            Write-Host "::warning::No code-signing certificate configured (AUTHENTICODE_SIGN_CMD); the installer is not Authenticode-signed."
+            exit 0
+          }
           $installer = "dist-installer-v2/HitzQMS-Setup-v${{ inputs.release_version }}-x64.exe"
           if (-not (Test-Path $installer)) {
             throw "Expected installer artifact not found: $installer"
@@ -271,6 +281,9 @@ jobs:
         shell: pwsh
         env:
           HITZQMS_ED25519_PRIVATE_KEY_B64: ${{ secrets.HITZQMS_ED25519_PRIVATE_KEY_B64 }}
+          AUTHENTICODE_SIGN_CMD: ${{ secrets.AUTHENTICODE_SIGN_CMD }}
+          PUBLISHER_SUBJECT: ${{ vars.AUTHENTICODE_PUBLISHER_SUBJECT }}
+          PUBLISHER_THUMBPRINT: ${{ vars.AUTHENTICODE_PUBLISHER_THUMBPRINT_SHA256 }}
         run: |
           if (-not $env:HITZQMS_ED25519_PRIVATE_KEY_B64) { throw "HITZQMS_ED25519_PRIVATE_KEY_B64 is missing from the release-pilot environment." }
           New-Item -ItemType Directory -Force -Path dist-release-signed | Out-Null
@@ -279,6 +292,17 @@ jobs:
           $installer = "dist-installer-v2/$installerName"
           Copy-Item $installer "dist-release-signed/$installerName"
           $actualSha512 = (Get-FileHash -LiteralPath $installer -Algorithm SHA512).Hash.ToLowerInvariant()
+
+          $publisherArgs = @()
+          if ($env:AUTHENTICODE_SIGN_CMD) {
+            if (-not $env:PUBLISHER_SUBJECT) { throw "AUTHENTICODE_PUBLISHER_SUBJECT variable is required once code signing is configured." }
+            $publisherArgs += @("--publisher-subject", $env:PUBLISHER_SUBJECT)
+            if ($env:PUBLISHER_THUMBPRINT) { $publisherArgs += @("--publisher-thumbprint", $env:PUBLISHER_THUMBPRINT) }
+          } else {
+            # No certificate yet: record the intended publisher and skip the Authenticode check.
+            $subject = if ($env:PUBLISHER_SUBJECT) { $env:PUBLISHER_SUBJECT } else { "CN=HitzQMS" }
+            $publisherArgs += @("--publisher-subject", $subject, "--skip-authenticode-dev")
+          }
 
           foreach ($channel in @("pilot", "stable")) {
             $manifest = "dist-release-signed/release-manifest.$channel.json"
@@ -290,8 +314,7 @@ jobs:
               --channel $channel `
               --min-updater "${{ inputs.minimum_updater_version }}" `
               --package-path "releases/$version/$installerName" `
-              --publisher-subject "${{ vars.AUTHENTICODE_PUBLISHER_SUBJECT }}" `
-              --publisher-thumbprint "${{ vars.AUTHENTICODE_PUBLISHER_THUMBPRINT_SHA256 }}" `
+              @publisherArgs `
               --classification "${{ inputs.classification }}" `
               --key-id "${{ vars.ED25519_SIGNING_KEY_ID }}" `
               --pinned-pubkey "${{ vars.ED25519_PINNED_PUBLIC_KEY_B64 }}" `

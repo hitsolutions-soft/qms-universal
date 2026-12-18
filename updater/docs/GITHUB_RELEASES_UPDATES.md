@@ -49,9 +49,20 @@ To publish and promote in one run, tick `promote_to_stable` when publishing.
 |---|---|---|
 | `HITZQMS_ED25519_PRIVATE_KEY_B64` | Secret in the `release-pilot` environment | Set |
 | `ED25519_SIGNING_KEY_ID`, `ED25519_PINNED_PUBLIC_KEY_B64` | Repository variables | Set |
-| `AUTHENTICODE_SIGN_CMD` | Secret in the `release-pilot` environment | **Needs a code-signing certificate** |
-| `AUTHENTICODE_PUBLISHER_SUBJECT`, `AUTHENTICODE_PUBLISHER_THUMBPRINT_SHA256` | Repository variables | **Needs a code-signing certificate** |
+| `AUTHENTICODE_SIGN_CMD` | Secret in the `release-pilot` environment | Optional: not set yet (see below) |
+| `AUTHENTICODE_PUBLISHER_SUBJECT`, `AUTHENTICODE_PUBLISHER_THUMBPRINT_SHA256` | Repository variables | Optional: not set yet |
 
 Branch servers need outbound HTTPS to `api.github.com`, `github.com` and `*.githubusercontent.com`.
 Unauthenticated GitHub API calls are limited to 60 an hour per public IP address. The default
 polling interval of 60 minutes stays well within that.
+
+## Without a code-signing certificate
+
+Until a certificate is configured, installers are published without an Authenticode signature.
+The shipped config sets `RequireAuthenticodeSignature: false`, so branches accept them. They
+are still protected by the Ed25519-signed manifest, which pins the installer's exact SHA-512
+and size: a swapped or altered installer is rejected. Windows shows "Unknown publisher" if
+someone runs such an installer by hand.
+
+Once a certificate exists, add `AUTHENTICODE_SIGN_CMD` and the publisher variables. Then set
+`RequireAuthenticodeSignature: true` in the template so branches require the signature again.
