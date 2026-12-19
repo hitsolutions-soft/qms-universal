@@ -2619,6 +2619,10 @@ app.post("/api/print-test", authenticateToken, requireAdmin, async (req, res) =>
     }
 
     let effectiveCust = null;
+    let fallbackHospital = 'Queue Management System';
+    let fallbackCity = '';
+    let fallbackTagline = '';
+    let fallbackContact = '';
     try {
       const s = await dal.getSystemSettings();
       if (s?.hospital_name || s?.hospitalName) fallbackHospital = s.hospital_name || s.hospitalName;
