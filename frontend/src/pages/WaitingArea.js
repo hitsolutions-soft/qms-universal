@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
-import { 
-  Maximize2, 
-  Minimize2, 
-  Users, 
-  CheckCircle2, 
-  Clock, 
-  Volume2, 
+import {
+  Maximize2,
+  Minimize2,
+  Users,
+  CheckCircle2,
+  Volume2,
   VolumeX,
   Building2,
   AlertTriangle,
@@ -1536,7 +1535,6 @@ const WaitingArea = () => {
     ];
   };
 
-  const currentAdvertisements = getAdvertisements();
 
   useEffect(() => {
     if (adIntervalRef.current) {

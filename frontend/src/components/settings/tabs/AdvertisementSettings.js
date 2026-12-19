@@ -1,15 +1,10 @@
 import React, { useState } from 'react';
-import { 
-  Megaphone, 
-  Plus, 
-  Trash2, 
-  Clock, 
-  Video, 
-  FileText, 
-  UploadCloud, 
-  Sparkles, 
-  Check, 
-  AlertCircle 
+import {
+  Megaphone,
+  Plus,
+  Trash2,
+  Video,
+  Check
 } from 'lucide-react';
 import { settingsService } from '../../../services/settingsService';
 

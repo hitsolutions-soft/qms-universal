@@ -55,7 +55,6 @@ const VALID_MIGRATION_STATES = new Set(['legacy_fallback_eligible', 'universal_i
 const DPAPI_ENTROPY_SALT = 'hitzqms-universal-branch-vault-v1';
 const LEGACY_DPAPI_ENTROPY_SALTS = ['hitzqms-ibcc-lahore-branch-vault-v1'];
 const SYSTEM_SID = 'S-1-5-18';
-const ADMINISTRATORS_SID = 'S-1-5-32-544';
 const VALID_ALGORITHM = 'aes-256-gcm';
 
 function getRegExe() {

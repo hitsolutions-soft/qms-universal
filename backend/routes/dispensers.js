@@ -1,6 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const os = require('os');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const dal = require('../config/dal');
@@ -53,14 +52,6 @@ function buildLoginUrl(req, dispenser) {
     return `http://${ip}:${port}/#/login/dispenser?t=${encodeURIComponent(token)}`;
   }
   return `http://${ip}:${port}/#/login/dispenser`;
-}
-
-function buildDispenserUrl(req, dispenser) {
-  // Admin Open / Copy / QR prefer the bound login link; kiosk path remains available.
-  if (typeof dispenser === 'object' && dispenser !== null) {
-    return buildLoginUrl(req, dispenser);
-  }
-  return buildKioskUrl(req, dispenser);
 }
 
 async function ensureDeviceLoginToken(dispenser) {

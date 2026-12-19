@@ -2,7 +2,7 @@ const { Pool } = require('pg');
 const EventEmitter = require('events');
 const fs = require('fs');
 const path = require('path');
-const { execSync, execFileSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 function getScExe() {
   const sysRoot = process.env.SystemRoot || 'C:\\Windows';
@@ -18,9 +18,7 @@ const {
   isExplicitLegacyLahoreProduct,
   isLahoreProduct,
   getQmsDataDir,
-  getUniversalProgramDataDir,
   getLegacyLahoreProgramDataDir,
-  getLahoreProgramDataDir,
   getMachineProgramDataDir,
   getBranch1ProgramDataDir,
   assertSafePeshawarDbConfig,

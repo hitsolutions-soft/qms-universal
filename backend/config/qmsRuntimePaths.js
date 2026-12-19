@@ -15,7 +15,6 @@
  * Never fall back across branches for ports, DB names, or ProgramData roots.
  */
 
-const fs = require('fs');
 const path = require('path');
 const qmsInstance = require('./qmsInstance');
 
@@ -315,14 +314,6 @@ function joinQmsDataDir(...parts) {
   return path.join(getQmsDataDir(), ...parts);
 }
 
-function ensureQmsDataDir(...parts) {
-  const dir = parts.length ? joinQmsDataDir(...parts) : getQmsDataDir();
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  return dir;
-}
-
 function getPeshawarDefaults() {
   return {
     httpPort: PESHAWAR_DEFAULT_HTTP_PORT,
@@ -333,27 +324,6 @@ function getPeshawarDefaults() {
     branch1DbPort: BRANCH1_DB_PORT,
     branch1Database: BRANCH1_DB_NAME,
     branch1DirName: BRANCH1_DIR_NAME,
-  };
-}
-
-function getUniversalDefaults() {
-  return {
-    httpPort: UNIVERSAL_DEFAULT_HTTP_PORT,
-    dbPort: UNIVERSAL_DEFAULT_DB_PORT,
-    database: BRANCH1_DB_NAME,
-    user: 'qms_app',
-    branchKey: UNIVERSAL_BRANCH_KEY,
-    branchKeyDev: UNIVERSAL_BRANCH_KEY_DEV,
-    programDataDirName: UNIVERSAL_DIR_NAME,
-    pgServiceName: UNIVERSAL_PG_SERVICE,
-    backendTaskName: UNIVERSAL_BACKEND_TASK,
-    branch1HttpPort: BRANCH1_HTTP_PORT,
-    branch1DbPort: BRANCH1_DB_PORT,
-    branch1Database: BRANCH1_DB_NAME,
-    branch1DirName: BRANCH1_DIR_NAME,
-    peshawarHttpPort: PESHAWAR_DEFAULT_HTTP_PORT,
-    peshawarDbPort: PESHAWAR_DEFAULT_DB_PORT,
-    peshawarDatabase: PESHAWAR_DB_NAME,
   };
 }
 
@@ -553,55 +523,6 @@ function assertSafeLahoreHttpPort(port, env = process.env) {
   return n;
 }
 
-function resolveIsolatedAwareDatabasePort(options = {}) {
-  const env = options.env || process.env;
-  if (isLahoreDev(env)) {
-    const fromEnv = env.LOCAL_PG_PORT;
-    const fromOpt = options.port;
-    const raw = fromEnv !== undefined && fromEnv !== null && fromEnv !== ''
-      ? fromEnv
-      : fromOpt;
-    const parsed = parseInt(raw, 10);
-    if (!parsed || Number.isNaN(parsed)) {
-      const err = new Error(
-        'QMS_LAHORE_DEV=1 requires LOCAL_PG_PORT. Refusing fallback to Branch 1/Peshawar ports or ProgramData credentials.'
-      );
-      err.code = 'QMS_LAHORE_MISSING_DB_PORT';
-      throw err;
-    }
-    assertSafeLahoreDbConfig({
-      port: parsed,
-      database: env.LOCAL_PG_DATABASE || LAHORE_DB_NAME,
-      host: env.LOCAL_PG_HOST || '127.0.0.1',
-    }, env);
-    return parsed;
-  }
-  if (isPeshawarDev(env)) {
-    const fromEnv = env.LOCAL_PG_PORT;
-    const fromOpt = options.port;
-    const raw = fromEnv !== undefined && fromEnv !== null && fromEnv !== ''
-      ? fromEnv
-      : fromOpt;
-    const parsed = parseInt(raw, 10);
-    if (!parsed || Number.isNaN(parsed)) {
-      const err = new Error(
-        'QMS_PESHAWAR_DEV=1 requires LOCAL_PG_PORT. Refusing fallback to Branch 1 port 5433 or ProgramData credentials.'
-      );
-      err.code = 'QMS_PESHAWAR_MISSING_DB_PORT';
-      throw err;
-    }
-    assertSafePeshawarDbConfig({
-      port: parsed,
-      database: env.LOCAL_PG_DATABASE || PESHAWAR_DB_NAME,
-      host: env.LOCAL_PG_HOST || '127.0.0.1',
-    }, env);
-    return parsed;
-  }
-
-  const { resolveDatabasePort } = require('./databasePort');
-  return resolveDatabasePort(options);
-}
-
 function getQmsDevDefaults() {
   return {
     ...getLahoreDefaults(),
@@ -635,7 +556,6 @@ module.exports = {
   getMachineProgramDataDir,
   getQmsDataDir,
   joinQmsDataDir,
-  ensureQmsDataDir,
   isForbiddenBranch1Path,
   isForbiddenPeshawarRuntimePath,
   assertNotBranch1Path,
@@ -644,11 +564,8 @@ module.exports = {
   assertSafeLahoreDbConfig,
   assertSafePeshawarHttpPort,
   assertSafeLahoreHttpPort,
-  resolveUniversalInstallationHttpPort: resolveLahoreInstallationHttpPort,
   resolveLahoreInstallationHttpPort,
-  resolveIsolatedAwareDatabasePort,
   getPeshawarDefaults,
-  getUniversalDefaults,
   getLahoreDefaults,
   getQmsDevDefaults,
   BRANCH1_DIR_NAME,
@@ -676,5 +593,5 @@ module.exports = {
   QMS_DEV_DIR_NAME,
   QMS_DEV_LEGACY_DIR_NAME,
   QMS_DEV_DEFAULT_HTTP_PORT,
-  QMS_DEV_DEFAULT_DB_PORT,
+  QMS_DEV_DEFAULT_DB_PORT
 };

@@ -1,8 +1,6 @@
 const express = require('express');
 const router = express.Router();
 const os = require('os');
-const fs = require('fs');
-const path = require('path');
 const dal = require('../config/dal');
 
 const { authenticateToken, requireAdmin } = require('../middleware/auth');

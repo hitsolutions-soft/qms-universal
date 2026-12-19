@@ -9,12 +9,8 @@ import {
   Building2,
   Monitor,
   Ticket,
-  TrendingUp,
   RefreshCw,
-  Zap,
   UserX,
-  Stethoscope,
-  Timer,
   Tv,
   ChevronDown,
   Search
@@ -70,9 +66,6 @@ const DashboardView = ({
   const displayActivities = useMemo(() => Array.isArray(activities) ? activities : [], [activities]);
 
   const totalCountersCount = statistics?.totalCounters ?? displayCounters.length;
-  const activeCountersCount = statistics?.activeCounters ?? displayCounters.filter(c =>
-    (c.status === 'active' || c.status === 'busy' || c.status === 'serving' || c.status === 'available') && c.enabled !== false
-  ).length;
 
   const availableCountersCount = statistics?.availableCounters ?? displayCounters.filter(c =>
     (c.status === 'active' || c.status === 'available') && c.enabled !== false && !c.currentTicket
@@ -95,14 +88,6 @@ const DashboardView = ({
 
   const totalDisplaysCount = displayDisplays.length;
   const activeDisplaysCount = displayDisplays.filter(d => d.enabled !== false && d.status !== 'disabled').length;
-
-  const fleetUtilization = totalCountersCount > 0
-    ? Math.round((activeCountersCount / totalCountersCount) * 100)
-    : 0;
-
-  const completionRate = totalTicketsToday > 0
-    ? Math.round((servedToday / totalTicketsToday) * 100)
-    : 0;
 
   // Filtered counters calculation
   const filteredCounters = useMemo(() => {

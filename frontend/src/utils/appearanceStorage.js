@@ -108,15 +108,3 @@ export function clearAllAppearanceCaches() {
   } catch (_) {}
 }
 
-export function getSessionUserId() {
-  try {
-    const raw =
-      sessionStorage.getItem('user') ||
-      localStorage.getItem('user');
-    if (!raw) return null;
-    const u = JSON.parse(raw);
-    return u?.id || u?._id || null;
-  } catch (_) {
-    return null;
-  }
-}

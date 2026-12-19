@@ -58,10 +58,6 @@ function getDiscoveredPublicTrackingBase(portalUrl, now = Date.now()) {
   return cachedBase;
 }
 
-function _waitForRefreshForTests() {
-  return inflight || Promise.resolve();
-}
-
 function _resetForTests() {
   cachedBase = null;
   cachedForPortal = null;
@@ -71,6 +67,5 @@ function _resetForTests() {
 
 module.exports = {
   getDiscoveredPublicTrackingBase,
-  _waitForRefreshForTests,
-  _resetForTests,
+  _resetForTests
 };

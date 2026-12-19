@@ -13,7 +13,6 @@ import {
   Copy,
   ExternalLink,
   QrCode,
-  Building2,
   MapPin,
   Settings2,
   Trash2,
@@ -31,7 +30,6 @@ import {
   AlertTriangle,
   HelpCircle,
   User,
-  Lock,
   Network,
   CheckCircle2,
   Info,
@@ -864,7 +862,6 @@ const DispenserManagement = () => {
 
       const targetId = dispenser._id || dispenser.id || dispenser.dispenserId;
       const res = await dispenserService.checkPrinter(targetId);
-      const printMode = res.printMode || dispenser.settings?.printMode || 'server_printer';
       const targetPrinter = res.targetPrinter || res.printerName || dispenser.settings?.printerName || 'Default';
 
       if (res.success && res.status === 'ready') {

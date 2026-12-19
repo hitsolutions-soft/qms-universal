@@ -1,8 +1,5 @@
 import { apiService } from './apiService';
-import { getApiUrl } from '../utils/getBaseUrl';
 import { clearAllAppearanceCaches } from '../utils/appearanceStorage';
-
-const API_URL = getApiUrl();
 
 class AuthService {
   constructor() {

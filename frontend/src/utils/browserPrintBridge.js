@@ -110,21 +110,6 @@ export async function printViaBrowserBridge(payload, options = {}) {
 }
 
 /**
- * Enumerate available printers discovered by QZ Tray on this kiosk PC.
- */
-export async function getBridgePrinters() {
-  const qz = getQz();
-  if (!qz) {
-    throw new Error('QZ Tray library is not loaded on this kiosk.');
-  }
-  if (!qz.websocket.isActive()) {
-    await qz.websocket.connect();
-  }
-  const printers = await qz.printers.find();
-  return Array.isArray(printers) ? printers : [];
-}
-
-/**
  * Perform end-to-end diagnostic check on local QZ Tray bridge:
  * 1. Library loaded
  * 2. WebSocket connected

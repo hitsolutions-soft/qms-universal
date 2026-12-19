@@ -21,7 +21,6 @@ import {
   MapPin,
   Settings2,
   Trash2,
-  Power,
   Layers,
   CheckCircle2,
   AlertCircle,
@@ -31,11 +30,9 @@ import {
   ChevronDown,
   Info,
   Globe,
-  SlidersHorizontal,
   HelpCircle,
   MinusCircle,
   Film,
-  Video,
   UploadCloud
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';

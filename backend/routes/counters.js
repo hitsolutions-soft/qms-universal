@@ -1,25 +1,19 @@
 const express = require('express');
 const router = express.Router();
-const os = require('os');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const dal = require('../config/dal');
 const credentialVault = require('../utils/credentialVault');
-const { authenticateToken, optionalAuth, requireAdmin, requireRole, requireCounterAccess, getUserAssignedCounterId, userCanAccessCounter } = require('../middleware/auth');
+const { authenticateToken, optionalAuth, requireAdmin, requireCounterAccess, getUserAssignedCounterId, userCanAccessCounter } = require('../middleware/auth');
 const { counterActionLock, releaseCounterActionLock } = require('../middleware/actionLock');
 const {
   checkCounterCooldownMiddleware,
   setCounterCooldown,
   attachCounterCooldown,
-  getCounterCooldownRemaining,
-  tryReserveCounterCall,
   releaseCounterCallReservation,
   RECALL_COOLDOWN_DURATION_MS,
 } = require('../utils/counterCooldown');
-const {
-  scheduleDeferredAutoCall,
-  cancelDeferredAutoCall
-} = require('../utils/deferredAutoCall');
+const { cancelDeferredAutoCall } = require('../utils/deferredAutoCall');
 const { emitPublicCounterUpdated, formatPublicDisplayCounter } = require('../utils/counterDisplayPayload');
 const { canonicalDisplayTheme } = require('../utils/displayThemes');
 const { getPrimaryServerIp } = require('../utils/networkInfo');

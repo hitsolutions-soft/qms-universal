@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
-import { 
-  Palette, 
-  Sliders, 
-  Check, 
-  RotateCcw, 
-  Sparkles, 
-  Type, 
-  Box, 
-  Maximize2, 
-  Layers 
+import {
+  Palette,
+  Sliders,
+  Check,
+  RotateCcw,
+  Sparkles,
+  Type,
+  Box,
+  Maximize2
 } from 'lucide-react';
 import ThemePreview from '../previews/ThemePreview';
 import PatientCounterThemeSettings from './PatientCounterThemeSettings';

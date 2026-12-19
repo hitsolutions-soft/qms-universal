@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Tv, Ticket, Monitor, UserCheck, Clock, Volume2, Sparkles, AlertCircle } from 'lucide-react';
+import { Tv, Ticket, Monitor, UserCheck, Sparkles, AlertCircle } from 'lucide-react';
 import '../../../styles/DisplaySettings.css';
 
 const DisplayPreview = ({ type, settings, screenSettings }) => {

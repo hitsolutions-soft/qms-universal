@@ -10,10 +10,6 @@ function getIcaclsExe() {
   return fs.existsSync(candidate) ? candidate : 'icacls.exe';
 }
 
-function getProgramDataDir() {
-  return getQmsDataDir();
-}
-
 function getSharedTokenPath() {
   // Isolated tests may point at a scratch file via QMS_SETUP_TOKEN_PATH.
   // Production/Electron leave this unset and always use ProgramData.
@@ -163,7 +159,6 @@ function purgeSetupToken() {
 }
 
 module.exports = {
-  getProgramDataDir,
   getSharedTokenPath,
   getDesignatedOperator,
   applyRestrictedAcl,
