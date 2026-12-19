@@ -20,6 +20,7 @@ import { displayService } from '../services/displayService';
 import UniversalDisplayLayout from '../components/UniversalDisplayLayout';
 import { normalizeDisplayAppearance } from '../utils/appearanceStorage';
 import { useDeviceConnectionKeepalive } from '../hooks/useDeviceConnectionKeepalive';
+import { useFullscreenToggle } from '../hooks/useFullscreenToggle';
 import { useTranslation } from '../utils/i18n';
 import '../styles/WaitingArea.css';
 
@@ -143,41 +144,8 @@ const WaitingArea = () => {
     }
   }, [voiceService]);
 
-  // Fullscreen toggle callback
-  const toggleFullscreen = useCallback(() => {
-    if (typeof document === 'undefined') return;
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(err => {
-        console.warn('Fullscreen request notice:', err.message);
-      });
-    } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen().catch(err => {
-          console.warn('Exit fullscreen notice:', err.message);
-        });
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const handleFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    const handleKeyDown = (e) => {
-      if (e.key === 'f' || e.key === 'F') {
-        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-        e.preventDefault();
-        toggleFullscreen();
-      }
-    };
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [toggleFullscreen]);
+  // Fullscreen toggle (button + "F" key) and fullscreen state tracking
+  const toggleFullscreen = useFullscreenToggle(setIsFullscreen);
 
   // Event deduplication map
   const lastHandledEventsRef = useRef(new Map());

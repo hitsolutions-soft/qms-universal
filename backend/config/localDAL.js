@@ -153,6 +153,67 @@ function normalizeRow(row) {
  * Local PostgreSQL Data Access Layer (DAL)
  * Single authoritative source of truth for all operational queue data.
  */
+// Shared SELECT fragments for counter lookups (getCounters, getCounterById, getCounterByNumber).
+const COUNTER_SELECT_HEAD = `
+      SELECT c.*,
+             row_to_json(d.*) AS department,
+`;
+const COUNTER_HAS_OPERATOR_COLUMN = `             (op.user_obj IS NOT NULL) AS has_operator_account,
+`;
+const COUNTER_SELECT_BODY = `             COALESCE(
+               op.user_obj,
+               CASE WHEN c.username IS NOT NULL THEN
+                 json_build_object('username', c.username, 'name', c.username, 'role', 'counter')
+               ELSE NULL END
+             ) AS "user",
+             CASE WHEN t.id IS NOT NULL THEN
+               json_build_object(
+                 'id', t.id,
+                 '_id', t.id,
+                 'ticket_number', t.ticket_number,
+                 'ticketNumber', t.ticket_number,
+                 'department_id', t.department_id,
+                 'departmentId', t.department_id,
+                 'patient_name', t.patient_name,
+                 'patientName', t.patient_name,
+                 'patient_phone', t.patient_phone,
+                 'patientPhone', t.patient_phone,
+                 'status', t.status,
+                 'priority', t.priority,
+                 'priority_score', t.priority_score,
+                 'priorityScore', t.priority_score,
+                 'call_count', t.call_count,
+                 'callCount', t.call_count,
+                 'called_at', t.called_at,
+                 'calledAt', t.called_at,
+                 'served_at', t.served_at,
+                 'servedAt', t.served_at,
+                 'completed_at', t.completed_at,
+                 'completedAt', t.completed_at,
+                 'generated_at', t.generated_at,
+                 'generatedAt', t.generated_at,
+                 'department', row_to_json(td.*)
+               )
+             ELSE NULL END AS current_ticket
+      FROM counters c
+      LEFT JOIN departments d ON d.id = c.department_id
+      LEFT JOIN tickets t ON t.id = c.current_ticket_id
+      LEFT JOIN departments td ON td.id = t.department_id
+      LEFT JOIN LATERAL (
+        SELECT json_build_object(
+          'id', u.id,
+          '_id', u.id,
+          'username', u.username,
+          'name', u.username,
+          'role', u.role
+        ) AS user_obj
+        FROM users u
+        WHERE u.counter_id = c.id AND u.is_active = TRUE AND u.is_deleted = FALSE
+        ORDER BY u.created_at DESC
+        LIMIT 1
+      ) op ON TRUE
+`;
+
 class LocalDAL {
   constructor() {
     this._dispenserCache = new Map();
@@ -647,63 +708,7 @@ class LocalDAL {
   // ==========================================
 
   async getCounters(filter = {}) {
-    let sql = `
-      SELECT c.*,
-             row_to_json(d.*) AS department,
-             (op.user_obj IS NOT NULL) AS has_operator_account,
-             COALESCE(
-               op.user_obj,
-               CASE WHEN c.username IS NOT NULL THEN
-                 json_build_object('username', c.username, 'name', c.username, 'role', 'counter')
-               ELSE NULL END
-             ) AS "user",
-             CASE WHEN t.id IS NOT NULL THEN
-               json_build_object(
-                 'id', t.id,
-                 '_id', t.id,
-                 'ticket_number', t.ticket_number,
-                 'ticketNumber', t.ticket_number,
-                 'department_id', t.department_id,
-                 'departmentId', t.department_id,
-                 'patient_name', t.patient_name,
-                 'patientName', t.patient_name,
-                 'patient_phone', t.patient_phone,
-                 'patientPhone', t.patient_phone,
-                 'status', t.status,
-                 'priority', t.priority,
-                 'priority_score', t.priority_score,
-                 'priorityScore', t.priority_score,
-                 'call_count', t.call_count,
-                 'callCount', t.call_count,
-                 'called_at', t.called_at,
-                 'calledAt', t.called_at,
-                 'served_at', t.served_at,
-                 'servedAt', t.served_at,
-                 'completed_at', t.completed_at,
-                 'completedAt', t.completed_at,
-                 'generated_at', t.generated_at,
-                 'generatedAt', t.generated_at,
-                 'department', row_to_json(td.*)
-               )
-             ELSE NULL END AS current_ticket
-      FROM counters c
-      LEFT JOIN departments d ON d.id = c.department_id
-      LEFT JOIN tickets t ON t.id = c.current_ticket_id
-      LEFT JOIN departments td ON td.id = t.department_id
-      LEFT JOIN LATERAL (
-        SELECT json_build_object(
-          'id', u.id,
-          '_id', u.id,
-          'username', u.username,
-          'name', u.username,
-          'role', u.role
-        ) AS user_obj
-        FROM users u
-        WHERE u.counter_id = c.id AND u.is_active = TRUE AND u.is_deleted = FALSE
-        ORDER BY u.created_at DESC
-        LIMIT 1
-      ) op ON TRUE
-      WHERE c.is_deleted = FALSE
+    let sql = `${COUNTER_SELECT_HEAD}${COUNTER_HAS_OPERATOR_COLUMN}${COUNTER_SELECT_BODY}      WHERE c.is_deleted = FALSE
     `;
     const params = [];
 
@@ -773,63 +778,7 @@ class LocalDAL {
       }
     }
 
-    const sql = `
-      SELECT c.*,
-             row_to_json(d.*) AS department,
-             (op.user_obj IS NOT NULL) AS has_operator_account,
-             COALESCE(
-               op.user_obj,
-               CASE WHEN c.username IS NOT NULL THEN
-                 json_build_object('username', c.username, 'name', c.username, 'role', 'counter')
-               ELSE NULL END
-             ) AS "user",
-             CASE WHEN t.id IS NOT NULL THEN
-               json_build_object(
-                 'id', t.id,
-                 '_id', t.id,
-                 'ticket_number', t.ticket_number,
-                 'ticketNumber', t.ticket_number,
-                 'department_id', t.department_id,
-                 'departmentId', t.department_id,
-                 'patient_name', t.patient_name,
-                 'patientName', t.patient_name,
-                 'patient_phone', t.patient_phone,
-                 'patientPhone', t.patient_phone,
-                 'status', t.status,
-                 'priority', t.priority,
-                 'priority_score', t.priority_score,
-                 'priorityScore', t.priority_score,
-                 'call_count', t.call_count,
-                 'callCount', t.call_count,
-                 'called_at', t.called_at,
-                 'calledAt', t.called_at,
-                 'served_at', t.served_at,
-                 'servedAt', t.served_at,
-                 'completed_at', t.completed_at,
-                 'completedAt', t.completed_at,
-                 'generated_at', t.generated_at,
-                 'generatedAt', t.generated_at,
-                 'department', row_to_json(td.*)
-               )
-             ELSE NULL END AS current_ticket
-      FROM counters c
-      LEFT JOIN departments d ON d.id = c.department_id
-      LEFT JOIN tickets t ON t.id = c.current_ticket_id
-      LEFT JOIN departments td ON td.id = t.department_id
-      LEFT JOIN LATERAL (
-        SELECT json_build_object(
-          'id', u.id,
-          '_id', u.id,
-          'username', u.username,
-          'name', u.username,
-          'role', u.role
-        ) AS user_obj
-        FROM users u
-        WHERE u.counter_id = c.id AND u.is_active = TRUE AND u.is_deleted = FALSE
-        ORDER BY u.created_at DESC
-        LIMIT 1
-      ) op ON TRUE
-      WHERE c.id = $1 AND c.is_deleted = FALSE
+    const sql = `${COUNTER_SELECT_HEAD}${COUNTER_HAS_OPERATOR_COLUMN}${COUNTER_SELECT_BODY}      WHERE c.id = $1 AND c.is_deleted = FALSE
     `;
     const { rows } = await this.pool.query(sql, [id]);
     if (rows.length === 0) return null;
@@ -844,62 +793,7 @@ class LocalDAL {
   }
 
   async getCounterByNumber(counterNumber, departmentId = null) {
-    let sql = `
-      SELECT c.*,
-             row_to_json(d.*) AS department,
-             COALESCE(
-               op.user_obj,
-               CASE WHEN c.username IS NOT NULL THEN
-                 json_build_object('username', c.username, 'name', c.username, 'role', 'counter')
-               ELSE NULL END
-             ) AS "user",
-             CASE WHEN t.id IS NOT NULL THEN
-               json_build_object(
-                 'id', t.id,
-                 '_id', t.id,
-                 'ticket_number', t.ticket_number,
-                 'ticketNumber', t.ticket_number,
-                 'department_id', t.department_id,
-                 'departmentId', t.department_id,
-                 'patient_name', t.patient_name,
-                 'patientName', t.patient_name,
-                 'patient_phone', t.patient_phone,
-                 'patientPhone', t.patient_phone,
-                 'status', t.status,
-                 'priority', t.priority,
-                 'priority_score', t.priority_score,
-                 'priorityScore', t.priority_score,
-                 'call_count', t.call_count,
-                 'callCount', t.call_count,
-                 'called_at', t.called_at,
-                 'calledAt', t.called_at,
-                 'served_at', t.served_at,
-                 'servedAt', t.served_at,
-                 'completed_at', t.completed_at,
-                 'completedAt', t.completed_at,
-                 'generated_at', t.generated_at,
-                 'generatedAt', t.generated_at,
-                 'department', row_to_json(td.*)
-               )
-             ELSE NULL END AS current_ticket
-      FROM counters c
-      LEFT JOIN departments d ON d.id = c.department_id
-      LEFT JOIN tickets t ON t.id = c.current_ticket_id
-      LEFT JOIN departments td ON td.id = t.department_id
-      LEFT JOIN LATERAL (
-        SELECT json_build_object(
-          'id', u.id,
-          '_id', u.id,
-          'username', u.username,
-          'name', u.username,
-          'role', u.role
-        ) AS user_obj
-        FROM users u
-        WHERE u.counter_id = c.id AND u.is_active = TRUE AND u.is_deleted = FALSE
-        ORDER BY u.created_at DESC
-        LIMIT 1
-      ) op ON TRUE
-      WHERE c.counter_number = $1 AND c.is_deleted = FALSE
+    let sql = `${COUNTER_SELECT_HEAD}${COUNTER_SELECT_BODY}      WHERE c.counter_number = $1 AND c.is_deleted = FALSE
     `;
     const params = [parseInt(counterNumber, 10)];
     if (departmentId) {
@@ -1910,14 +1804,18 @@ class LocalDAL {
     };
   }
 
-  async serveTicket(counterId, actorName = 'system') {
+  /**
+   * Run a counter ticket action (fn_serve/complete/skip/cancel/hold_ticket) in one transaction,
+   * record ticket and counter outbox events, then return the populated ticket, counter and waiting count.
+   */
+  async _runCounterTicketAction(sqlFunction, counterId, actorName = 'system') {
     const client = await this.pool.connect();
     let ticket = null;
     let counterRecord = null;
     try {
       await client.query('BEGIN');
       const { rows } = await client.query(
-        'SELECT * FROM fn_serve_ticket($1, $2)',
+        `SELECT * FROM ${sqlFunction}($1, $2)`,
         [counterId, actorName]
       );
       ticket = rows[0] || null;
@@ -1952,138 +1850,22 @@ class LocalDAL {
       waitingCount: waitingCount ?? 0,
       ...normalizedTicket
     };
+  }
+
+  async serveTicket(counterId, actorName = 'system') {
+    return this._runCounterTicketAction('fn_serve_ticket', counterId, actorName);
   }
 
   async completeTicket(counterId, actorName = 'system') {
-    const client = await this.pool.connect();
-    let ticket = null;
-    let counterRecord = null;
-    try {
-      await client.query('BEGIN');
-      const { rows } = await client.query(
-        'SELECT * FROM fn_complete_ticket($1, $2)',
-        [counterId, actorName]
-      );
-      ticket = rows[0] || null;
-      if (ticket) {
-        await this._recordOutbox(client, 'ticket', ticket.id, 'UPDATE', ticket);
-        const { rows: counterRows } = await client.query('SELECT * FROM counters WHERE id = $1', [counterId]);
-        if (counterRows[0]) {
-          counterRecord = counterRows[0];
-          await this._recordOutbox(client, 'counter', counterId, 'UPDATE', counterRecord);
-        }
-      }
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-
-    if (!ticket) return null;
-    const targetDeptId = ticket.department_id;
-    const [populatedTicket, populatedCounter, waitingCount] = await Promise.all([
-      this.getTicketById(ticket.id),
-      this.getCounterById(counterId),
-      targetDeptId ? this.getWaitingCount(targetDeptId) : Promise.resolve(0)
-    ]);
-    const normalizedTicket = populatedTicket || normalizeRow(ticket);
-    const normalizedCounter = populatedCounter || (counterRecord ? normalizeRow(counterRecord) : null);
-    return {
-      ticket: normalizedTicket,
-      counter: normalizedCounter,
-      waitingCount: waitingCount ?? 0,
-      ...normalizedTicket
-    };
+    return this._runCounterTicketAction('fn_complete_ticket', counterId, actorName);
   }
 
   async skipTicket(counterId, actorName = 'system') {
-    const client = await this.pool.connect();
-    let ticket = null;
-    let counterRecord = null;
-    try {
-      await client.query('BEGIN');
-      const { rows } = await client.query(
-        'SELECT * FROM fn_skip_ticket($1, $2)',
-        [counterId, actorName]
-      );
-      ticket = rows[0] || null;
-      if (ticket) {
-        await this._recordOutbox(client, 'ticket', ticket.id, 'UPDATE', ticket);
-        const { rows: counterRows } = await client.query('SELECT * FROM counters WHERE id = $1', [counterId]);
-        if (counterRows[0]) {
-          counterRecord = counterRows[0];
-          await this._recordOutbox(client, 'counter', counterId, 'UPDATE', counterRecord);
-        }
-      }
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-
-    if (!ticket) return null;
-    const targetDeptId = ticket.department_id;
-    const [populatedTicket, populatedCounter, waitingCount] = await Promise.all([
-      this.getTicketById(ticket.id),
-      this.getCounterById(counterId),
-      targetDeptId ? this.getWaitingCount(targetDeptId) : Promise.resolve(0)
-    ]);
-    const normalizedTicket = populatedTicket || normalizeRow(ticket);
-    const normalizedCounter = populatedCounter || (counterRecord ? normalizeRow(counterRecord) : null);
-    return {
-      ticket: normalizedTicket,
-      counter: normalizedCounter,
-      waitingCount: waitingCount ?? 0,
-      ...normalizedTicket
-    };
+    return this._runCounterTicketAction('fn_skip_ticket', counterId, actorName);
   }
 
   async cancelTicket(counterId, actorName = 'system') {
-    const client = await this.pool.connect();
-    let ticket = null;
-    let counterRecord = null;
-    try {
-      await client.query('BEGIN');
-      const { rows } = await client.query(
-        'SELECT * FROM fn_cancel_ticket($1, $2)',
-        [counterId, actorName]
-      );
-      ticket = rows[0] || null;
-      if (ticket) {
-        await this._recordOutbox(client, 'ticket', ticket.id, 'UPDATE', ticket);
-        const { rows: counterRows } = await client.query('SELECT * FROM counters WHERE id = $1', [counterId]);
-        if (counterRows[0]) {
-          counterRecord = counterRows[0];
-          await this._recordOutbox(client, 'counter', counterId, 'UPDATE', counterRecord);
-        }
-      }
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-
-    if (!ticket) return null;
-    const targetDeptId = ticket.department_id;
-    const [populatedTicket, populatedCounter, waitingCount] = await Promise.all([
-      this.getTicketById(ticket.id),
-      this.getCounterById(counterId),
-      targetDeptId ? this.getWaitingCount(targetDeptId) : Promise.resolve(0)
-    ]);
-    const normalizedTicket = populatedTicket || normalizeRow(ticket);
-    const normalizedCounter = populatedCounter || (counterRecord ? normalizeRow(counterRecord) : null);
-    return {
-      ticket: normalizedTicket,
-      counter: normalizedCounter,
-      waitingCount: waitingCount ?? 0,
-      ...normalizedTicket
-    };
+    return this._runCounterTicketAction('fn_cancel_ticket', counterId, actorName);
   }
 
   async transferTicket(counterId, newDepartmentId, actorName = 'system', requestId = null) {
@@ -2319,47 +2101,7 @@ class LocalDAL {
   }
 
   async holdTicket(counterId, actorName = 'system') {
-    const client = await this.pool.connect();
-    let ticket = null;
-    let counterRecord = null;
-    try {
-      await client.query('BEGIN');
-      const { rows } = await client.query(
-        'SELECT * FROM fn_hold_ticket($1, $2)',
-        [counterId, actorName]
-      );
-      ticket = rows[0] || null;
-      if (ticket) {
-        await this._recordOutbox(client, 'ticket', ticket.id, 'UPDATE', ticket);
-        const { rows: counterRows } = await client.query('SELECT * FROM counters WHERE id = $1', [counterId]);
-        if (counterRows[0]) {
-          counterRecord = counterRows[0];
-          await this._recordOutbox(client, 'counter', counterId, 'UPDATE', counterRecord);
-        }
-      }
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-
-    if (!ticket) return null;
-    const targetDeptId = ticket.department_id;
-    const [populatedTicket, populatedCounter, waitingCount] = await Promise.all([
-      this.getTicketById(ticket.id),
-      this.getCounterById(counterId),
-      targetDeptId ? this.getWaitingCount(targetDeptId) : Promise.resolve(0)
-    ]);
-    const normalizedTicket = populatedTicket || normalizeRow(ticket);
-    const normalizedCounter = populatedCounter || (counterRecord ? normalizeRow(counterRecord) : null);
-    return {
-      ticket: normalizedTicket,
-      counter: normalizedCounter,
-      waitingCount: waitingCount ?? 0,
-      ...normalizedTicket
-    };
+    return this._runCounterTicketAction('fn_hold_ticket', counterId, actorName);
   }
 
   async resumeTicket(ticketId, actorName = 'system') {
