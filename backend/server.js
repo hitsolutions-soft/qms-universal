@@ -1,20 +1,13 @@
 const express = require("express");
 const http = require("http");
 const socketIo = require("socket.io");
-const cors = require("cors");
 const path = require("path");
-const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const fs = require("fs");
 const multer = require("multer");
-const bodyParser = require("body-parser");
 const os = require("os");
-const https = require("https");
-const { URL } = require("url");
 const execPath = process.execPath;
 const isElectron = Boolean(process.versions && process.versions.electron);
-// Reliable way to identify an executable produced by pkg or packaged Electron
-const isExe = Boolean(process.pkg) || isElectron;
 const setupTokenService = require("./services/setupTokenService");
 const { emitPublicCounterUpdated } = require("./utils/counterDisplayPayload");
 const jwtSecretService = require("./services/jwtSecretService");
@@ -270,8 +263,7 @@ try {
 
 // ✅ ENHANCED: Configure portable Chromium resolution BEFORE loading Puppeteer
 // Ensures Puppeteer uses bundled Chromium or Windows Edge without relying on developer user cache
-let puppeteerCacheDir = null;
-const { findChromiumExecutable, isValidChromiumBinary } = require("./services/printingService");
+const { findChromiumExecutable } = require("./services/printingService");
 const portableChromiumPath = findChromiumExecutable();
 
 if (portableChromiumPath) {
@@ -285,7 +277,6 @@ if (portableChromiumPath) {
 let puppeteer = null;
 let browserInstance = null; // Reusable browser instance for faster printing
 let browserLaunchPromise = null; // Prevent multiple simultaneous launches
-let pdfGenerationQueue = []; // Queue for PDF generation to handle concurrent requests
 
 try {
   puppeteer = require("puppeteer");
@@ -440,10 +431,6 @@ const allowedHosts = Array.from(new Set([
   ...detectedIps,
   process.env.SERVER_IP,
 ].filter(Boolean)));
-const allowedPorts = ['', ':3000', ':5000', ':5100', ':5200', ':5001', ':5173'];
-const allowedOrigins = allowedHosts.flatMap((host) =>
-  allowedPorts.map((port) => `http://${host}${port}`)
-);
 
 // Local/LAN CORS policy (see middleware/corsPolicy.js): the HTTP API never grants credentials,
 // and credentialed Socket.IO connections refuse opaque ("null" / file://) origins.
@@ -451,7 +438,6 @@ const corsPolicy = createCorsPolicy({
   allowedHosts,
   extraAllowedOrigins: String(process.env.CORS_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
 });
-const { isAllowedCorsOrigin } = corsPolicy;
 
 const io = socketIo(server, {
   cors: {
@@ -626,9 +612,6 @@ ensureDirectoryExists(videoUploadsPath);
 const tempUploadsPath = path.join(uploadsPath, "temp");
 ensureDirectoryExists(tempUploadsPath);
 
-// ✅ FIXED: Memory leak prevention for printing system
-const MAX_QUEUE_SIZE = 50; // Prevent memory leaks
-
 // ✅ ENHANCED: Safe multer configuration for executable mode
 const getSafeUploadPath = (subDir = "") => {
   let basePath;
@@ -682,33 +665,6 @@ const upload = multer({
   },
   limits: {
     fileSize: 5 * 1024 * 1024, // 5MB limit
-  },
-});
-
-// Video upload configuration
-const videoStorage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    const uploadDir = getSafeUploadPath("videos");
-    cb(null, uploadDir);
-  },
-  filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    const filename = "video-" + uniqueSuffix + path.extname(file.originalname);
-    cb(null, filename);
-  },
-});
-
-const videoUpload = multer({
-  storage: videoStorage,
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith("video/")) {
-      cb(null, true);
-    } else {
-      cb(new Error("Only video files are allowed!"), false);
-    }
-  },
-  limits: {
-    fileSize: 100 * 1024 * 1024, // 100MB limit for videos
   },
 });
 
@@ -1777,7 +1733,6 @@ const {
   createReceiptHtml,
   normalizeReceiptTemplate,
   normalizePaperWidth,
-  DEFAULT_RECEIPT_CUSTOMIZATION,
   getDefaultReceiptCustomization,
   validateReceiptCustomization
 } = require("./utils/receiptTemplates");
@@ -2664,6 +2619,10 @@ app.post("/api/print-test", authenticateToken, requireAdmin, async (req, res) =>
     }
 
     let effectiveCust = null;
+    let fallbackHospital = 'Queue Management System';
+    let fallbackCity = '';
+    let fallbackTagline = '';
+    let fallbackContact = '';
     try {
       const s = await dal.getSystemSettings();
       if (s?.hospital_name || s?.hospitalName) fallbackHospital = s.hospital_name || s.hospitalName;
@@ -5831,7 +5790,7 @@ io.on("connection", async (socket) => {
     // 1. Check if this socket was a counter
     const counterPresence = counterPresenceMap.get(socket.id);
     if (counterPresence) {
-      const { canonicalId, counterNumber, counterId } = counterPresence;
+      const { canonicalId, counterId } = counterPresence;
       const targetId = canonicalId || counterId;
       counterPresenceMap.delete(socket.id);
 

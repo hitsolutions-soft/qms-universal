@@ -9,8 +9,7 @@ const dal = require('../config/dal');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
 const {
   validateVideoFile,
-  MAX_VIDEO_FILE_SIZE_BYTES,
-  MAX_VIDEO_DURATION_SECONDS
+  MAX_VIDEO_FILE_SIZE_BYTES
 } = require('../services/mediaValidationService');
 const {
   isAcceptedUploadExtension,

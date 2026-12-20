@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Trash2, X, Users, Monitor, Building2, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Trash2, X, Users, Monitor, Building2 } from 'lucide-react';
 
 const DeleteConfirmationModal = ({ onClose, onConfirm, saving }) => {
   const [deleteConfirmText, setDeleteConfirmText] = useState('');

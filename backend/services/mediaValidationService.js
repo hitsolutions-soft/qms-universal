@@ -8,7 +8,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const {
   ACCEPTED_UPLOAD_EXTENSIONS,
@@ -134,17 +133,6 @@ async function validateVideoFile(filePath, originalFilename = '') {
   };
 }
 
-/**
- * Generates a collision-resistant, path-traversal-proof filename.
- */
-function generateSafeMediaFilename(originalFilename) {
-  const ext = path.extname(originalFilename || '.mp4').toLowerCase().replace(/[^a-z0-9.]/g, '') || '.mp4';
-  const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : '.mp4';
-  const timestamp = Date.now();
-  const randomHex = crypto.randomBytes(8).toString('hex');
-  return `media-${timestamp}-${randomHex}${safeExt}`;
-}
-
 module.exports = {
   MAX_VIDEO_DURATION_SECONDS,
   MAX_VIDEO_FILE_SIZE_BYTES,
@@ -152,6 +140,5 @@ module.exports = {
   ALLOWED_EXTENSIONS,
   ACCEPTED_UPLOAD_EXTENSIONS,
   validateVideoFile,
-  probeWithFfprobe,
-  generateSafeMediaFilename
+  probeWithFfprobe
 };

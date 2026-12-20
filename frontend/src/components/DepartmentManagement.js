@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   Building2,
   CheckCircle2,
-  XCircle,
   Plus,
   Search,
   Filter,
@@ -21,13 +20,11 @@ import {
   X,
   Eye,
   EyeOff,
-  Palette,
   Check,
   ChevronDown,
   Monitor,
   RefreshCw,
-  Hash,
-  Sparkles
+  Hash
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
 import DepartmentServicesPanel from './feedback/DepartmentServicesPanel';
@@ -378,7 +375,6 @@ const DepartmentManagement = () => {
   const totalDepts = departments.length;
   const activeDepts = departments.filter(d => d.active !== false).length;
   const totalWaitingAll = departments.reduce((sum, d) => sum + (d.waitingCount || 0), 0);
-  const totalServingAll = departments.reduce((sum, d) => sum + (d.servingCount || 0), 0);
   const totalServedTodayAll = departments.reduce((sum, d) => sum + (d.servedToday || d.completedCount || 0), 0);
 
   return (

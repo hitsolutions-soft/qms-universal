@@ -8,7 +8,7 @@ export const counterService = {
     try {
       console.log(`📥 Fetching counter ${counterId}...`);
       const counter = await apiService.get(`/counters/${counterId}`);
-      console.log(`✅ Counter ${counterId} loaded successfully`, counter);
+      console.log('%s', `✅ Counter ${counterId} loaded successfully`, counter);
       return counter;
     } catch (error) {
       console.error('❌ Error fetching counter:', error);

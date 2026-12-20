@@ -530,15 +530,6 @@ function resetCache() {
   inMemorySecrets = null;
 }
 
-/**
- * Checks if a persisted JWT vault file exists on disk.
- *
- * @returns {boolean}
- */
-function hasPersistedSecrets() {
-  return fs.existsSync(resolveJwtVaultFilePath());
-}
-
 module.exports = {
   initJwtSecrets,
   getJwtSecret,
@@ -547,7 +538,6 @@ module.exports = {
   isInsecureSecret,
   validateSecretOrThrow,
   resetCache,
-  hasPersistedSecrets,
   resolveJwtVaultFilePath,
   generateCryptographicSecret,
   MIN_SECRET_ENTROPY_BYTES,

@@ -2688,7 +2688,6 @@ class HeadOfficeSyncPublisher extends EventEmitter {
         protocolVersion
       });
       const latencyMs = Date.now() - startTime;
-      const errText = String(response.body?.error || '').toLowerCase();
 
       if (response.statusCode === 200) {
         const remoteBranchId = response.body?.branch_id || null;

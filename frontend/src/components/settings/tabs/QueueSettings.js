@@ -1,17 +1,15 @@
 import React from 'react';
-import { 
-  ListOrdered, 
-  PhoneCall, 
-  Volume2, 
-  Tv, 
-  ArrowDownUp, 
-  AlertCircle, 
-  Sparkles, 
-  ShieldAlert, 
-  Zap, 
-  UserCheck, 
-  Baby, 
-  Users 
+import {
+  ListOrdered,
+  PhoneCall,
+  Volume2,
+  Tv,
+  ArrowDownUp,
+  ShieldAlert,
+  Zap,
+  UserCheck,
+  Baby,
+  Users
 } from 'lucide-react';
 
 const QueueSettings = ({ settings, onInputChange }) => {

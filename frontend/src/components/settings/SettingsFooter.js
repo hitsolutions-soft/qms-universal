@@ -1,5 +1,5 @@
 import React from 'react';
-import { Save, RotateCcw, Clock, AlertTriangle, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Save, RotateCcw, AlertTriangle, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 const SettingsFooter = ({ saving, hasUnsavedChanges, saveFailed, onSave, onDiscard }) => {
   const showStickyFooter = hasUnsavedChanges || saving || saveFailed;

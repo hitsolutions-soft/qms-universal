@@ -534,10 +534,6 @@ class ApiService {
     return this._refreshPromise;
   }
 
-  getBaseUrl() {
-    return this.baseUrl || getApiUrl();
-  }
-
   async request(endpoint, options = {}) {
     const baseUrl = this.getBaseUrl();
     const url = endpoint.startsWith('http') ? endpoint : `${baseUrl}${endpoint}`;

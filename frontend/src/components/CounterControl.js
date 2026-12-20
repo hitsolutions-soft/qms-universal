@@ -11,7 +11,6 @@ import { useCounterAppearance } from '../hooks/useCounterAppearance';
 import AppearanceSelector from './AppearanceSelector';
 import OrganizationBrand from './OrganizationBrand';
 import {
-  ListOrdered,
   Monitor,
   RotateCcw,
   CheckCircle2,
@@ -21,7 +20,6 @@ import {
   User,
   Users,
   Clock,
-  Activity,
   ChevronDown,
   AlertCircle,
   Check,
@@ -29,7 +27,6 @@ import {
   Maximize2,
   Minimize2,
   Search,
-  Ticket,
   X,
   Keyboard,
   Coffee,
@@ -398,7 +395,7 @@ const CounterControl = ({ initialCounterId = null, standalone = true }) => {
         fetchCounterStats(counterId);
       }
     } catch (error) {
-      console.error(`❌ Error loading counter ${counterId}:`, error);
+      console.error('%s', `❌ Error loading counter ${counterId}:`, error);
       showToast('Failed to load counter information', 'error');
     }
   };

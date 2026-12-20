@@ -1,15 +1,10 @@
 import React, { useState } from 'react';
-import { 
-  Volume2, 
-  Mic, 
-  Radio, 
-  Play, 
-  VolumeX, 
-  Sparkles, 
-  Languages, 
-  Sliders, 
-  Zap,
-  CheckCircle2
+import {
+  Volume2,
+  Mic,
+  Play,
+  Languages,
+  Sliders
 } from 'lucide-react';
 import universalVoiceService from '../../../services/voiceService';
 

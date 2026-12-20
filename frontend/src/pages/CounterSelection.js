@@ -8,14 +8,9 @@ import { useSocket } from '../context/SocketContext';
 import {
   Building2,
   Monitor,
-  CheckCircle2,
-  Clock,
   ArrowRight,
   LogOut,
   User,
-  Ticket,
-  Activity,
-  AlertCircle,
   Wifi,
   WifiOff,
   RefreshCw

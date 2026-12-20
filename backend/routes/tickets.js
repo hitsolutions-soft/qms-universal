@@ -9,7 +9,6 @@ const { ticketGenerateLock, ticketActionLock, counterActionLock } = require('../
 const {
   checkCounterCooldownMiddleware,
   setCounterCooldown,
-  getCounterCooldownRemaining,
   releaseCounterCallReservation
 } = require('../utils/counterCooldown');
 const { cancelDeferredAutoCall } = require('../utils/deferredAutoCall');

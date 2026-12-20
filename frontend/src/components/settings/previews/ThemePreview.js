@@ -1,5 +1,5 @@
 import React from 'react';
-import { Palette, CheckCircle2, User, Clock, ArrowRight } from 'lucide-react';
+import { Palette, CheckCircle2, ArrowRight } from 'lucide-react';
 
 const ThemePreview = ({ settings }) => {
   const themes = settings?.themes || {};

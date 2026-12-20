@@ -844,6 +844,24 @@ const UserManagement = () => {
     return list;
   }, [counters, users]);
 
+  // Props shared by the table row and the staff card for one user.
+  const getUserItemProps = (user) => ({
+    user,
+    onEdit: handleEditUser,
+    onToggleStatus: () => setStatusConfirmUser(user),
+    onResetPassword: (u) => {
+      setResetPasswordUser(u);
+      setNewPassword('');
+      setCopiedPassword(false);
+    },
+    onDelete: (u) => setDeletingUser(u),
+    getLoginUrl: getComponentLoginUrl,
+    getAccessLinks: getAccountAccessLinks,
+    onCopyLoginUrl: copyToClipboard,
+    copiedLoginUrl,
+    onShowQr: setActiveQrModal
+  });
+
   return (
     <div className="um-root">
       {/* Toast Notification Banner */}
@@ -1274,20 +1292,7 @@ const UserManagement = () => {
                 {paginatedUsers.map(user => (
                   <UserTableRow 
                     key={user._id || user.id}
-                    user={user}
-                    onEdit={handleEditUser}
-                    onToggleStatus={() => setStatusConfirmUser(user)}
-                    onResetPassword={(u) => {
-                      setResetPasswordUser(u);
-                      setNewPassword('');
-                      setCopiedPassword(false);
-                    }}
-                    onDelete={(u) => setDeletingUser(u)}
-                    getLoginUrl={getComponentLoginUrl}
-                    getAccessLinks={getAccountAccessLinks}
-                    onCopyLoginUrl={copyToClipboard}
-                    copiedLoginUrl={copiedLoginUrl}
-                    onShowQr={setActiveQrModal}
+                    {...getUserItemProps(user)}
                   />
                 ))}
               </tbody>
@@ -1343,20 +1348,7 @@ const UserManagement = () => {
           {paginatedUsers.map(user => (
             <UserStaffCard 
               key={user._id || user.id}
-              user={user}
-              onEdit={handleEditUser}
-              onToggleStatus={() => setStatusConfirmUser(user)}
-              onResetPassword={(u) => {
-                setResetPasswordUser(u);
-                setNewPassword('');
-                setCopiedPassword(false);
-              }}
-              onDelete={(u) => setDeletingUser(u)}
-              getLoginUrl={getComponentLoginUrl}
-              getAccessLinks={getAccountAccessLinks}
-              onCopyLoginUrl={copyToClipboard}
-              copiedLoginUrl={copiedLoginUrl}
-              onShowQr={setActiveQrModal}
+              {...getUserItemProps(user)}
             />
           ))}
         </div>
@@ -1575,6 +1567,78 @@ const UserManagement = () => {
 };
 
 // Table Row Component
+// Enabled/disabled account pill shared by the table row and the staff card.
+const UserStatusPill = ({ isActive, onClick }) => (
+  isActive ? (
+    <span
+      className="um-status-pill enabled clickable"
+      onClick={onClick}
+      title="Click to disable account"
+      role="button"
+      tabIndex={0}
+    >
+      <span className="um-status-dot green"></span>
+      <span>Enabled</span>
+    </span>
+  ) : (
+    <span
+      className="um-status-pill disabled clickable"
+      onClick={onClick}
+      title="Click to enable account"
+      role="button"
+      tabIndex={0}
+    >
+      <span className="um-status-dot red"></span>
+      <span>Disabled</span>
+    </span>
+  )
+);
+
+// Password strength meter shared by the user form and the reset-password dialog.
+const PasswordStrengthBar = ({ strength }) => (
+  <div className="um-pwd-strength-bar">
+    <div className="um-strength-track">
+      <div
+        className="um-strength-fill"
+        style={{
+          width: `${(strength.score / 4) * 100}%`,
+          backgroundColor: strength.color
+        }}
+      ></div>
+    </div>
+    <span className="um-strength-text" style={{ color: strength.color }}>
+      Strength: {strength.text}
+    </span>
+  </div>
+);
+
+// Cancel + submit footer with a busy spinner, shared by the user dialogs.
+const ModalActionFooter = ({ onCancel, onSubmit, isSubmitting, variant, busyLabel, icon, label }) => (
+  <div className="um-modal-foot">
+    <button type="button" className="um-btn um-btn-secondary" onClick={onCancel} disabled={isSubmitting}>
+      Cancel
+    </button>
+    <button
+      type="button"
+      className={`um-btn um-btn-${variant}`}
+      onClick={onSubmit}
+      disabled={isSubmitting}
+    >
+      {isSubmitting ? (
+        <>
+          <RefreshCw size={15} className="um-spin" />
+          <span>{busyLabel}</span>
+        </>
+      ) : (
+        <>
+          {icon}
+          <span>{label}</span>
+        </>
+      )}
+    </button>
+  </div>
+);
+
 const UserTableRow = ({
   user,
   onEdit,
@@ -1642,29 +1706,7 @@ const UserTableRow = ({
       </td>
 
       <td>
-        {isActive ? (
-          <span 
-            className="um-status-pill enabled clickable"
-            onClick={() => onToggleStatus && onToggleStatus(user)}
-            title="Click to disable account"
-            role="button"
-            tabIndex={0}
-          >
-            <span className="um-status-dot green"></span>
-            <span>Enabled</span>
-          </span>
-        ) : (
-          <span 
-            className="um-status-pill disabled clickable"
-            onClick={() => onToggleStatus && onToggleStatus(user)}
-            title="Click to enable account"
-            role="button"
-            tabIndex={0}
-          >
-            <span className="um-status-dot red"></span>
-            <span>Disabled</span>
-          </span>
-        )}
+        <UserStatusPill isActive={isActive} onClick={() => onToggleStatus && onToggleStatus(user)} />
       </td>
 
       <td>
@@ -1861,29 +1903,7 @@ const UserStaffCard = ({
           </div>
         </div>
 
-        {isActive ? (
-          <span 
-            className="um-status-pill enabled clickable"
-            onClick={() => onToggleStatus && onToggleStatus(user)}
-            title="Click to disable account"
-            role="button"
-            tabIndex={0}
-          >
-            <span className="um-status-dot green"></span>
-            <span>Enabled</span>
-          </span>
-        ) : (
-          <span 
-            className="um-status-pill disabled clickable"
-            onClick={() => onToggleStatus && onToggleStatus(user)}
-            title="Click to enable account"
-            role="button"
-            tabIndex={0}
-          >
-            <span className="um-status-dot red"></span>
-            <span>Disabled</span>
-          </span>
-        )}
+        <UserStatusPill isActive={isActive} onClick={() => onToggleStatus && onToggleStatus(user)} />
       </div>
 
       <div className="um-sc-body">
@@ -2118,20 +2138,7 @@ const UserFormModal = ({
                   </div>
                 )}
                 {formData.password && !errors.password && (
-                  <div className="um-pwd-strength-bar">
-                    <div className="um-strength-track">
-                      <div 
-                        className="um-strength-fill"
-                        style={{
-                          width: `${(strength.score / 4) * 100}%`,
-                          backgroundColor: strength.color
-                        }}
-                      ></div>
-                    </div>
-                    <span className="um-strength-text" style={{ color: strength.color }}>
-                      Strength: {strength.text}
-                    </span>
-                  </div>
+                  <PasswordStrengthBar strength={strength} />
                 )}
               </div>
             </div>
@@ -2270,29 +2277,15 @@ const UserFormModal = ({
           </div>
         </div>
 
-        <div className="um-modal-foot">
-          <button type="button" className="um-btn um-btn-secondary" onClick={onClose} disabled={isSubmitting}>
-            Cancel
-          </button>
-          <button 
-            type="button" 
-            className="um-btn um-btn-primary" 
-            onClick={onSubmit}
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? (
-              <>
-                <RefreshCw size={15} className="um-spin" />
-                <span>Saving...</span>
-              </>
-            ) : (
-              <>
-                <Check size={16} />
-                <span>{isEditing ? 'Save Changes' : 'Create User Account'}</span>
-              </>
-            )}
-          </button>
-        </div>
+        <ModalActionFooter
+          onCancel={onClose}
+          onSubmit={onSubmit}
+          isSubmitting={isSubmitting}
+          variant="primary"
+          busyLabel="Saving..."
+          icon={<Check size={16} />}
+          label={isEditing ? 'Save Changes' : 'Create User Account'}
+        />
       </div>
     </div>
   );
@@ -2396,20 +2389,7 @@ const ResetPasswordModal = ({
             )}
 
             {newPassword && !error && (
-              <div className="um-pwd-strength-bar">
-                <div className="um-strength-track">
-                  <div 
-                    className="um-strength-fill"
-                    style={{
-                      width: `${(strength.score / 4) * 100}%`,
-                      backgroundColor: strength.color
-                    }}
-                  ></div>
-                </div>
-                <span className="um-strength-text" style={{ color: strength.color }}>
-                  Strength: {strength.text}
-                </span>
-              </div>
+              <PasswordStrengthBar strength={strength} />
             )}
           </div>
 
@@ -2425,29 +2405,15 @@ const ResetPasswordModal = ({
           )}
         </div>
 
-        <div className="um-modal-foot">
-          <button type="button" className="um-btn um-btn-secondary" onClick={onClose} disabled={isSubmitting}>
-            Cancel
-          </button>
-          <button 
-            type="button" 
-            className="um-btn um-btn-primary" 
-            onClick={onSubmit}
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? (
-              <>
-                <RefreshCw size={15} className="um-spin" />
-                <span>Updating...</span>
-              </>
-            ) : (
-              <>
-                <Check size={16} />
-                <span>Confirm Reset</span>
-              </>
-            )}
-          </button>
-        </div>
+        <ModalActionFooter
+          onCancel={onClose}
+          onSubmit={onSubmit}
+          isSubmitting={isSubmitting}
+          variant="primary"
+          busyLabel="Updating..."
+          icon={<Check size={16} />}
+          label="Confirm Reset"
+        />
       </div>
     </div>
   );
@@ -2483,29 +2449,15 @@ const DeleteConfirmationModal = ({ user, onConfirm, onClose, isSubmitting }) => 
         </div>
       </div>
 
-      <div className="um-modal-foot">
-        <button type="button" className="um-btn um-btn-secondary" onClick={onClose} disabled={isSubmitting}>
-          Cancel
-        </button>
-        <button 
-          type="button" 
-          className="um-btn um-btn-danger" 
-          onClick={onConfirm}
-          disabled={isSubmitting}
-        >
-          {isSubmitting ? (
-            <>
-              <RefreshCw size={15} className="um-spin" />
-              <span>Deleting...</span>
-            </>
-          ) : (
-            <>
-              <Trash2 size={16} />
-              <span>Delete User Account</span>
-            </>
-          )}
-        </button>
-      </div>
+      <ModalActionFooter
+        onCancel={onClose}
+        onSubmit={onConfirm}
+        isSubmitting={isSubmitting}
+        variant="danger"
+        busyLabel="Deleting..."
+        icon={<Trash2 size={16} />}
+        label="Delete User Account"
+      />
     </div>
   </div>
 );
@@ -2550,29 +2502,15 @@ const UnlinkConfirmationModal = ({ user, counters, onConfirm, onClose, isSubmitt
           </div>
         </div>
 
-        <div className="um-modal-foot">
-          <button type="button" className="um-btn um-btn-secondary" onClick={onClose} disabled={isSubmitting}>
-            Cancel
-          </button>
-          <button 
-            type="button" 
-            className="um-btn um-btn-danger" 
-            onClick={onConfirm}
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? (
-              <>
-                <RefreshCw size={15} className="um-spin" />
-                <span>Unlinking...</span>
-              </>
-            ) : (
-              <>
-                <Unlink size={16} />
-                <span>Unlink Counter</span>
-              </>
-            )}
-          </button>
-        </div>
+        <ModalActionFooter
+          onCancel={onClose}
+          onSubmit={onConfirm}
+          isSubmitting={isSubmitting}
+          variant="danger"
+          busyLabel="Unlinking..."
+          icon={<Unlink size={16} />}
+          label="Unlink Counter"
+        />
       </div>
     </div>
   );

@@ -112,20 +112,6 @@ function releaseCounterCallReservation(counterId) {
 }
 
 /**
- * Check if counter is currently reserved by an in-flight request.
- */
-function isCounterCallReserved(counterId) {
-  if (!counterId) return false;
-  const existing = counterCallReservations.get(String(counterId));
-  if (!existing) return false;
-  if (Date.now() >= existing.expiresAt) {
-    counterCallReservations.delete(String(counterId));
-    return false;
-  }
-  return true;
-}
-
-/**
  * Set the cooldown for a counter.
  * Scoped strictly to the specific counter.
  * Releases any pending in-flight reservation.
@@ -210,24 +196,6 @@ async function preloadActiveCounterCooldowns(dalInstance = null) {
     console.warn('⚠️ [CounterCooldown] Failed to preload cooldowns on boot:', err.message);
     return 0;
   }
-}
-
-/**
- * Clear the cooldown for a counter (e.g. for testing or resets).
- */
-function clearCounterCooldown(counterId) {
-  if (!counterId) return;
-  const key = String(counterId);
-  counterCooldowns.delete(key);
-  counterCallReservations.delete(key);
-}
-
-/**
- * Clear all counter cooldowns (e.g. between tests or whole system reset).
- */
-function clearAllCounterCooldowns() {
-  counterCooldowns.clear();
-  counterCallReservations.clear();
 }
 
 /**
@@ -371,10 +339,7 @@ module.exports = {
   isCounterInCooldown,
   tryReserveCounterCall,
   releaseCounterCallReservation,
-  isCounterCallReserved,
   setCounterCooldown,
-  clearCounterCooldown,
-  clearAllCounterCooldowns,
   attachCounterCooldown,
   preloadActiveCounterCooldowns,
   checkCounterCooldownMiddleware,

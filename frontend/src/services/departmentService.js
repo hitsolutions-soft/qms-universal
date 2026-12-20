@@ -7,7 +7,7 @@ export const departmentService = {
       const data = await apiService.get(`/displays/${encodeURIComponent(deptCode)}/data`);
       return data;
     } catch (error) {
-      console.warn(`[departmentService] Display data unavailable for ${deptCode}:`, error?.message || error);
+      console.warn('%s', `[departmentService] Display data unavailable for ${deptCode}:`, error?.message || error);
       return null;
     }
   },

@@ -13,7 +13,6 @@ import {
   Copy,
   ExternalLink,
   QrCode,
-  Building2,
   MapPin,
   Settings2,
   Trash2,
@@ -31,7 +30,6 @@ import {
   AlertTriangle,
   HelpCircle,
   User,
-  Lock,
   Network,
   CheckCircle2,
   Info,
@@ -54,6 +52,23 @@ import { openExternalUrl } from '../utils/openExternalUrl';
 import { useSocket } from '../context/SocketContext';
 import { useSettings } from '../context/SettingsContext';
 import '../styles/DispenserManagement.css';
+
+const BASE36_CHARS = '0123456789abcdefghijklmnopqrstuvwxyz';
+
+// Random [0-9a-z] string from the browser's cryptographic generator (works on plain-http LAN pages too).
+// Masking to 6 bits and rejecting values >= 36 keeps every character equally likely.
+function secureRandomBase36(length) {
+  let out = '';
+  const bytes = new Uint8Array(32);
+  while (out.length < length) {
+    window.crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length && out.length < length; i++) {
+      const value = bytes[i] & 63;
+      if (value < 36) out += BASE36_CHARS[value];
+    }
+  }
+  return out;
+}
 
 const DispenserManagement = () => {
   const socket = useSocket();
@@ -556,7 +571,7 @@ const DispenserManagement = () => {
     }
 
     const cleanUser = `dispenser_${generatedId.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
-    const cleanPass = 'Disp#' + Math.random().toString(36).slice(-6) + '!';
+    const cleanPass = 'Disp#' + secureRandomBase36(6) + '!';
     const clientRequestId = (typeof crypto !== 'undefined' && crypto.randomUUID)
       ? crypto.randomUUID()
       : `disp-reg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -680,7 +695,7 @@ const DispenserManagement = () => {
   };
 
   const handleRandomizePassword = () => {
-    const newPass = 'Disp#' + Math.random().toString(36).slice(-6) + '!';
+    const newPass = 'Disp#' + secureRandomBase36(6) + '!';
     setFormData(prev => ({ ...prev, password: newPass, passwordChanged: true }));
     showToast('Generated fresh secure password', 'info');
   };
@@ -864,7 +879,6 @@ const DispenserManagement = () => {
 
       const targetId = dispenser._id || dispenser.id || dispenser.dispenserId;
       const res = await dispenserService.checkPrinter(targetId);
-      const printMode = res.printMode || dispenser.settings?.printMode || 'server_printer';
       const targetPrinter = res.targetPrinter || res.printerName || dispenser.settings?.printerName || 'Default';
 
       if (res.success && res.status === 'ready') {

@@ -134,12 +134,6 @@ function probeExecutableDetailed(candidate) {
   };
 }
 
-function probeExecutable(candidate) {
-  const detailed = probeExecutableDetailed(candidate);
-  if (!detailed.ok) return null;
-  return { path: detailed.path, versionLine: detailed.versionLine };
-}
-
 function buildCandidateList(toolName, envKeys) {
   const runtimeCfg = readRuntimeVideoToolsConfig();
   const packaged = packagedVideoToolsDirs();
@@ -232,14 +226,6 @@ function resolveToolWithSource(toolName, envKeys) {
     source: null,
     attempts
   };
-}
-
-function resolveTool(candidates) {
-  for (const candidate of candidates) {
-    const found = probeExecutable(candidate);
-    if (found) return found;
-  }
-  return null;
 }
 
 function writeLocalDiagnostics(report) {
@@ -350,7 +336,6 @@ module.exports = {
   STANDARD_INSTALL_DIR,
   getFfmpegTools,
   toPublicToolsStatus,
-  resolveTool,
   resolveToolWithSource,
   probeExecutableDetailed,
   isAcceptedUploadExtension,

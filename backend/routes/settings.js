@@ -8,7 +8,6 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const dal = require('../config/dal');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
-const backupHelper = require('../utils/backupHelper');
 const { requestCloudSync } = require('../utils/requestCloudSync');
 const setupTokenService = require('../services/setupTokenService');
 const analyticsRouter = require('./analytics');

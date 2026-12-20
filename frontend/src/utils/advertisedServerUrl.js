@@ -141,7 +141,7 @@ export function resolveLanHostsFromNetworkInfo(networkInfo) {
  */
 export function buildAdvertisedOrigins(networkInfo, options = {}) {
   const selectedIp = options.selectedIp || null;
-  const { primaryIp, interfaces, port: detectedPort, hasLan } = resolveLanHostsFromNetworkInfo(networkInfo);
+  const { primaryIp, interfaces, port: detectedPort } = resolveLanHostsFromNetworkInfo(networkInfo);
 
   let port = detectedPort;
   if (!port && typeof window !== 'undefined' && window.location && window.location.port) {

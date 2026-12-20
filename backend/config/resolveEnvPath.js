@@ -36,15 +36,6 @@ function resolveQmsEnvPath(env = process.env) {
   return programDataEnv;
 }
 
-function ensureEnvDir(envPath) {
-  const dir = path.dirname(envPath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  return dir;
-}
-
 module.exports = {
-  resolveQmsEnvPath,
-  ensureEnvDir,
+  resolveQmsEnvPath
 };

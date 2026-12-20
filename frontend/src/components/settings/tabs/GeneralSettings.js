@@ -1,16 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Building2, 
-  Globe, 
-  Clock, 
-  Image as ImageIcon, 
-  UploadCloud, 
-  Trash2, 
-  RefreshCw, 
-  AlertTriangle, 
-  Check, 
-  Phone, 
-  FileText 
+import {
+  Building2,
+  Clock,
+  Image as ImageIcon,
+  UploadCloud,
+  Trash2,
+  RefreshCw,
+  AlertTriangle
 } from 'lucide-react';
 import { settingsService } from '../../../services/settingsService';
 import { getBaseUrl } from '../../../utils/getBaseUrl';

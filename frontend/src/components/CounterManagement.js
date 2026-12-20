@@ -1,10 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   Monitor,
-  Activity,
   CheckCircle2,
-  XCircle,
   Plus,
   Search,
   RefreshCw,
@@ -14,7 +11,6 @@ import {
   Wifi,
   WifiOff,
   User,
-  UserX,
   Clock,
   ExternalLink,
   Copy,
@@ -24,8 +20,6 @@ import {
   X,
   Eye,
   EyeOff,
-  Building2,
-  Power,
   ChevronDown,
   Ban,
   Link2,
@@ -83,7 +77,6 @@ const formatCreatedDate = (dateVal) => {
 };
 
 const CounterManagement = ({ counters: initialCounters }) => {
-  const navigate = useNavigate();
   const socket = useSocket();
 
   const [counters, setCounters] = useState(initialCounters || []);

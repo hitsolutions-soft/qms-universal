@@ -4,10 +4,7 @@ import {
   Printer,
   RotateCcw,
   Save,
-  CheckCircle2,
-  AlertCircle,
   Eye,
-  Sliders,
   Type,
   AlignLeft,
   AlignCenter,
@@ -15,14 +12,10 @@ import {
   FileText,
   Building2,
   Calendar,
-  Sparkles,
-  HelpCircle,
-  RefreshCw,
-  Image as ImageIcon
+  RefreshCw
 } from 'lucide-react';
 import { apiService } from '../../../services/apiService';
 import { dispenserService } from '../../../services/dispenserService';
-import { isBrowserBridgeAvailable, printViaBrowserBridge } from '../../../utils/browserPrintBridge';
 import { resolveDispenserPrintSettings, PRINT_MODES } from '../../../utils/printRouting';
 
 const DEFAULT_SETTINGS = {

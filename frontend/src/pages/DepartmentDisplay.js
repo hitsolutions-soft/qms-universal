@@ -8,6 +8,7 @@ import { useVoiceService } from '../services/voiceService';
 import { useDeviceConnectionKeepalive } from '../hooks/useDeviceConnectionKeepalive';
 import { useTranslation } from '../utils/i18n';
 import '../styles/DepartmentDisplay.css';
+import { useFullscreenToggle } from '../hooks/useFullscreenToggle';
 
 const DepartmentDisplay = () => {
   const { deptCode } = useParams();
@@ -34,41 +35,8 @@ const DepartmentDisplay = () => {
   const voiceServiceRef = useRef(voiceService);
   voiceServiceRef.current = voiceService;
 
-  // Fullscreen toggle callback
-  const toggleFullscreen = useCallback(() => {
-    if (typeof document === 'undefined') return;
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(err => {
-        console.warn('Fullscreen request notice:', err.message);
-      });
-    } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen().catch(err => {
-          console.warn('Exit fullscreen notice:', err.message);
-        });
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const handleFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    const handleKeyDown = (e) => {
-      if (e.key === 'f' || e.key === 'F') {
-        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-        e.preventDefault();
-        toggleFullscreen();
-      }
-    };
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [toggleFullscreen]);
+  // Fullscreen toggle (button + "F" key) and fullscreen state tracking
+  const toggleFullscreen = useFullscreenToggle(setIsFullscreen);
 
   // Helper: check if a ticket matches this department
   const isThisDept = useCallback((ticket, deptObj) => {
@@ -255,7 +223,7 @@ const DepartmentDisplay = () => {
 
       // Strict filter: only handle if ticket belongs to THIS department
       if (isThisDept(t, department)) {
-        console.log(`🎯 Department display [${department?.name || deptCode}] matched called ticket:`, t.ticketNumber);
+        console.log('%s', `🎯 Department display [${department?.name || deptCode}] matched called ticket:`, t.ticketNumber);
         setCurrentTicket(t);
 
         const dId = department?._id || department?.id;
@@ -265,7 +233,7 @@ const DepartmentDisplay = () => {
           }).catch(console.error);
         }
       } else {
-        console.log(`⏭️ Department display [${department?.name || deptCode}] ignored unrelated call for ticket:`, t.ticketNumber);
+        console.log('%s', `⏭️ Department display [${department?.name || deptCode}] ignored unrelated call for ticket:`, t.ticketNumber);
       }
     };
 
@@ -274,7 +242,7 @@ const DepartmentDisplay = () => {
       const t = data.ticket;
 
       if (isThisDept(t, department)) {
-        console.log(`✅ Department display [${department?.name || deptCode}] terminal state for ticket:`, t.ticketNumber);
+        console.log('%s', `✅ Department display [${department?.name || deptCode}] terminal state for ticket:`, t.ticketNumber);
         setCurrentTicket(prev => {
           if (prev && (prev._id === t._id || prev.id === t.id || prev.ticketNumber === t.ticketNumber)) {
             return null;
@@ -307,7 +275,7 @@ const DepartmentDisplay = () => {
       if (!data) return;
       const t = data.ticket;
       if (!t) return;
-      console.log(`🔀 [QMS-005] ticket-transferred-out received on dept [${department?.name || deptCode}], ticket:`, t.ticketNumber);
+      console.log('%s', `🔀 [QMS-005] ticket-transferred-out received on dept [${department?.name || deptCode}], ticket:`, t.ticketNumber);
 
       // Invalidate any in-flight pre-transfer fetches
       loadSeqRef.current++;
@@ -337,7 +305,7 @@ const DepartmentDisplay = () => {
     // Fired when a new ticket arrives in this department via transfer.
     const handleTransferredIn = (data) => {
       if (!data) return;
-      console.log(`🔀 [QMS-005] ticket-transferred-in received on dept [${department?.name || deptCode}]`, data.ticket?.ticketNumber || data.ticket?.ticket_number);
+      console.log('%s', `🔀 [QMS-005] ticket-transferred-in received on dept [${department?.name || deptCode}]`, data.ticket?.ticketNumber || data.ticket?.ticket_number);
       // Invalidate in-flight and refresh queue
       loadSeqRef.current++;
       handleQueueChange();
@@ -355,7 +323,7 @@ const DepartmentDisplay = () => {
       // Only act if the original ticket belonged to this department
       if (!isThisDept(t, department)) return;
 
-      console.log(`🔀 [QMS-005] token-transferred (global) matched source dept [${department?.name || deptCode}], ticket:`, t.ticketNumber || t.ticket_number);
+      console.log('%s', `🔀 [QMS-005] token-transferred (global) matched source dept [${department?.name || deptCode}], ticket:`, t.ticketNumber || t.ticket_number);
 
       loadSeqRef.current++;
 

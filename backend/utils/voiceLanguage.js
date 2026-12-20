@@ -170,11 +170,6 @@ function spellEnglishTicket(value) {
   return parts.join(' ');
 }
 
-/** @deprecated alias — ticket spelling only (no letter/digit instructional words). */
-function spellEnglishChars(value) {
-  return spellEnglishTicket(value);
-}
-
 /**
  * Natural English cardinal for counter numbers (not digit-by-digit).
  */
@@ -383,7 +378,6 @@ function createLanguageResolver(getSettingsFn, options = {}) {
 
 module.exports = {
   normalizeVoiceLanguage,
-  spellEnglishChars,
   spellEnglishTicket,
   naturalEnglishNumber,
   spellUrduTicket,
@@ -394,5 +388,5 @@ module.exports = {
   ENGLISH_DIGIT_WORDS,
   ENGLISH_LETTER_WORDS,
   URDU_DIGIT_WORDS,
-  URDU_LETTER_WORDS,
+  URDU_LETTER_WORDS
 };
