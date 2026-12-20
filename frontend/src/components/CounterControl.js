@@ -395,7 +395,7 @@ const CounterControl = ({ initialCounterId = null, standalone = true }) => {
         fetchCounterStats(counterId);
       }
     } catch (error) {
-      console.error(`❌ Error loading counter ${counterId}:`, error);
+      console.error('%s', `❌ Error loading counter ${counterId}:`, error);
       showToast('Failed to load counter information', 'error');
     }
   };
